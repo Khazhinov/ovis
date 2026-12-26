@@ -12,9 +12,11 @@ import { all } from "./settings.ts";
  */
 export const keysIn = (kept: Readonly<Record<string, unknown>>): string[] => { const keys = kept["pinnedTabs"]; return Array.isArray(keys) ? keys.filter((key) => typeof key === "string") : []; };
 export const startOf = (address: string): string => `${encodeURIComponent(machineOf(address))}|`;
-/** null where the PC is too old to say which terminal it is. */
-export const pinOf = (address: string, { term }: Pane): string | null => term === undefined ? null : `${startOf(address)}|${encodeURIComponent(term)}`;
-export const pinsOf = (pc: PcView, { shape }: Tab): string[] => panesIn(shape).flatMap((id) => { const pane = paneOf(pc, id); return (pane && pinOf(pc.address, pane)) ?? []; });
+/** By its tab, as in today's Ovis, where the PC is too old to say which terminal it is. */
+const pinOf = (address: string, tab: string, { term }: Pane): string => term === undefined ? `${startOf(address)}${encodeURIComponent(tab)}|` : `${startOf(address)}|${encodeURIComponent(term)}`;
+export const pinsOf = (pc: PcView, { id: tab, shape }: Tab): string[] => [...new Set(panesIn(shape).flatMap((id) => { const pane = paneOf(pc, id); return pane ? pinOf(pc.address, tab, pane) : []; }))];
+/** Whether a pin that is made here is seen in today's Ovis too: that may know the terminals of a PC that says none of them here. */
+export const mayPin = (pc: PcView, { shape }: Tab): boolean => panesIn(shape).some((id) => paneOf(pc, id)?.term !== undefined);
 
 /** Pins whose terminal this page has had: of any other nobody can say here that it is gone, as another device may have pinned a tab this page has not heard of yet. */
 export const met = new Set<string>();

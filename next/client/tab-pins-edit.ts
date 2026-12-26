@@ -1,8 +1,8 @@
 import type { Tab } from "../protocol/v1.ts";
 import type { PcView } from "./pc.ts";
-import { panesOf, workspacesOf } from "./pcs.ts";
+import { tabsOf, workspacesOf } from "./pcs.ts";
 import { editShared } from "./shared-edit.ts";
-import { keysIn, met, pinOf, pinsOf, startOf } from "./tab-pins.ts";
+import { keysIn, met, pinsOf, startOf } from "./tab-pins.ts";
 
 /** As many as today's Ovis reads. */
 export const MOST_PINS = 100;
@@ -19,7 +19,7 @@ export function pinsWith(pins: readonly string[], own: readonly string[], on: bo
 
 /** Pins a tab of `pc`, or takes its pin away, at the PC that keeps the pins, `own`. Answers why it was not done, or null once it was. */
 export function pinTab(own: PcView, pc: PcView, tab: Tab, on: boolean): Promise<string | null> {
-  const its = pinsOf(pc, tab), live = new Set(workspacesOf(pc).flatMap((workspace) => panesOf(pc, workspace)).flatMap((pane) => pinOf(pc.address, pane) ?? [])), known = new Set(met);
+  const its = pinsOf(pc, tab), live = new Set(workspacesOf(pc).flatMap((workspace) => tabsOf(pc, workspace)).flatMap((one) => pinsOf(pc, one))), known = new Set(met);
   return editShared(own, ["pinnedTabs"], (kept) => {
     const pins = keysIn(kept);
     return pins.some((key) => its.includes(key)) === on ? null : { pinnedTabs: pinsWith(pins, its, on, startOf(pc.address), live, known) };
