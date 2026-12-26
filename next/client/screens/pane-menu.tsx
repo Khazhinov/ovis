@@ -41,12 +41,12 @@ export function PaneMenu({ pc, workspace, shown, layout, offered }: { pc: PcView
         { icon: Bot, label: t.newAgentTab, href: linkToNew(pc, workspace.id) },
         { icon: Pencil, label: t.renameTab, act: () => rename(tab) },
         // a PC that does not say which terminals are in it gets no new pin, and loses one it has
-        ...layout.pin && (pinned || mayPin(pc, tab)) ? [{ icon: pinned ? PinOff : Pin, label: pinned ? words.unpinTab : words.pinTab, act: () => layout.pin!(tab, !pinned) }] : [],
+        ...layout.pin && (pinned || mayPin(pc, tab)) ? [{ id: "pin", icon: pinned ? PinOff : Pin, label: pinned ? words.unpinTab : words.pinTab, act: () => layout.pin!(tab, !pinned) }] : [],
         { icon: X, label: t.closeTab, ends: true, act: () => layout.close(tab) },
         ...several(words.closeOthers, CopyX, loose(row)), ...several(words.closeRight, ArrowRightToLine, loose(row.slice(row.indexOf(tab)))),
       ];
       return { title: nameOfTab(pc, tab, at), choices: [
-        ...panes.length > 1 ? panes.map((one, at): Choice => ({ icon: one.agent ? () => <Mark agent={one.agent} /> : SquareTerminal, label: one.title, on: one.id === shown.id, hint: `${at + 1}/${panes.length}`, href: linkTo(pc, one.id), replace: true })) : [],
+        ...panes.length > 1 ? panes.map((one, at): Choice => ({ id: one.id, icon: one.agent ? () => <Mark agent={one.agent} /> : SquareTerminal, label: one.title, on: one.id === shown.id, hint: `${at + 1}/${panes.length}`, href: linkTo(pc, one.id), replace: true })) : [],
         ...front ? [{ icon: Pencil, label: t.renamePane, part: "", act: () => rename(front) }] : [],
         ...front && panes.length > 1 ? [{ icon: X, label: t.closePane, ends: true as const, act: () => layout.close(tab, front.id) }] : [],
         ...ofTab.map((choice, i) => i > 0 ? choice : { ...choice, part: "" }),
@@ -64,7 +64,7 @@ export function PaneMenu({ pc, workspace, shown, layout, offered }: { pc: PcView
         ...pane.id !== shown.id && panesIn(tab.shape).includes(shown.id) ? [{ icon: ArrowLeftRight, label: words.swap, act: () => void layout.change({ do: "swap", pane: shown.id, with: pane.id }) }] : [],
         ...splits(pane.id, layout), ...bringTo(pc, layout, workspace, tab, pane),
       ],
-      ...tab.fixed || panesIn(tab.shape).length < 2 ? [] : [{ icon: whole ? Minimize2 : Maximize2, label: whole ? t.unzoomPane : t.zoomPane, act: () => void zoom(pane.id, !whole) }],
+      ...tab.fixed || panesIn(tab.shape).length < 2 ? [] : [{ id: "zoom", icon: whole ? Minimize2 : Maximize2, label: whole ? t.unzoomPane : t.zoomPane, act: () => void zoom(pane.id, !whole) }],
       { icon: X, label: t.closePane, ends: true, act: () => layout.close(tab, pane.id) },
     ] } : null;
   };
