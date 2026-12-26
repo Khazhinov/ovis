@@ -8,7 +8,7 @@ import { AskedMenu, type Subject, useAsked } from "../asked.tsx";
 import type { Drafts } from "../drafts.ts";
 import { assign, goneIn } from "../group-edit.ts";
 import { groupNameOf, groupsNow, keyIn, NOT_REGROUPED, unread } from "../groups.ts";
-import type { Choice } from "../more.tsx";
+import { apart, type Choice } from "../more.tsx";
 import type { PcView } from "../pc.ts";
 import { isOn, linkToNew, ownOf, paneOf, panesOf, pcOf, pinsIn, tabOf, tabsOf, todays, workspacesOf } from "../pcs.ts";
 import { pullChoices } from "../pull.tsx";
@@ -94,7 +94,7 @@ export function ListMenu({ pcs, list, drafts, chosen, isOpen, fold, tree, write 
     const begin = { icon: Bot, label: t.newAgentTab, href: linkToNew(pc, workspace.id) };
     const peers = kind === "workspace" && !searching ? among(pc, workspace.id) : [], at = peers.indexOf(workspace.id);
     const goes = (icon: Choice["icon"], label: string, to: number): Choice[] => at < 0 || !peers[to] ? [] : [{ icon, label, act: () => putAt(pc, workspace.id, peers[to > at ? to + 1 : to] ?? null) }];
-    const ofWorkspace = (): Choice[] => [
+    const ofWorkspace = (): Choice[] => apart([
       ...pinned("workspace", workspace.id, words.pinWorkspace, words.unpinWorkspace),
       ...goes(ArrowUp, words.moveUp, at - 1), ...goes(ArrowDown, words.moveDown, at + 1),
       ...pane ? [] : [begin],
@@ -108,7 +108,7 @@ export function ListMenu({ pcs, list, drafts, chosen, isOpen, fold, tree, write 
       ...open !== undefined && (folds || under.some(({ id }) => !pins.some((one) => one.kind === "workspace" && one.id === id))) ? [{ icon: open ? ChevronDown : ChevronRight, label: open ? words.fold : words.unfold, act: () => fold(key, !open) }] : [],
       // the card at their mark is for a pointer alone
       ...pullChoices(workspace.pulls ?? []).map((choice, i) => i > 0 ? choice : { ...choice, part: "" }),
-    ];
+    ]);
     const place = <span className="font-mono">{[onOf(workspace), workspace.folder].filter(Boolean).join(" · ")}</span>;
     if (!pane) return { title: nameOf(workspace), place, choices: ofWorkspace() };
     const panes = tab ? panesIn(tab.shape).length : 0;
@@ -126,7 +126,7 @@ export function ListMenu({ pcs, list, drafts, chosen, isOpen, fold, tree, write 
       { icon: Pencil, label: t.renameTab, act: () => rename(tab) },
       { icon: X, label: panes > 1 ? words.closePanes(panes) : t.closeTab, ends: true as const, act: () => layout.close(tab) },
     ] : []];
-    const choices = [...own, { ...next!, ...own.length > 0 && { part: "" } }, ...rest];
+    const choices = apart([...own, { ...next!, ...own.length > 0 && { part: "" } }, ...rest]);
     return kind === "agent" ? { title: pane.title, place: whereIs(pane, workspace, tab), choices } : { title: pane.title, place, choices: [...choices, ...ofWorkspace().map((choice, i) => i > 0 ? choice : { ...choice, part: nameOf(workspace) })] };
   };
   return <>

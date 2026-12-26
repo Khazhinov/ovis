@@ -11,7 +11,7 @@ import { Mark, useNarrow } from "../parts.tsx";
 import { linkTo, linkToNew, paneOf, tabsOf } from "../pcs.ts";
 import { Rename } from "../rename.tsx";
 import { Sure } from "../sure.tsx";
-import { isPinned, pinsOf, rowOf } from "../tab-pins.ts";
+import { isPinned, mayPin, rowOf } from "../tab-pins.ts";
 import { screenAt } from "../way.ts";
 import { t } from "../words.ts";
 import { lastOf } from "../workspaces.ts";
@@ -40,8 +40,8 @@ export function PaneMenu({ pc, workspace, shown, layout, offered }: { pc: PcView
         ...toWorkspace(pc, layout, workspace, tab, nameOfTab(pc, tab, at)),
         { icon: Bot, label: t.newAgentTab, href: linkToNew(pc, workspace.id) },
         { icon: Pencil, label: t.renameTab, act: () => rename(tab) },
-        // a PC that does not say which terminals are in it gets no pin
-        ...layout.pin && pinsOf(pc, tab).length > 0 ? [{ icon: pinned ? PinOff : Pin, label: pinned ? words.unpinTab : words.pinTab, act: () => layout.pin!(tab, !pinned) }] : [],
+        // a PC that does not say which terminals are in it gets no new pin, and loses one it has
+        ...layout.pin && (pinned || mayPin(pc, tab)) ? [{ icon: pinned ? PinOff : Pin, label: pinned ? words.unpinTab : words.pinTab, act: () => layout.pin!(tab, !pinned) }] : [],
         { icon: X, label: t.closeTab, ends: true, act: () => layout.close(tab) },
         ...several(words.closeOthers, CopyX, loose(row)), ...several(words.closeRight, ArrowRightToLine, loose(row.slice(row.indexOf(tab)))),
       ];

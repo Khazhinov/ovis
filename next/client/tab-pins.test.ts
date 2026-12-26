@@ -12,7 +12,7 @@ const given = {
   addEventListener: events.addEventListener.bind(events), removeEventListener: events.removeEventListener.bind(events), dispatchEvent: events.dispatchEvent.bind(events),
 };
 Object.assign(globalThis, given);
-const { isPinned, keysIn, met, pinsOf, rowOf } = await import("./tab-pins.ts"), { forget, MOST_PINS, pinsWith, pinTab } = await import("./tab-pins-edit.ts"), { all } = await import("./settings.ts");
+const { isPinned, keysIn, mayPin, met, pinsOf, rowOf } = await import("./tab-pins.ts"), { forget, MOST_PINS, pinsWith, pinTab } = await import("./tab-pins-edit.ts"), { all } = await import("./settings.ts");
 await (await import("./words.ts")).learn();
 afterAll(() => { for (const key of Object.keys(given)) if (key in before) Object.assign(globalThis, { [key]: before[key] }); else Reflect.deleteProperty(globalThis, key); });
 
@@ -51,8 +51,11 @@ it("reads the pins today's Ovis keeps, and has those tabs first, each half as th
   // one terminal of it is enough, and a pin of another PC is none here
   all["pinnedTabs"] = ["local||term_4", "local||term_3", "mini||term_1", 7];
   expect([row(desk), row(mini)]).toEqual(["t2,t3,t1", "t1,t2,t3"]);
-  // a PC that is too old to say which terminal it is has none
-  expect([pinsOf(view("", []), tabs[0]), isPinned(view("", [undefined]), tabs[0])]).toEqual([[], false]);
+  // on a PC that is too old to say which terminal it is, today's Ovis keeps the tab, and no terminal's pin is taken for its own
+  const old = view("/pc/old", [undefined, undefined, undefined, undefined]);
+  expect([pinsOf(old, tabs[1]), isPinned(old, tabs[1]), mayPin(old, tabs[1])]).toEqual([["old|t2|"], false, false]);
+  all["pinnedTabs"] = ["old|t2|", "old||term_1"];
+  expect([row(old), isPinned(old, tabs[1]), row(view("/pc/old"))]).toEqual(["t2,t1,t3", true, "t1,t2,t3"]);
   expect(keysIn({ pinnedTabs: "local||term_1" })).toEqual([]);
 });
 
@@ -78,6 +81,17 @@ it("pins a tab beside what another device pinned meanwhile, and takes the pin aw
   expect(await pinTab(desk, view("/pc/mini"), tabs[2], true)).toBeNull();
   expect(pc.settings["pinnedTabs"]).toEqual(["mini||term_9", "mini||term_4"]);
   expect(await pinTab(view("", [], true), desk, tabs[0], true)).not.toBeNull();
+});
+
+it("takes away a pin that is kept by the tab, and lets go of none of another tab there", async () => {
+  const desk = view(""), old = view("/pc/old", [undefined, undefined, undefined, undefined]);
+  pc.settings = { pinnedTabs: ["old|t1|", "old|t2|"] };
+  all["pinnedTabs"] = ["old|t1|", "old|t2|"];
+  expect(row(old)).toBe("t1,t2,t3");
+  expect(await pinTab(desk, old, tabs[1], false)).toBeNull();
+  expect(pc.settings["pinnedTabs"]).toEqual(["old|t1|"]);
+  expect(await forget(desk, pinsOf(old, tabs[0]))).toBeNull();
+  expect(pc.settings["pinnedTabs"]).toEqual([]);
 });
 
 it("keeps the pin of a tab that came while the PC was asked", async () => {

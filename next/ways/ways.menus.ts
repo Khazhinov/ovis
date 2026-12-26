@@ -683,6 +683,17 @@ export const MENU_WAYS: Ways = {
     // a PC that does not say which terminal is in it has no pin to give
     pc.change("pay", { term: undefined });
     await until(async () => { const all = await menuOf(page, tab("pay")); await page.keyboard.press("Escape"); return !all.includes("Pin tab"); });
+    // but one that today's Ovis gave it by its tab holds: it is closed neither with the others nor without a question
+    pc.preferencesRev++;
+    Object.assign(pc.preferences, { pinnedTabs: ["local|pay-tab|"] });
+    pc.put({ ...pc.entities.get("pc") as Pc, settings: projectNextSettings(pc.preferences) });
+    await tabs("pay-tab!", "retry-tab");
+    ok(!(await menuOf(page, tab("retry"))).includes("Close other tabs"));
+    await page.keyboard.press("Escape");
+    ok((await menuOf(page, tab("pay"))).includes("Unpin tab"));
+    await page.keyboard.press("Escape");
+    await tab("pay").getByRole("link").click({ button: "middle" });
+    await see(asks(page).getByText("It is a pinned tab."));
   } },
 
   "a tab that another device pins while others are being closed is not closed with them": { ...PC, async walk({ page, pc, open }) {
