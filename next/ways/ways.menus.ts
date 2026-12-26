@@ -289,6 +289,8 @@ export const MENU_WAYS: Ways = {
     await page.locator("section.terminal .pane-canvas").first().click();
     const agent = row(page, "agent", "|export");
     deepEqual(await menuOf(page, agent), ["Mute alerts", "Move to workspace…", "New tab with agent…", "Rename tab", "Close tab"]);
+    // where it is, its name left out as that stands above
+    await see(menu(page).getByText("쓰래드리퍼 · checkout-api · Tab 2", { exact: true }));
     await entry(page, "Rename tab").click();
     const name = page.getByRole("dialog").getByRole("textbox", { name: "Tab name" });
     equal(await name.inputValue(), "내보내기 버튼");

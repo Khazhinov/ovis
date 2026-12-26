@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowUp, Bell, BellOff, Bot, ChevronDown, ChevronRight, FolderInput, FolderOpen, FolderOutput, GitBranch, History, Pencil, Pin, PinOff, Trash2, X } from "lucide-react";
 import { type ComponentProps, type RefObject, useEffect, useRef, useState } from "react";
 import { panesIn } from "../../protocol/shape.ts";
-import type { Mute, PinChange, Tab, Workspace } from "../../protocol/v1.ts";
+import type { Mute, Pane, PinChange, Tab, Workspace } from "../../protocol/v1.ts";
 import { isOrdered, orderNow } from "../agent-order.ts";
 import { peersOf, putRow } from "../arranged.ts";
 import { AskedMenu, type Subject, useAsked } from "../asked.tsx";
@@ -74,6 +74,11 @@ export function ListMenu({ pcs, list, drafts, chosen, isOpen, fold, tree, write 
     if (!write || kind !== "workspace" || agent !== undefined) return rename(workspace);
     write({ at: key, label: words.workspaceName, name: workspace.name, onName: (name) => { write(null); if (name) void layout.change({ do: "name_workspace", workspace: workspace.id, name }); } });
   };
+  /** Where an agent is, in words that its name does not say already. */
+  const whereIs = (pane: Pane, workspace: Workspace, tab: Tab | undefined): string => {
+    const tabs = tabsOf(pc!, workspace), at = tabs.findIndex(({ id }) => id === tab?.id);
+    return [...new Set([pcs.length > 1 ? pc!.name : "", nameOf(workspace), tab?.name ?? (tabs.length > 1 && at >= 0 ? t.tab(at + 1) : "")])].filter((part) => part !== "" && part !== pane.title).join(" · ");
+  };
   const subject = (): Subject | null => {
     if (!pc) return null;
     if (kind === "pc") return { title: pc.name, stands: standsAt(pc), choices: ofPc(pc) };
@@ -122,7 +127,7 @@ export function ListMenu({ pcs, list, drafts, chosen, isOpen, fold, tree, write 
       { icon: X, label: panes > 1 ? words.closePanes(panes) : t.closeTab, ends: true as const, act: () => layout.close(tab) },
     ] : []];
     const choices = [...own, { ...next!, ...own.length > 0 && { part: "" } }, ...rest];
-    return kind === "agent" ? { title: pane.title, place: nameOf(workspace), choices } : { title: pane.title, place, choices: [...choices, ...ofWorkspace().map((choice, i) => i > 0 ? choice : { ...choice, part: nameOf(workspace) })] };
+    return kind === "agent" ? { title: pane.title, place: whereIs(pane, workspace, tab), choices } : { title: pane.title, place, choices: [...choices, ...ofWorkspace().map((choice, i) => i > 0 ? choice : { ...choice, part: nameOf(workspace) })] };
   };
   return <>
     {asked?.open && <AskedMenu asked={asked} subject={subject()} onClose={close} />}
