@@ -1,4 +1,4 @@
-import { AppWindow, ArrowDownUp, ArrowLeft, Bell, BellRing, Bot, Brain, ChartColumn, CheckCheck, ChevronLeft, ChevronRight, CircleDot, ClipboardCopy, ClipboardPaste, Code, CornerDownLeft, Cpu, ExternalLink, FileClock, FileInput, FilePen, FileText, FlaskConical, FoldHorizontal, FoldVertical, Forward, Funnel, Gauge, GitPullRequest, Globe, Hand, History, Image as ImageIcon, Info, Keyboard, Languages, Layers, ListChecks, ListCollapse, ListTree, LockKeyhole, type LucideIcon, MessageCircleQuestionMark, MessageSquare, MessageSquareReply, MessageSquareText, MessagesSquare, Mouse, MousePointer2, MoveHorizontal, MoveVertical, OctagonX, Palette, PanelBottom, PanelLeft, PanelRight, PanelTop, Paperclip, Plus, Rows3, Search, Send, Server, Shapes, ShieldAlert, ShieldCheck, Smartphone, Sparkles, SquareTerminal, SunMoon, Tag, TextCursorInput, Timer, Type, Underline, Vibrate, Volume2, WrapText, X, Zap, ALargeSmall } from "lucide-react";
+import { AppWindow, ArrowDownUp, ArrowLeft, Bell, BellRing, Bot, Brain, ChartColumn, CheckCheck, ChevronLeft, ChevronRight, CircleDot, ClipboardCopy, ClipboardPaste, Code, CornerDownLeft, Cpu, ExternalLink, FileClock, FilePen, FileText, FlaskConical, FoldHorizontal, FoldVertical, Forward, Funnel, Gauge, GitPullRequest, Globe, Hand, History, Image as ImageIcon, Info, Keyboard, Languages, Layers, ListChecks, ListCollapse, ListTree, LockKeyhole, type LucideIcon, MessageCircleQuestionMark, MessageSquare, MessageSquareReply, MessageSquareText, MessagesSquare, Mouse, MousePointer2, MoveHorizontal, MoveVertical, OctagonX, Palette, PanelBottom, PanelLeft, PanelRight, PanelTop, Paperclip, Plus, Rows3, Search, Send, Server, Shapes, ShieldAlert, ShieldCheck, Smartphone, Sparkles, SquareTerminal, SunMoon, Tag, TextCursorInput, Timer, Type, Underline, Vibrate, Volume2, WrapText, X, Zap, ALargeSmall } from "lucide-react";
 import { Fragment, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { DEFAULT_KEY_BAR_LAYOUT, editKeyBar, type KeyBarEdit, keyBarEditRefusal, keyBarItemId, keyBarItemLabel, type KeyBarLayout, keyBarLayoutOf } from "../../packages/terminal/index.ts";
 import { isOrdered, keepOrder, type Order, orderNow } from "./agent-order.ts";
@@ -7,6 +7,7 @@ import { Awaited } from "./awaited.tsx";
 import { Billowing } from "./chat/billowing.tsx";
 import { Markdown } from "./chat/markdown.tsx";
 import { chatSettings, DEFAULT_REPLIES } from "./chat/settings.ts";
+import { FontField } from "./font-field.tsx";
 import { go } from "./go.ts";
 import { later } from "./later.ts";
 import type { ScreenProps } from "./main.tsx";
@@ -15,9 +16,10 @@ import { matching, settingsLink, StatusSign, TOOL } from "./parts.tsx";
 import type { PcView } from "./pc.ts";
 import { ownOf, pcOf } from "./pcs.ts";
 import { recall } from "./remember.ts";
-import { BTN, BTN_GHOST, BTN_PRIMARY, CARD, Card, Chip, Chips, Choice, Fold, folded, FontField, Found, INPUT, KEY_ICONS, Row, Segmented, Sought, Stepper, stepRadio, StillRow, SwitchRow, useSought, Words } from "./settings-parts.tsx";
+import { BTN, BTN_GHOST, BTN_PRIMARY, CARD, Card, Chip, Chips, Choice, Fold, folded, Found, INPUT, KEY_ICONS, Row, Segmented, Sought, Stepper, stepRadio, StillRow, SwitchRow, useSought, Words } from "./settings-parts.tsx";
 import { alertsOf, alertsOff, all, chatSize, chosen, fields, fileSize, heard, notifySettings, saved, set, settings, settingsVersion, subscribeSettings, touch, uiSize } from "./settings.ts";
 import { askAgain, discardFailed, editThemes, RENDERER_CHOICES, RENDERER_KEY, retrySave, sharedValue, storedRenderer, syncPc, useSaveState } from "./settings-sync.ts";
+import { GhosttyRow } from "./settings-ghostty.tsx";
 import { ThemeFile, useBrought } from "./settings-theme-files.tsx";
 import { barNow, HISTORY_MB, keepBar, SIZES, smallScreen, terminalSettings } from "./terminal/settings.ts";
 import { FIRST_HERE, fetch, HOME, NARROW, SERVED } from "./way.ts";
@@ -108,7 +110,7 @@ function SidebarCard({ w, order }: { w: SettingsWords; order: Order }) {
   </Card>;
 }
 
-function AppearancePage({ w, own, watchOnly, phone, on }: { w: SettingsWords; own: PcView; watchOnly: boolean; phone: boolean; on: boolean }) {
+function AppearancePage({ w, own, watchOnly, phone }: { w: SettingsWords; own: PcView; watchOnly: boolean; phone: boolean }) {
   const sysDark = useDarkSystem(), drawn = settings.theme ?? (sysDark ? "dark" : "light"), [picked, setPicked] = useState<"dark" | "light" | null>(null), a = w.appearance;
   const uiFontRaw = typeof saved("ovis:ui-font") === "string" ? String(saved("ovis:ui-font")) : "";
   const preset = uiFontRaw === "" ? "default" : uiFontRaw === "system-ui" ? "system" : uiFontRaw === '"Noto Sans"' ? "noto" : "custom";
@@ -118,7 +120,7 @@ function AppearancePage({ w, own, watchOnly, phone, on }: { w: SettingsWords; ow
   const step = (label: string, value: number, text: string, min: number, max: number, onChange: (v: number) => void, by = 1, typed = false) => <Stepper label={label} value={value} text={text} min={min} max={max} step={by} typed={typed} dec={a.dec(label)} inc={a.inc(label)} onChange={onChange} />;
   const fontRow = (icon: LucideIcon, label: string, help: string, famKey: string, placeholder: string, sizeKey: "terminalFontSize" | "chatFontSize", val: number, isOwn: boolean, min: number, max: number) => (
     <Row icon={icon} label={label} help={help} wide undo={(isOwn || family(famKey) !== "") && (() => { set(famKey, "", own); set(sizeKey, null, own); })}>
-      <FontField label={label} value={family(famKey)} placeholder={placeholder} onCommit={(v) => set(famKey, v, own)} />{"queryLocalFonts" in window && <Leads on={on} page="appearance" section="typography" icon={Search} name={`${w.old.browse}: ${label}`}>{w.old.browse}</Leads>}<span className="sheet:ml-auto">{step(a[sizeKey], val, `${val}px`, min, max, (v) => set(sizeKey, v, own), 1, true)}</span>
+      <FontField w={w} label={label} value={family(famKey)} placeholder={placeholder} fixed={sizeKey === "terminalFontSize"} onCommit={(v) => set(famKey, v, own)} /><span className="sheet:ml-auto">{step(a[sizeKey], val, `${val}px`, min, max, (v) => set(sizeKey, v, own), 1, true)}</span>
     </Row>
   );
   return <>
@@ -133,7 +135,7 @@ function AppearancePage({ w, own, watchOnly, phone, on }: { w: SettingsWords; ow
     <Card title={w.sections.typography}>
       <Row icon={ALargeSmall} label={a.uiFontSize} help={w.help.uiFontSize} undo={typeof all["uiFontSize"] === "number" && (() => set("uiFontSize", null, own))}>{step(a.uiFontSize, uiSize(), `${uiSize()}px`, 9, 20, (v) => set("uiFontSize", v, own))}</Row>
       <Row icon={Type} label={a.uiFont} help={w.help.uiFont} undo={(uiFontRaw !== "" || customFont) && (() => { setCustomFont(false); set("uiFontFamily", "", own); })}><Choice label={a.uiFont} value={customFont || preset === "custom" ? "custom" : preset} options={[{ value: "default", label: w.default }, { value: "system", label: a.system }, { value: "noto", label: "Noto Sans" }, { value: "custom", label: a.custom }]} onChange={(v) => { setCustomFont(v === "custom"); if (v !== "custom") set("uiFontFamily", v === "system" ? "system-ui" : v === "noto" ? '"Noto Sans"' : "", own); }} /></Row>
-      {(customFont || preset === "custom") && <Row icon={Type} label={a.uiFontCustom} help={w.help.uiFontCustom} wide><FontField label={a.uiFontCustom} value={uiFontRaw} placeholder='"Noto Sans JP", "Segoe UI"' onCommit={(v) => set("uiFontFamily", v, own)} /></Row>}
+      {(customFont || preset === "custom") && <Row icon={Type} label={a.uiFontCustom} help={w.help.uiFontCustom} wide><FontField w={w} label={a.uiFontCustom} value={uiFontRaw} placeholder='"Noto Sans JP", "Segoe UI"' onCommit={(v) => set("uiFontFamily", v, own)} /></Row>}
       {fontRow(SquareTerminal, a.terminalFont, w.help.terminalFont, "terminalFontFamily", 'D2Coding, "Cascadia Mono"', "terminalFontSize", terminalSettings.size, terminalSettings.size !== (small ? 12 : 13), SIZES.least, SIZES.most)}
       <Row icon={MoveVertical} label={a.terminalLineHeight} help={w.help.terminalLineHeight} undo={lh !== (small ? 1 : 1.1) && (() => set("terminalLineHeight", null, own))}>{step(a.terminalLineHeight, lh, `${lh.toFixed(2).replace(/(\.\d)0$/, "$1")}×`, 1, 1.6, (v) => set("terminalLineHeight", Number(v.toFixed(2)), own), .05)}</Row>
       {fontRow(MessageSquare, a.chatFont, w.help.chatFont, "chatFontFamily", 'D2Coding, "Cascadia Mono"', "chatFontSize", chatPx, chatSize() !== null, 9, 24)}
@@ -233,7 +235,7 @@ function BarSwitches({ w, own }: { w: SettingsWords; own: PcView }) {
   </Fragment>)}</>;
 }
 
-function TerminalPage({ w, own, pcs, phone, on, found }: { w: SettingsWords; own: PcView; pcs: readonly PcView[]; phone: boolean; on: boolean; /** Ends the search that led here. */ found: () => void }) {
+function TerminalPage({ w, own, pcs, phone, found }: { w: SettingsWords; own: PcView; pcs: readonly PcView[]; phone: boolean; /** Ends the search that led here. */ found: () => void }) {
   const hasCore = pcs.some((p) => pcOf(p)?.runtime === "herdr-core"), r = w.terminal, h = w.help, mode = touch ? "wrap" : "fit", renderer = storedRenderer(recall(RENDERER_KEY));
   const hasHerdr = pcs.some((p) => { const runs = pcOf(p)?.runtime; return runs !== undefined && runs !== "herdr-core"; }) || (!hasCore && pcOf(own)?.runtime !== "herdr-core");
   const o = w.old, { herdrWindow } = w.rows, follows = terminalSettings.shares && all["followHerdrFocus"] === true, echo = saved("ovis:terminal-predictive-echo"), bar = keyBarLayoutOf(terminalSettings.bar), looksFor = useSought(), [refused, setRefused] = useState<KeyBarEdit | null>(null), turned = Object.entries(isOn()).filter(([, on]) => on);
@@ -261,7 +263,7 @@ function TerminalPage({ w, own, pcs, phone, on, found }: { w: SettingsWords; own
       <Row icon={Keyboard} label={w.rows.keyBar.label} help={w.rows.keyBar.help} undo={turned.length > 0 && (() => { for (const [key] of turned) set(key, false, own); })}><a href={KEY_BAR} onClick={found} className={`${BTN} flex-none whitespace-nowrap`}>{o.editKeyBar}</a></Row>
       {looksFor && touch && <BarSwitches w={w} own={own} />}
       {hasHerdr && <Row icon={AppWindow} label={herdrWindow.label} help={<>{herdrWindow.help} {herdrWindow.options.follow}: {o.notYetHelp}</>} wide undo={terminalSettings.shares && (() => set("releasePaneAway", false, own))}><Segmented label={herdrWindow.label} value={follows ? "follow" : terminalSettings.shares ? "alongside" : "separate"} options={(["separate", "alongside", "follow"] as const).map((value) => ({ value, label: herdrWindow.options[value], disabled: value === "follow" }))} onChange={(v) => { set("releasePaneAway", v === "alongside", own); set("followHerdrFocus", false, own); }} /></Row>}
-      <Row icon={FileInput} label={w.rows.ghostty.label} help={w.rows.ghostty.help} keywords="config-file" wide><a {...settingsLink(on, "terminal", "terminal")} aria-hidden="true" tabIndex={-1} className={`${INPUT} inline-flex w-76 max-w-full items-center text-dim! touch:text-sm! sheet:w-auto sheet:flex-1`}><span className="truncate">~/.config/ghostty/config.ghostty</span></a><Leads on={on} page="terminal" section="terminal" name={`${o.import}: ${w.rows.ghostty.label}`}>{o.import}</Leads></Row>
+      <GhosttyRow w={w} own={own} keepsHistory={hasCore} />
     </Card>
     <Fold title={w.more}><Card>
       {flip(ClipboardCopy, r.clipboard, h.clipboard, "paneClipboard", terminalSettings.copies, true)}
@@ -354,9 +356,9 @@ export function SettingsView({ pcs, at, w, close }: ScreenProps & { w: SettingsW
     late.observe(box, { childList: true, subtree: true }); box.addEventListener("pointerdown", stop);
     return () => { late.disconnect(); box.removeEventListener("pointerdown", stop); };
   }, [page, searching]);
-  const pageOf = (id: Group): ReactNode => id === "appearance" ? <AppearancePage w={w} own={own} watchOnly={watchOnly} phone={phone} on={on} />
+  const pageOf = (id: Group): ReactNode => id === "appearance" ? <AppearancePage w={w} own={own} watchOnly={watchOnly} phone={phone} />
     : id === "chat" ? <ChatPage w={w} own={own} watchOnly={watchOnly} phone={phone} beside={beside} />
-    : id === "terminal" ? <TerminalPage w={w} own={own} pcs={pcs} phone={phone} on={on} found={() => setQuery("")} />
+    : id === "terminal" ? <TerminalPage w={w} own={own} pcs={pcs} phone={phone} found={() => setQuery("")} />
     : id === "alerts" ? <AlertsPage w={w} own={own} pcs={pcs} on={on} />
     : id === "shortcuts" ? <Shortcuts w={w} />
     : id === "devices" ? <LazyDevices pcs={pcs} watchOnly={watchOnly} on={on} load={<Card><SwitchRow label={w.appearance.pcLoad} note={w.help.pcLoad} checked={settings.pcLoad} onChange={(v) => set("pcLoad", v, own)} /></Card>}>

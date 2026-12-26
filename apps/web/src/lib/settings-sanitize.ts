@@ -7,6 +7,7 @@ import { LANGUAGE_SETTINGS, type LanguageSetting } from "./i18n/language.ts";
 import { AGENT_GROUP_SORTS, type AgentGroupSort } from "../../../../packages/protocol/attention.ts";
 import { sanitizeFontFamily } from "./fontFamily.ts";
 import { sanitizeUiFontSize } from "./typography.ts";
+import { TERMINAL_FONT_MAX, TERMINAL_FONT_MIN, TERMINAL_SCROLLBACK_MB_CHOICES } from "../../../../packages/terminal/terminalChoices.ts";
 import { sanitizeKeyBarExtras } from "../../../../packages/terminal/keys.ts";
 import { recordedKeyBar, sanitizeKeyBarItems } from "../../../../packages/terminal/keyBar.ts";
 import { sanitizeAppearance, sanitizeMarkdownStyle } from "./themeBoot.ts";
@@ -34,16 +35,14 @@ function usageKeys(value: unknown): string[] {
 }
 export const QUICK_REPLY_MAX_CHARS = 200;
 
-export const TERMINAL_FONT_MIN = 9;
-export const TERMINAL_FONT_MAX = 22;
+export { TERMINAL_FONT_MAX, TERMINAL_FONT_MIN, TERMINAL_SCROLLBACK_MB_CHOICES };
+
 export const TERMINAL_LINE_HEIGHT_MIN = 1.0;
 export const TERMINAL_LINE_HEIGHT_MAX = 1.6;
 export const TERMINAL_LINE_HEIGHT_STEP = 0.05;
 const TERMINAL_LINE_HEIGHT_SCALE = Math.round(1 / TERMINAL_LINE_HEIGHT_STEP);
 export const TERMINAL_WHEEL_SPEED_MIN = 1;
 export const TERMINAL_WHEEL_SPEED_MAX = 10;
-/** the amounts of terminal history Settings offers, in MB: 2 is about 1,800 rows of 120 columns, 50 about 48,000 */
-export const TERMINAL_SCROLLBACK_MB_CHOICES: readonly number[] = [2, 5, 10, 20, 50];
 
 export const CHAT_FONT_MIN = 9;
 

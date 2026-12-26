@@ -103,6 +103,30 @@ export const words = {
       full: (count: string) => `${count} themes are imported already. Remove one first.`,
     },
   },
+  ghostty: {
+    path: "Ghostty config path on this PC", applied: "Applied", skipped: "Skipped", read: (files: string) => `Read ${files}.`, nothing: "The config sets nothing.",
+    unused: (keys: string) => `Ovis has no setting for: ${keys}`, more: (count: number) => `And ${count} more.`, unparsed: (count: number) => `${count} lines are no Ghostty setting and were not read.`,
+    notFound: (paths: string) => `No readable Ghostty config was found on this PC at ${paths}.`, unreadable: "That is not a readable Ghostty config on this PC.",
+    set: { "terminal-font": (value: string) => `Terminal font: ${value}`, "terminal-size": (value: string) => `Terminal text size: ${value}`, scrollback: (value: string) => `Scrollback: ${value} MB`, colors: (value: string) => `Colors of the Ghostty theme: ${value}` },
+    why: {
+      "not-number": (detail: string) => `Not a number: ${detail}`, "not-color": (detail: string) => `Not a color written #rrggbb: ${detail}`, "not-font": (detail: string) => `No font name Ovis can use: ${detail}`,
+      "history-herdr": () => "herdr keeps this PC's terminal history itself.",
+      unreadable: (detail: string) => `Not a readable file: ${detail}`, repeated: (detail: string) => `Read once already: ${detail}`, "too-many": (detail: string) => `Too many files, not read: ${detail}`,
+      cursor: () => "Ovis has no cursor setting: the program in the pane sets its cursor.",
+      "copy-on-select": () => "herdr's copy_on_select decides this.",
+      "theme-drawn": () => "Ovis draws this from the theme's colors.",
+      "palette-ansi": (detail: string) => `Ovis has no place for palette colors ${detail}: only 1–6 and 8 become the theme's colors.`,
+      "font-style": () => "Ovis draws bold and italic from the terminal font.",
+    },
+    failed: {
+      unsupported: "Ovis here reads no Ghostty config: this PC's files are on another machine.", invalid_path: "Write the path from / or ~/.",
+      read_only: "This device can only watch, so it cannot read this PC's files.", old: "Ovis on this PC cannot read a Ghostty config yet. Update Ovis on it.", other: "The Ghostty config could not be read.",
+    },
+  },
+  fonts: {
+    browse: (label: string) => `Browse installed fonts for ${label}`, installed: "Installed fonts", unlisted: "Installed fonts could not be listed. Type the name instead.", none: "No fonts found", search: "Search fonts",
+    first: (count: number) => `Showing the first ${count} fonts. Search to narrow the list.`, proportional: (font: string) => `${font} is not monospace. The terminal needs a fixed-width font, so the current font was kept.`,
+  },
   keyBar: {
     back: "Back to settings", basic: "Basic keys", functions: "Function keys", mine: "My keys", newKey: "New key", textKey: "Text key", combination: "Custom combination",
     text: "Text to type", enter: "Press Enter after it", modifiers: "Combination modifiers", base: "Base key", single: "Single character", character: "Character", enterOne: "Enter one character.",

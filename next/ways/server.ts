@@ -99,6 +99,8 @@ export class ScriptedPc {
   appVersion = "0.5.19";
   /** Host-typed settings page answers and refusals for Agents, Models, Usage and Runtime. */
   catalog: AgentCatalogResponse | null = null;
+  /** What GET /api/ghostty-config answers, by the path that is asked for; one that is not here is none the PC can read. */
+  readonly ghostty = new Map<string, object>();
   catalogFail = false;
   catalogRechecks = 0;
   integrations: IntegrationsResponse = { integrations: [] };
@@ -755,6 +757,11 @@ export function serve(pcs: () => ReadonlyMap<string, ScriptedPc>, dist: string, 
         await pcs().get("")!.part(pathname);
         if (family === "") return Response.json({ fonts: [...fonts].map(([family, { size }]) => ({ file: `${family}.woff2`, family, weight: 400, style: "normal", bytes: size, version: String(size) })) });
         return fonts.has(family) ? new Response(fonts.get(family)) : new Response(null, { status: 404 });
+      }
+      if (pathname === "/api/ghostty-config") {
+        const { ghostty, watch } = pcs().get("")!, path = searchParams.get("path") ?? "", read = ghostty.get(path);
+        if (watch) return Response.json({ error: { code: "read_only", message: "this device can only watch" } }, { status: 403 });
+        return read ? Response.json(read) : Response.json({ error: { code: "ghostty_config_unreadable", message: "no readable config", ...path === "" && { paths: ["~/.config/ghostty/config"] } } }, { status: 404 });
       }
       if (pathname.startsWith("/api/usage/login")) return await pcs().get("")!.login(request, pathname.slice("/api/usage/login".length));
       const [, machId, machSub] = /^\/api\/machines\/([^/]+)\/(agent-catalog|integrations)$/.exec(pathname) ?? [];

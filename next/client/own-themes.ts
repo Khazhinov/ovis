@@ -68,6 +68,8 @@ export function ownThemes(themes: unknown): OwnTheme[] {
   });
 }
 
+/** Whether there is room for `theme` among those that are here: it takes the place of an earlier one of its name. */
+export const hasRoom = (themes: unknown, theme: CustomTheme): boolean => withImported(sanitizeCustomThemes(themes), theme) !== null;
 export interface Refusal { error: ThemeFileError | "full"; what?: string | number }
 export const FULL: Refusal = { error: "full", what: MAX_CUSTOM_THEMES };
 /** Reads `file`: the theme in it, or why none is brought along; `themes` are those that are here. */
@@ -77,5 +79,5 @@ export async function read(file: File, themes: unknown): Promise<{ theme: Custom
   try { text = await file.text(); } catch { return { error: "not-a-theme" }; }
   const result = readThemeFile(text, file.name.replace(/\.[^.]+$/, ""));
   if ("error" in result) return { error: result.error, ...result.key && { what: result.key } };
-  return withImported(sanitizeCustomThemes(themes), result.theme) ? result : FULL;
+  return hasRoom(themes, result.theme) ? result : FULL;
 }

@@ -17,7 +17,7 @@ import { SettingsBare, Segmented, SettingsFold, SettingsGroup, SettingsRow, Sett
 import { Button } from "./ui/Button.tsx";
 import { FONT_FAMILY_MAX_CHARS, sanitizeFontFamily } from "../lib/fontFamily.ts";
 import { UI_FONT_MAX, UI_FONT_MIN, UI_FONT_PRESET_FAMILY, uiFontPreset, type UiFontPreset } from "../lib/typography.ts";
-import { canListInstalledFonts, filterFamilies, isMonospaceFamily, queryInstalledFonts } from "../lib/installedFonts.ts";
+import { canListInstalledFonts, filterFamilies, isMonospaceFamily, queryInstalledFonts } from "../../../../packages/terminal/installedFonts.ts";
 import { opensNew } from "../lib/newScreens.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { useVisibleAnimation } from "../lib/visibleAnimation.ts";

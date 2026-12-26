@@ -4,12 +4,11 @@
  * much history this device keeps, and the colors as an imported theme (customThemes.ts). Every other key is reported
  * as skipped, with why.
  */
-import { ghosttyInteger, type GhosttyColors, type GhosttyConfigRead } from "../../../../packages/protocol/ghostty-config.ts";
-import { customTheme, hexColor, type CustomTheme } from "../../../../packages/terminal/themes/customThemes.ts";
-import { sanitizeFontFamily } from "./fontFamily.ts";
-import type { Settings } from "./settings-model.ts";
-import { TERMINAL_FONT_MAX, TERMINAL_FONT_MIN, TERMINAL_SCROLLBACK_MB_CHOICES } from "./settings-sanitize.ts";
-import type { Base16Key } from "../../../../packages/terminal/themes/themeDerive.ts";
+import { ghosttyInteger, type GhosttyColors, type GhosttyConfigRead } from "../../protocol/ghostty-config.ts";
+import { customTheme, hexColor, type CustomTheme } from "./customThemes.ts";
+import { sanitizeFontFamily } from "../fontNames.ts";
+import { TERMINAL_FONT_MAX, TERMINAL_FONT_MIN, TERMINAL_SCROLLBACK_MB_CHOICES } from "../terminalChoices.ts";
+import type { Base16Key } from "./themeDerive.ts";
 
 /** The name the colors are imported under: importing the config again replaces that theme (withImported). */
 export const GHOSTTY_THEME_NAME = "Ghostty";
@@ -45,7 +44,7 @@ export interface GhosttyApplied { readonly key: string; readonly setting: Ghostt
 export interface GhosttySkipped { readonly key: string; readonly reason: GhosttySkip; readonly detail?: string }
 
 export interface GhosttyImport {
-  readonly patch: Partial<Pick<Settings, "terminalFontFamily" | "terminalFontSize" | "terminalScrollbackMb">>;
+  readonly patch: { readonly terminalFontFamily?: string; readonly terminalFontSize?: number; readonly terminalScrollbackMb?: number };
   readonly theme: CustomTheme | null;
   readonly applied: GhosttyApplied[];
   readonly skipped: GhosttySkipped[];

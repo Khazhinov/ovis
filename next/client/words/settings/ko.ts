@@ -105,6 +105,30 @@ export const words: SettingsWords = {
       full: (count) => `이미 테마 ${count}개를 가져왔습니다. 먼저 하나를 지우세요.`,
     },
   },
+  ghostty: {
+    path: "이 PC의 Ghostty 설정 경로", applied: "적용됨", skipped: "건너뜀", read: (files) => `읽은 파일: ${files}`, nothing: "이 설정에는 지정된 값이 없습니다.",
+    unused: (keys) => `Ovis에 없는 설정: ${keys}`, more: (count) => `그 밖에 ${count}개가 더 있습니다.`, unparsed: (count) => `Ghostty 설정이 아닌 ${count}줄은 읽지 않았습니다.`,
+    notFound: (paths) => `이 PC의 ${paths}에서 읽을 수 있는 Ghostty 설정을 찾지 못했습니다.`, unreadable: "이 PC에서 읽을 수 있는 Ghostty 설정이 아닙니다.",
+    set: { "terminal-font": (value) => `터미널 글꼴: ${value}`, "terminal-size": (value) => `터미널 글자 크기: ${value}`, scrollback: (value) => `스크롤백: ${value} MB`, colors: (value) => `Ghostty 테마의 색: ${value}` },
+    why: {
+      "not-number": (detail) => `숫자가 아닙니다: ${detail}`, "not-color": (detail) => `#rrggbb 형식의 색이 아닙니다: ${detail}`, "not-font": (detail) => `Ovis가 쓸 수 있는 글꼴 이름이 없습니다: ${detail}`,
+      "history-herdr": () => "이 PC의 터미널 기록은 herdr가 직접 보관합니다.",
+      unreadable: (detail) => `읽을 수 있는 파일이 아닙니다: ${detail}`, repeated: (detail) => `이미 한 번 읽었습니다: ${detail}`, "too-many": (detail) => `파일이 너무 많아 읽지 않았습니다: ${detail}`,
+      cursor: () => "Ovis에는 커서 설정이 없습니다. 커서는 창 안의 프로그램이 정합니다.",
+      "copy-on-select": () => "herdr의 copy_on_select가 정합니다.",
+      "theme-drawn": () => "Ovis는 이 색을 테마의 색으로 그립니다.",
+      "palette-ansi": (detail) => `팔레트 색 ${detail}: Ovis에는 쓸 곳이 없습니다. 1–6번과 8번만 테마의 색이 됩니다.`,
+      "font-style": () => "Ovis는 굵게와 기울임을 터미널 글꼴로 그립니다.",
+    },
+    failed: {
+      unsupported: "여기의 Ovis는 Ghostty 설정을 읽지 않습니다. 이 PC의 파일은 다른 기기에 있습니다.", invalid_path: "경로는 / 또는 ~/로 시작해 쓰세요.",
+      read_only: "이 기기는 보기만 할 수 있어 이 PC의 파일을 읽을 수 없습니다.", old: "이 PC의 Ovis는 아직 Ghostty 설정을 읽을 수 없습니다. 그 PC의 Ovis를 업데이트하세요.", other: "Ghostty 설정을 읽지 못했습니다.",
+    },
+  },
+  fonts: {
+    browse: (label) => `${label}에 설치된 글꼴 찾아보기`, installed: "설치된 글꼴", unlisted: "설치된 글꼴을 불러오지 못했습니다. 이름을 직접 입력하세요.", none: "글꼴을 찾을 수 없습니다", search: "글꼴 검색",
+    first: (count) => `처음 ${count}개의 글꼴을 표시합니다. 검색해서 목록을 좁히세요.`, proportional: (font) => `${font} 글꼴은 고정폭이 아닙니다. 터미널에는 고정폭 글꼴이 필요하여 현재 글꼴을 유지했습니다.`,
+  },
   keyBar: {
     back: "설정으로 돌아가기", basic: "기본 키", functions: "기능 키", mine: "내 키", newKey: "새 키", textKey: "글 키", combination: "사용자 키 조합",
     text: "입력할 글", enter: "입력 뒤 Enter 누르기", modifiers: "조합에 사용할 보조 키", base: "기본 키", single: "한 글자", character: "문자", enterOne: "한 글자를 입력하세요.",

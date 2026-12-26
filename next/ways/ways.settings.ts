@@ -384,6 +384,75 @@ export const SETTINGS_WAYS: Ways = {
     equal(await page.evaluate(() => localStorage.getItem("ovis:custom-theme-rows")), null);
   } },
 
+  "what a Ghostty config has is taken over, and each line says what became of it": { ...DESKTOP, async walk({ page, pc, pcs, open }) {
+    pc.gone("question:q1");
+    pc.preferences = { theme: "dark", darkTheme: "codex" };
+    pc.put({ ...(pc.entities.get("pc") as Pc), settings: { theme: "dark", darkTheme: "codex" } });
+    pc.ghostty.set("~/mine", { files: ["~/mine", "~/themes/night"], fontFamily: ["JetBrains Mono", "Menlo"], fontSize: "15", scrollbackLimit: "50000000", colors: { background: "#101418", foreground: "#e0e4e8", palette: { 1: "#ff5555", 9: "#ff0000" } }, themes: [], unread: [{ kind: "config-file", path: "~/gone", reason: "unreadable" }], others: ["cursor-style", "window-padding-x"], moreOthers: 2, unparsed: 1 });
+    await open("/next/settings/terminal");
+    const path = sheet(page).getByRole("textbox", { name: "Ghostty config path on this PC" }), says = (role: "alert" | "status", text: string) => see(sheet(page).getByRole(role).getByText(text));
+    await sheet(page).getByRole("button", { name: "Import: Ghostty config" }).click();
+    await says("alert", "No readable Ghostty config was found on this PC at ~/.config/ghostty/config.");
+    await path.fill("~/other");
+    await path.press("Enter");
+    await says("alert", "That is not a readable Ghostty config on this PC.");
+    equal(pc.preferencesPuts.length, 0);
+    await path.fill(" ~/mine ");
+    await path.press("Enter");
+    await says("status", "Read ~/mine, ~/themes/night.");
+    const lines = (name: string): Promise<string[]> => sheet(page).getByRole("list", { name }).locator("li").evaluateAll((all) => all.map((one) => [...one.children].map((part) => part.textContent).join(" · ")));
+    deepEqual(await lines("Applied"), ['font-family · Terminal font: "JetBrains Mono", Menlo', "font-size · Terminal text size: 15", "scrollback-limit-bytes · Scrollback: 50 MB", "background · Colors of the Ghostty theme: #101418", "foreground · Colors of the Ghostty theme: #e0e4e8", "palette · Colors of the Ghostty theme: 1"]);
+    deepEqual(await lines("Skipped"), ["palette · Ovis has no place for palette colors 9: only 1–6 and 8 become the theme's colors.", "config-file · Not a readable file: ~/gone", "cursor-style · Ovis has no cursor setting: the program in the pane sets its cursor."]);
+    await see(sheet(page).getByText("Ovis has no setting for: window-padding-x And 2 more."));
+    await see(sheet(page).getByText("1 lines are no Ghostty setting and were not read."));
+    await see(page.locator("html[data-palette=own-dark]"));
+    await until(() => (pc.preferences["customThemes"] as { themes?: { name: string }[] } | undefined)?.themes?.[0]?.name === "Ghostty");
+    deepEqual(await page.evaluate(() => { const kept = JSON.parse(localStorage.getItem("ovis:settings") ?? "{}") as Record<string, unknown>; return [kept["terminalFontFamily"], kept["terminalFontSize"]]; }), ['"JetBrains Mono", Menlo', 15]);
+    // herdr keeps the history itself, and here only the other PC runs herdr-core
+    const mini = pcs.get("mini")!;
+    mini.put({ ...mini.entities.get("pc") as Pc, runtime: "herdr" });
+    await gone(sheet(page).getByText("Scrollback", { exact: true }));
+    await path.press("Enter");
+    await until(async () => (await lines("Skipped"))[0] === "scrollback-limit-bytes · herdr keeps this PC's terminal history itself.");
+    // a device that only watches may read no files of the PC
+    pc.watch = true;
+    await path.press("Enter");
+    await says("alert", "This device can only watch, so it cannot read this PC's files.");
+    await gone(sheet(page).getByRole("list", { name: "Applied" }));
+  } },
+
+  "a font is chosen among those of the device, and the terminal takes none whose signs differ in width": { on: "chromium", ...DESKTOP, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await page.addInitScript(() => { let asked = 0; Object.assign(globalThis, { queryLocalFonts: () => asked++ === 0 ? Promise.reject(new DOMException("No", "NotAllowedError")) : Promise.resolve(["Uneven", "Even Mono", "Quiet Mono", "Uneven"].map((family) => ({ family }))) });
+      // which fonts the machine of the ways has is not known: this one's "i" is narrow
+      const measure = Reflect.get(CanvasRenderingContext2D.prototype, "measureText") as (text: string) => TextMetrics;
+      CanvasRenderingContext2D.prototype.measureText = function (text) { return this.font.includes("Uneven") && text === "i" ? { width: 4 } as TextMetrics : measure.call(this, text); };
+    });
+    await open("/next/settings/appearance");
+    const browse = sheet(page).getByRole("button", { name: "Browse installed fonts for Terminal font" }), field = sheet(page).getByRole("textbox", { name: "Terminal font", exact: true }), list = sheet(page).getByRole("list", { name: "Installed fonts" });
+    await browse.click();
+    await see(sheet(page).getByText("Installed fonts could not be listed. Type the name instead."));
+    await browse.click();
+    deepEqual(await list.getByRole("button").allInnerTexts(), ["Even Mono", "Quiet Mono", "Uneven"]);
+    const search = sheet(page).getByRole("searchbox", { name: "Search fonts" });
+    ok(await search.evaluate((one) => one === document.activeElement));
+    await search.fill("no such font");
+    await see(list.getByText("No fonts found"));
+    await search.fill("un");
+    await list.getByRole("button", { name: "Uneven" }).click();
+    await see(sheet(page).getByText("Uneven is not monospace. The terminal needs a fixed-width font, so the current font was kept."));
+    equal(await field.inputValue(), "");
+    await search.fill("quiet");
+    await list.getByRole("button", { name: "Quiet Mono" }).click();
+    await gone(list);
+    equal(await field.inputValue(), '"Quiet Mono"');
+    await browse.click();
+    // Escape ends the search for a font, and not the settings
+    await search.press("Escape");
+    await gone(list);
+    await see(sheet(page));
+  } },
+
   "a theme that another device brought is drawn on one that has only these screens, and says so where the PC did not take one": { ...DESKTOP, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     const theirs = { id: "0a1b2c3d", name: "Theirs", dark: Object.fromEntries(Array.from("0123456789ABCDEF", (digit) => [`base0${digit}`, digit === "0" ? "#101418" : "#c0c8d0"])) };

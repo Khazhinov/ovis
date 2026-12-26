@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { emptyGhostty, type GhosttyConfigRead } from "../../../../packages/protocol/ghostty-config.ts";
-import { GHOSTTY_THEME_NAME, ghosttyImport } from "./ghosttyConfig.ts";
+import { GHOSTTY_THEME_NAME, ghosttyImport } from "../../../../packages/terminal/themes/ghosttyConfig.ts";
 
 const read = (over: Partial<GhosttyConfigRead> = {}): GhosttyConfigRead => ({ ...emptyGhostty(), files: ["/home/me/.config/ghostty/config"], unread: [], themes: [], moreOthers: 0, ...over });
 

@@ -1,7 +1,7 @@
 /**
  * A Ghostty config (https://ghostty.org/docs/config) read the way Ghostty reads it, for Settings → Terminal → Ghostty
  * config: the PC walks the files (apps/host/services/ghostty-config.ts) and the app maps what Ovis has a setting for
- * (apps/web/src/lib/ghosttyConfig.ts).
+ * (packages/terminal/themes/ghosttyConfig.ts).
  *
  * Each line is trimmed; a blank line and a line that starts with `#` are skipped (a `#` later in a line is part of the
  * value, as in `background = #282c34`). The key is what comes before the first `=` and the value what comes after it,

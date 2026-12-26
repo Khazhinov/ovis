@@ -132,11 +132,6 @@ export function Stepper({ label, text, value, min, max, step = 1, dec, inc, type
     <button type="button" aria-label={inc} disabled={now >= max} onClick={() => go(clamp(now + step))} className={press}><Plus size={18} aria-hidden="true" /></button>
   </div>;
 }
-export function FontField({ label, value, placeholder, onCommit }: { label: string; value: string; placeholder: string; onCommit: (v: string) => void }) {
-  const [draft, setDraft] = useState(value); useEffect(() => setDraft(value), [value]);
-  const commit = (): void => { const clean = draft.trim().slice(0, 120); setDraft(clean); if (clean !== value) onCommit(clean); };
-  return <input className={`${INPUT} max-w-full ${"queryLocalFonts" in window ? "w-44 sheet:grow sheet:basis-44" : "w-72 sheet:w-full"}`} value={draft} placeholder={placeholder} aria-label={label} spellCheck={false} autoCapitalize="off" autoCorrect="off" onChange={(e) => setDraft(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === "Escape" && draft !== value && !e.nativeEvent.isComposing) { e.stopPropagation(); setDraft(value); } if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); commit(); } }} />;
-}
 export const Chip = ({ icon: Icon, label, on, disabled = false, onClick }: { icon: LucideIcon; label: string; on: boolean; disabled?: boolean | undefined; onClick: () => void }) => (
   <button type="button" aria-pressed={on} disabled={disabled} onClick={onClick} className={`inline-flex min-h-7.5 items-center gap-1 rounded-full border px-3 text-sm touch:min-h-11 ${on ? "border-accent bg-accent-soft font-semibold text-strong" : "border-line bg-input text-dim"} disabled:opacity-50`}><Icon size={14} className="flex-none" aria-hidden="true" /><span>{label}</span></button>
 );

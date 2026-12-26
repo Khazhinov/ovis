@@ -1,3 +1,7 @@
+import { sanitizeFontFamily } from "../../../../packages/terminal/fontNames.ts";
+
+export { FONT_FAMILY_MAX_CHARS, sanitizeFontFamily } from "../../../../packages/terminal/fontNames.ts";
+
 // Ovis Powerline is a ~860 B subset of Symbols Nerd Font Mono covering only the eight Powerline
 // separators (U+E0A0-E0A3, U+E0B0-E0B3), placed first so prompts using Powerline separators never
 // fetch the 1.23 MB icon font.
@@ -33,47 +37,7 @@ export const TERMINAL_FONT_STACK = `${POWERLINE_FONT}, ${SYMBOLS_FONT}, ${TERMIN
 
 const CHAT_FONT_STACK = "var(--font-ui)";
 
-export const FONT_FAMILY_MAX_CHARS = 200;
-
 export const FONT_LOAD_TIMEOUT_MS = 3000;
-
-// what could close the declaration or the style element, escape, or hide in the value
-const UNSAFE_CHARS = /[;{}<>\\\u0000-\u001f\u007f]/g;
-const QUOTES = /["']/g;
-// a name CSS reads unquoted: one identifier (non-ASCII letters included), no spaces
-const IDENTIFIER = /^-?[A-Za-z_\u0080-￿][\w\u0080-￿-]*$/;
-// unquoted, these are keywords rather than names and make the whole list invalid
-const RESERVED = new Set(["inherit", "initial", "unset", "revert", "revert-layer", "default"]);
-
-function normalizeName(raw: string): string {
-  const trimmed = raw.trim();
-  const quoted = trimmed.length >= 2 && (trimmed[0] === '"' || trimmed[0] === "'") && trimmed.at(-1) === trimmed[0];
-  // a stray quote inside a name would end the CSS string early: it cannot be part of a name
-  const name = (quoted ? trimmed.slice(1, -1) : trimmed).replace(QUOTES, "").replace(/\s+/g, " ").trim();
-  if (name === "") return "";
-  // a name the user quoted stays quoted: "monospace" is a font called monospace, not the generic
-  return quoted || !IDENTIFIER.test(name) || RESERVED.has(name.toLowerCase()) ? `"${name}"` : name;
-}
-
-/**
- * A typed family list as a CSS `font-family` value: composed (NFC), unsafe characters dropped,
- * each name trimmed, empty ones removed, names CSS cannot read bare quoted. Names past the length
- * limit are dropped whole, so a cut never leaves an open quote. Anything that is not a string is
- * no list at all.
- */
-export function sanitizeFontFamily(value: unknown): string {
-  if (typeof value !== "string") return "";
-  // composed: a name copied from a macOS file name can arrive decomposed (NFD), and the browser
-  // matches family names as written, so it would miss the installed font and fall back silently
-  const names = value.normalize("NFC").replace(UNSAFE_CHARS, "").split(",").map(normalizeName).filter((name) => name !== "");
-  let family = "";
-  for (const name of names) {
-    const next = family === "" ? name : `${family}, ${name}`;
-    if (next.length > FONT_FAMILY_MAX_CHARS) break;
-    family = next;
-  }
-  return family;
-}
 
 export function terminalFontStack(family: string): string {
   const chosen = sanitizeFontFamily(family);
@@ -235,7 +199,7 @@ export async function loadFontStack(stack: string, sizePx: number, timeoutMs = F
   const fonts = typeof document === "undefined" ? undefined : document.fonts;
   if (!fonts || typeof fonts.load !== "function") return;
   // CSS matches family names without regard to case: "ovis hangul mono" typed in Settings is the bundled face too
-  const families = stack.split(",").map((name) => name.trim()).filter((name) => name.replace(QUOTES, "").toLowerCase() !== HANGUL_FAMILY.toLowerCase()).join(", ");
+  const families = stack.split(",").map((name) => name.trim()).filter((name) => name.replace(/["']/g, "").toLowerCase() !== HANGUL_FAMILY.toLowerCase()).join(", ");
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     await Promise.race([
