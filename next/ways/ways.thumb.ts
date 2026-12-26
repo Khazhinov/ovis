@@ -595,12 +595,15 @@ export const THUMB_WAYS: Ways = {
     await open("/next/");
     await tap(list(page).getByRole("button", { name: "Actions for checkout-api" }).first());
     await see(page.getByRole("dialog", { name: "checkout-api" }).getByText(/\/home\/me\/shop/));
+    // what closes stands beside nothing harmless
+    deepEqual((await parts(page.getByRole("dialog", { name: "checkout-api" }))).slice(0, 3), ["New tab with agent…,Rename workspace,Earlier sessions…", "Close group", "Collapse"]);
     await tap(page.getByRole("button", { name: "Cancel" }));
     await gone(page.getByRole("dialog", { name: "checkout-api" }));
     const agent = page.locator('[data-menu^="agent:"][data-menu$="|export"]').first(), sheet = page.getByRole("dialog", { name: "내보내기 버튼" });
     await agent.scrollIntoViewIfNeeded();
     await rest(page, agent, 700);
     await see(sheet.getByText(/^쓰래드리퍼 · checkout-api · Tab 2$/));
+    deepEqual(await parts(sheet), ["Mute alerts", "Move to workspace…,New tab with agent…,Rename tab", "Close tab"]);
     await tap(sheet.getByRole("button", { name: "Cancel" }));
     await open("/next/pane/pay/chat");
     await tap(page.getByRole("button", { name: "More", exact: true }));
