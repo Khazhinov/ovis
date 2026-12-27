@@ -227,10 +227,19 @@ runs("takes a message that a question held up for none that was said", async () 
 });
 
 runs("begins what was handed on once, however often that is read, asks for it in news of an agent also where nothing is asked, and offers the tool by itself", async () => {
-  const { program, collie } = there(), called: unknown[] = [], call = (id: string) => ({ type: "control_request", request_id: id, request: { subtype: "mcp_message", server_name: "ovis", message: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "hand_on", arguments: { name: "Homepage", agent: "claude", work: "Make two drafts" } } } } });
+  const { program, collie, talk, first: asked } = there(), called: unknown[] = [], homepage = { name: "Homepage", agent: "claude", work: "Make two drafts" }, call = (id: string) => ({ type: "control_request", request_id: id, request: { subtype: "mcp_message", server_name: "ovis", message: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "hand_on", arguments: homepage, _meta: { "claudecode/toolUseId": `use-${id}` } } } } });
   collie.hands(async ({ text }) => { called.push(text); return "w9:p1"; });
-  program.says({ type: "control_request", request_id: "list", request: { subtype: "mcp_message", server_name: "ovis", message: { jsonrpc: "2.0", id: 0, method: "tools/list" } } }, call("one"));
-  const [list, first] = await program.hears(2);
+  program.says({ type: "control_request", request_id: "list", request: { subtype: "mcp_message", server_name: "ovis", message: { jsonrpc: "2.0", id: 0, method: "tools/list" } } });
+  const [list] = await program.hears(1);
+  // that a call comes is no yes, nor is a yes to something else
+  program.says(call("none"), program.asks("one", "mcp__ovis__hand_on", homepage));
+  expect(await program.hears(1)).toMatchObject([{ response: { request_id: "none", response: { mcp_response: { result: { isError: true } } } } }]);
+  await talk.answer(COLLIE, { request: "yes", question: (await asked()).id, options: ["yes"], text: null });
+  await program.hears(1);
+  const other = call("other");
+  program.says({ ...other, request: { ...other.request, message: { ...other.request.message, params: { ...other.request.message.params, arguments: { ...homepage, work: "Something else" }, _meta: { "claudecode/toolUseId": "use-one" } } } } }, call("one"));
+  const [wrong, first] = await program.hears(2);
+  expect(wrong).toMatchObject({ response: { request_id: "other", response: { mcp_response: { result: { isError: true } } } } });
   expect(list).toMatchObject({ response: { request_id: "list", response: { mcp_response: { result: { tools: [{ name: "hand_on" }] } } } } });
   expect(first).toMatchObject({ response: { request_id: "one", response: { mcp_response: { result: { content: [{ text: expect.stringContaining("Homepage has begun") }] } } } } });
   await until(() => JSON.parse(readFileSync(join(program.folder, "session.json"), "utf8")).called.one === "");
@@ -241,8 +250,9 @@ runs("begins what was handed on once, however often that is read, asks for it in
   open.push(() => next.stop());
   next.hands(async ({ text }) => { called.push(text); return "w9:p2"; });
   program.says(call("two"), program.asks("a", "mcp__ovis__hand_on", { name: "Shop", agent: "codex", work: "Mend it" }), program.asks("b", "Bash", { command: "rm -r build" }));
-  const later = await program.hears(3);
-  expect(new Set(later.map(({ response }) => response.request_id))).toEqual(new Set(["b", "list", "two"]));
+  // it reads again what was said before, and says no to the same
+  const later = await program.hears(5);
+  expect(new Set(later.map(({ response }) => response.request_id))).toEqual(new Set(["b", "list", "none", "other", "two"]));
   expect(later.find(({ response }) => response.request_id === "two")).toMatchObject({ response: { response: { mcp_response: { result: { isError: true } } } } });
   expect(called).toEqual(["Make two drafts"]);
   expect((await next.questions.look(COLLIE))!.question).toMatchObject({ tool: "mcp__ovis__hand_on", about: "Shop: codex\nMend it" });

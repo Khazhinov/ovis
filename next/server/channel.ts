@@ -59,10 +59,16 @@ const CLAUDE = "@AGENTS.md\n\n@MEMORY.md\n";
 /** What Claude reads by itself in the folder it starts in, or takes its settings from. */
 const FIRST = ["AGENTS.md", "CLAUDE.md", "CLAUDE.local.md", "MEMORY.md", ".mcp.json", ".claude"];
 
+/** So many calls are remembered with their answers: only the last can be read again. */
+const MOST_CALLED = 50;
+const without = (all: Record<string, string> = {}, key: string): Record<string, string> => Object.fromEntries(Object.entries(all).filter(([one]) => one !== key));
+
 /** Why nothing was begun: its program is not on this PC, nobody is signed in with it, or something that it reads at its start is no file of its own. */
 export type Missing = "not_installed" | "signed_out" | "linked";
 /** What became of a line that was to go in: all of it, nothing, or its beginning, which the rest follows as soon as there is room. A message does not go past a question. */
 export type Went = "all" | "none" | "part";
+/** What is said to something that it asks for. */
+export type Reply = { behavior: "allow"; updatedInput?: Record<string, unknown> } | { behavior: "deny"; message?: string };
 /** It asks whether it may use this tool; or, with its own tool for that, what the person thinks. */
 export type Ask = z.infer<typeof Asked>;
 const Asked = z.object({ id: z.string(), use: z.optional(z.string()), tool: z.string(), input: z.record(z.string(), z.unknown()), description: z.optional(z.string()), asked: z.number() });
@@ -71,7 +77,7 @@ const Said = z.object({
   type: z.string(), subtype: z.optional(z.string()), session_id: z.optional(z.string()), parent_tool_use_id: z.nullish(z.string()), error: z.optional(z.unknown()), why: z.optional(z.string()),
   event: z.optional(z.object({ type: z.string(), message: z.optional(z.object({ id: z.optional(z.string()) })), content_block: z.optional(z.object({ type: z.string() })), delta: z.optional(z.object({ type: z.optional(z.string()), text: z.optional(z.string()) })) })),
   request_id: z.optional(z.string()), response: z.optional(z.object({ request_id: z.optional(z.string()) })),
-  request: z.optional(z.object({ subtype: z.string(), server_name: z.optional(z.string()), message: z.optional(z.object({ id: z.optional(z.union([z.string(), z.number()])), method: z.optional(z.string()), params: z.optional(z.object({ name: z.optional(z.string()), arguments: z.optional(z.unknown()), protocolVersion: z.optional(z.string()) })) })), tool_name: z.optional(z.string()), input: z.optional(z.record(z.string(), z.unknown())), description: z.optional(z.string()), tool_use_id: z.optional(z.string()) })),
+  request: z.optional(z.object({ subtype: z.string(), server_name: z.optional(z.string()), message: z.optional(z.object({ id: z.optional(z.union([z.string(), z.number()])), method: z.optional(z.string()), params: z.optional(z.object({ name: z.optional(z.string()), arguments: z.optional(z.unknown()), _meta: z.optional(z.object({ "claudecode/toolUseId": z.optional(z.string()) })), protocolVersion: z.optional(z.string()) })) })), tool_name: z.optional(z.string()), input: z.optional(z.record(z.string(), z.unknown())), description: z.optional(z.string()), tool_use_id: z.optional(z.string()) })),
   message: z.optional(z.object({ content: z.optional(z.unknown()) })),
 });
 const Results = z.array(z.object({ tool_use_id: z.optional(z.string()) }));
@@ -98,6 +104,8 @@ const Kept = z.object({
   title: z.optional(z.string()), earlier: z.optional(z.array(z.object({ conversation: z.string(), record: z.optional(z.string()), title: z.nullable(z.string()), at: z.number() }))),
   /** What it handed to other agents; what it called for in this run, by the request, with the answer once there is one: it is read again after a restart, and nothing is to be begun twice. */
   handed: z.optional(z.array(Handed)), called: z.optional(z.record(z.string(), z.nullable(z.string()))),
+  /** The calls to hand work on that were said yes to and have not come yet, by the use of the tool, with what was said yes to. */
+  agreed: z.optional(z.record(z.string(), z.string())),
   /** The last that was said to it was news of an agent, and not the person's. */
   news: z.optional(z.boolean()),
   /** It was gone back to, and nothing was said there since. */
@@ -329,13 +337,19 @@ export class Channel {
   }
 
   /** One answer goes to each request: "gone" for any that comes while the first is on its way, or once it is asked no more. */
-  async answer({ id }: Ask, response: object, access?: AbortSignal, still?: () => boolean): Promise<Went | "gone"> {
+  async answer({ id, use, tool }: Ask, response: Reply, access?: AbortSignal, still?: () => boolean): Promise<Went | "gone"> {
     if (this.#answers.has(id)) return "gone";
     this.#answers.add(id);
     const isAsked = (): boolean => this.#asks.some((ask) => ask.id === id);
+    // the call may come before anything else is written down
+    const agrees = tool === HAND_ON && use !== undefined && response.behavior === "allow";
+    if (agrees && !this.#surely({ agreed: { ...this.#known.agreed, [use]: JSON.stringify(response.updatedInput ?? {}) } })) { this.#answers.delete(id); return "none"; }
     const went = await this.#put({ type: "control_response", response: { subtype: "success", request_id: id, response } }, still ? 2 : 1, access, still, isAsked) as Went;
     this.#answers.delete(id);
-    if (went === "none") return isAsked() ? went : "gone";
+    if (went === "none") {
+      if (agrees) this.#keep({ agreed: without(this.#known.agreed, use) });
+      return isAsked() ? went : "gone";
+    }
     // what it says next may be long in coming, and an Ovis that starts before that would ask it again
     this.#keep({ answered: [...this.#known.answered ?? [], id], ...this.#known.given?.id === id && { given: undefined } });
     this.#drop((ask) => ask.id === id);
@@ -587,7 +601,7 @@ sh -c 'echo $$ > "$D/pid"; exec claude "$@"' claude -p --input-format stream-jso
     this.#gone = 0;
     // a terminal that could not be closed is Collie's still
     // what is left of an answer stands in its files alone until this is written down, as on a disk that was full
-    if (!this.#keep({ ...isClosed && { run: undefined, pane: undefined }, began: undefined, cut: false, from: undefined, answered: undefined, given: undefined, called: undefined })) throw new Error("What Collie said last cannot be written down");
+    if (!this.#keep({ ...isClosed && { run: undefined, pane: undefined }, began: undefined, cut: false, from: undefined, answered: undefined, given: undefined, called: undefined, agreed: undefined })) throw new Error("What Collie said last cannot be written down");
     // of a start that is not over yet nothing is left that could still begin
     for (const name of readdirSync(this.#folder).filter((name) => MARK.test(name))) try { rmSync(join(this.#folder, name), { recursive: true, force: true }); } catch { /* it still says its last there: the next time */ }
   }
@@ -731,7 +745,7 @@ sh -c 'echo $$ > "$D/pid"; exec claude "$@"' claude -p --input-format stream-jso
       this.#asks = [...this.#asks, ask];
       this.#let(ask);
       if (!this.#alone.has(id)) this.#tell("state");
-    } else if (type === "control_request" && request?.subtype === "mcp_message" && request.message && id !== undefined) void this.#serve(id, request.message);
+    } else if (type === "control_request" && request?.subtype === "mcp_message" && request.server_name === "ovis" && request.message && id !== undefined) void this.#serve(id, request.message);
     else if (type === "control_cancel_request") this.#drop((ask) => ask.id === id);
     else if (type === "control_response") { if (said.response?.request_id) this.#heard.add(said.response.request_id); }
     else if (type === "user") {
@@ -761,7 +775,10 @@ sh -c 'echo $$ > "$D/pid"; exec claude "$@"' claude -p --input-format stream-jso
     if (typeof before === "string") return before ? words(before) : undefined;
     // begun by an Ovis that ended in the middle of it
     if (before === null) return this.#serving.has(request) ? undefined : words("Ovis was started again in the middle of this, and it may have begun or not. Ask the person to look in Work before you hand it on once more.", true);
-    if (!this.#surely({ called: { ...this.#known.called, [request]: null } })) return words("This cannot be written down now, so nothing was begun.", true);
+    // Claude asks before it calls; that a call comes is no yes by itself
+    const use = params?._meta?.["claudecode/toolUseId"], agreed = use === undefined ? undefined : this.#known.agreed?.[use];
+    if (use === undefined || params?.name !== TOOL.name || agreed === undefined || !Bun.deepEquals(JSON.parse(agreed), params.arguments)) return words("Nobody said yes to this, so nothing was begun.", true);
+    if (!this.#surely({ called: { ...Object.fromEntries(Object.entries(this.#known.called ?? {}).slice(-MOST_CALLED)), [request]: null }, agreed: without(this.#known.agreed, use) })) return words("This cannot be written down now, so nothing was begun.", true);
     this.#serving.add(request);
     let answer: string, isError = false;
     try { answer = await (this.calls?.(params?.arguments) ?? Promise.reject(new Error("There is no such tool here."))); } catch (error) { [answer, isError] = [error instanceof Error ? error.message : String(error), true]; }
@@ -772,6 +789,7 @@ sh -c 'echo $$ > "$D/pid"; exec claude "$@"' claude -p --input-format stream-jso
   readonly #serving = new Set<string>();
   get handed(): readonly Handed[] { return this.#known.handed ?? []; }
   hands(handed: readonly Handed[]): boolean { return this.#surely({ handed: [...handed] }); }
+  noteHands(handed: readonly Handed[]): void { this.#keep({ handed: [...handed] }); }
   /** Whether something can be said to it now that nobody waits for: it is in a conversation and does nothing. */
   get isFree(): boolean { return !this.#over && !this.#works && this.#asks.length === 0 && !this.#begins && !this.#moves && !this.#cancel && !this.#clears && !this.#isStopped && this.#says === 0 && this.#due.length === 0; }
 

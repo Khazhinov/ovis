@@ -4,7 +4,7 @@ import * as z from "zod/mini";
 import type { Agent, Records } from "../agents/agent.ts";
 import { agentOf } from "../agents/index.ts";
 import { type AllowsChange, type Answer, COLLIE, type ConversationChange, type Message, type Question, type Receipt, type Stop } from "../protocol/v1.ts";
-import { type Ask, Channel, NAME, type Place, type Went } from "./channel.ts";
+import { type Ask, Channel, NAME, type Place, type Reply, type Went } from "./channel.ts";
 import { Chats, type Found, nameOf } from "./chats.ts";
 import type { Begins } from "./counts.ts";
 import { HAND_ON, Hands, type Starts } from "./hands.ts";
@@ -105,7 +105,7 @@ export class Collie {
     this.chats = new CollieChats(this.runtime, () => this.#find());
     this.questions = new CollieQuestions(this.runtime, this.chats, channel);
     this.#hands = new Hands(own, this.chats, {
-      home: place.home, closed: place.closed, session: () => channel.session, record: () => channel.record, isFree: () => channel.isFree, handed: () => channel.handed, keep: (handed) => channel.hands(handed),
+      home: place.home, closed: place.closed, session: () => channel.session, record: () => channel.record, isFree: () => channel.isFree, handed: () => channel.handed, keep: (handed) => channel.hands(handed), note: (handed) => channel.noteHands(handed),
       say: async (text, conversation) => { const went = await channel.say(text, undefined, conversation, true); return went === "all" || went === "part"; },
     });
     channel.calls = (input) => this.#hands.take(input);
@@ -194,7 +194,7 @@ export class CollieQuestions extends Questions {
     if (last) return this.#hand(ask, { behavior: "allow", updatedInput: { ...ask.input, answers } }, access);
     return this.#channel.give(ask.id, answers) ? { result: "delivered" } : { result: "refused", why: "failed" };
   }
-  async #hand(ask: Ask, response: object, access: AbortSignal | undefined): Promise<Result> {
+  async #hand(ask: Ask, response: Reply, access: AbortSignal | undefined): Promise<Result> {
     const went = await this.#channel.answer(ask, response, access);
     return went === "gone" ? { result: "gone", now: null } : became(went);
   }

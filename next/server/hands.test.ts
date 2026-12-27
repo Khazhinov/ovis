@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Chats } from "./chats.ts";
@@ -13,15 +13,15 @@ function there() {
   const all = realpathSync(mkdtempSync(join(tmpdir(), "hands-"))), home = join(all, "ovis-collie"), state = join(all, "ovis"), shop = join(all, "shop"), record = join(all, "one.jsonl");
   open.push(all);
   for (const folder of [home, state, shop]) mkdirSync(folder);
-  const panes = new Map<string, { id: string; terminal: string; status: string }>(), begun: { name: string; folder: string; text: string }[] = [], said: string[] = [];
+  const panes = new Map<string, { id: string; term: string; status: string }>(), begun: { name: string; folder: string; text: string }[] = [], said: string[] = [];
   let handed: readonly Handed[] = [], isFree = true, session: string | null = "one";
-  const now = { hears: true, says: "Two drafts are there." };
+  const now = { hears: true, writes: true, reads: true, says: "Two drafts are there." };
   const anew = (): Hands => {
     const hands = new Hands({ read: async () => ({ panes: [...panes.values()] }) } as unknown as Runtime, { last: async () => ({ entries: [{ type: "text", text: now.says }] }) } as unknown as Pick<Chats, "last">, {
-      home, closed: [state], session: () => session, record: () => record, isFree: () => isFree, handed: () => handed, keep: (next) => { handed = next; return true; },
-      say: async (text) => { if (now.hears) said.push(text); return now.hears; },
+      home, closed: [state], session: () => session, record: () => record, isFree: () => isFree, handed: () => handed, keep: (next) => { if (now.writes) handed = next; return now.writes; }, note: (next) => { handed = next; },
+      say: async (text) => { if (!now.hears) return false; said.push(text); if (now.reads) appendFileSync(record, `${JSON.stringify({ content: text })}\n`); return true; },
     });
-    hands.starts = async ({ name, folder, text }) => { const id = `w${panes.size + 1}`; begun.push({ name, folder, text }); panes.set(id, { id, terminal: `t${id}`, status: "working" }); return id; };
+    hands.starts = async ({ name, folder, text }) => { begun.push({ name, folder, text }); const id = `w${begun.length}`; panes.set(id, { id, term: `t${id}`, status: "working" }); return id; };
     return hands;
   };
   return { all, home, state, shop, record, panes, begun, said, now, anew, hands: anew(), handed: () => handed, free: (is: boolean) => { isFree = is; }, goes: (to: string | null) => { session = to; } };
@@ -34,7 +34,7 @@ it("begins an agent in the folder that was named, or in a new one of its own", a
   await hands.take(work({ name: "가게 홈페이지" }));
   await hands.take(work({ name: "가게 홈페이지" }));
   expect(begun.map(({ folder }) => folder)).toEqual([shop, join(all, "ovis-collie-work/가게-홈페이지"), join(all, "ovis-collie-work/가게-홈페이지-2")]);
-  expect([existsSync(begun[2]!.folder), begun[0]!.text, handed()[0]]).toEqual([true, "Make two drafts", expect.objectContaining({ pane: "w3", terminal: "tw3", conversation: "one", works: true })]);
+  expect([existsSync(begun[2]!.folder), begun[0]!.text, handed()[0]]).toEqual([true, "Make two drafts", expect.objectContaining({ pane: "w3", term: "tw3", conversation: "one", works: true })]);
 });
 
 it.skipIf(process.platform === "win32")("sends none where Collie's own notes are, nor where something is closed to it, by whatever way", async () => {
@@ -70,6 +70,7 @@ it("tells once that one is done, when Collie is free, and only in the conversati
   await hands.look();
   panes.get("w1")!.status = "idle";
   await hands.look();
+  await hands.look();
   expect([said.length, handed()[0]!.news]).toEqual([2, undefined]);
 });
 
@@ -91,9 +92,63 @@ it("takes another terminal in the same place for none of its own, and four at on
   const { hands, panes, said, handed } = there();
   for (let n = 0; n < 4; n += 1) await hands.take(work({ name: `Work ${n}` }));
   await expect(hands.take(work())).rejects.toThrow("4 are at work");
-  panes.set("w1", { id: "w1", terminal: "another", status: "done" });
+  panes.set("w1", { id: "w1", term: "another", status: "done" });
   await hands.look();
   expect([said.length, handed().at(-1)!.gone]).toEqual([1, true]);
   expect(said[0]).toContain("Work 0 is gone");
   await hands.take(work());
+});
+
+it.skipIf(process.platform === "win32")("makes no new folder where a link leads elsewhere", async () => {
+  const { hands, all, begun } = there();
+  mkdirSync(join(all, ".ssh"));
+  symlinkSync(join(all, ".ssh"), join(all, "ovis-collie-work"));
+  await expect(hands.take(work())).rejects.toThrow("leads elsewhere");
+  expect([begun, readdirSync(join(all, ".ssh"))]).toEqual([[], []]);
+});
+
+it("counts those that are only being opened, gives the place of one that was not begun back, and begins none that it cannot write down", async () => {
+  const { hands, begun, handed } = there();
+  const five = await Promise.allSettled(Array.from({ length: 5 }, () => hands.take(work())));
+  expect([five.map(({ status }) => status), begun.length]).toEqual([["fulfilled", "fulfilled", "fulfilled", "fulfilled", "rejected"], 4]);
+  const other = there();
+  other.hands.starts = async () => { throw new Error("There is no claude on this PC"); };
+  for (let n = 0; n < 5; n += 1) await expect(other.hands.take(work())).rejects.toThrow("no claude");
+  await other.hands.look();
+  expect(other.said).toEqual([]);
+  const third = there();
+  third.now.writes = false;
+  await expect(third.hands.take(work())).rejects.toThrow("nothing was begun");
+  expect([third.begun, handed().length]).toEqual([[], 4]);
+});
+
+it("says so where Ovis ended while it opened one", async () => {
+  const { hands, anew, said, handed } = there();
+  hands.starts = () => new Promise(() => {});
+  void hands.take(work());
+  await hands.look();
+  expect(said).toEqual([]);
+  await anew().look();
+  expect(said).toEqual([expect.stringContaining("may have begun or not")]);
+  expect(handed()[0]).toMatchObject({ gone: true, works: false });
+});
+
+it("forgets none that is at work, however many come after it", async () => {
+  const { hands, panes, handed } = there();
+  await hands.take(work({ name: "Long" }));
+  for (let n = 0; n < 40; n += 1) {
+    await hands.take(work({ name: `Short ${n}` }));
+    panes.delete(handed()[0]!.pane!);
+    for (let look = 0; look < 2; look += 1) await hands.look();
+  }
+  expect([handed().at(-1)!.name, handed().length]).toEqual(["Long", 31]);
+});
+
+it("says news again that went in and never came into the record, and not without an end", async () => {
+  const { hands, panes, said, now, handed } = there();
+  await hands.take(work());
+  panes.get("w1")!.status = "done";
+  now.reads = false;
+  for (let look = 0; look < 30; look += 1) await hands.look();
+  expect([said.length, new Set(said).size, handed()[0]!.news]).toEqual([3, 1, undefined]);
 });
