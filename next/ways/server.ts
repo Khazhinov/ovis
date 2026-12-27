@@ -601,7 +601,7 @@ export class ScriptedPc {
       own.keeps.push([kept, request.method, await request.json().catch(() => null)]);
       return Response.json({ ok: true });
     }
-    if (/^\/api\/(?:machines\/address$|devices(?:\/|$)|relay\/|auth$)/.test(pathname)) await pcs().get("")!.part(pathname);
+    if (/^\/api\/(?:machines\/address$|devices(?:\/|$)|relay\/|auth$|account\/status$)/.test(pathname)) await pcs().get("")!.part(pathname);
     const devicesAnswer = await handleDevicesApi(request, pathname, searchParams, pcs());
     if (devicesAnswer) return devicesAnswer;
     if (pathname.startsWith("/api/fonts")) {
