@@ -1,11 +1,10 @@
 import { basename, dirname, join } from "node:path";
-import { heldBy } from "./held.ts";
 import { Collie } from "../../../next/server/collie.ts";
 import { core } from "../../../next/server/core.ts";
 import { herdr } from "../../../next/server/herdr.ts";
 import { createNext, type Host, type Next } from "../../../next/server/index.ts";
 import type { Runtime } from "../../../next/server/runtime.ts";
-import { omoCrowded, omoHeldRecord } from "../agents/omo/omo.ts";
+import { omoCrowded } from "../agents/omo/omo.ts";
 import { herdrSocketPath } from "../herdr/client.ts";
 import { leaveOut } from "../herdr/left-out.ts";
 import { dialAddress } from "../herdr/runtime-select.ts";
@@ -13,6 +12,7 @@ import { holdFolderForLife, OwnerGuardBusy } from "../platform/owner-guard.ts";
 import { processStartIdentity } from "../platform/process-start.ts";
 import { stateSubfolder } from "../platform/state-folder.ts";
 import { stateDirNames } from "../platform/update-state.ts";
+import { heldBy } from "./held.ts";
 import { coreSocketPath, hcMachine, openingEnv, runtime } from "./runtime.ts";
 
 /** The new Ovis (next/) on the runtime this server runs on, or on the machine of this PC's core that it stands for (machine-entry.ts). `lost`: when this server heard last that the programs of the core's terminals ended all at once. */
@@ -36,8 +36,7 @@ export const proving = (own: Runtime): Runtime => ({
     const running = await own.running(pane);
     return {
       ...running,
-      held: (agent = "omo", fresh = false) => agent === "omo" ? omoHeldRecord(running.folder, running.processes)
-        : heldBy(agent, own.own?.(pane) ?? pane, running, own.kind, fresh),
+      held: (agent = "omo", fresh = false) => heldBy(agent, own.own?.(pane) ?? pane, running, own.kind, fresh),
       crowded: () => omoCrowded(running.folder, running.processes),
     };
   },
