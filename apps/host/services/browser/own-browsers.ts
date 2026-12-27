@@ -11,11 +11,11 @@
  */
 import { existsSync, realpathSync } from "node:fs";
 import { open, readdir, readFile, readlink } from "node:fs/promises";
-import { connect } from "node:net";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import * as z from "zod/mini";
 import type { OwnBrowsers } from "../../../../next/protocol/v1.ts";
+import { coreAnswers as answers } from "../../../../packages/hc/core-socket.ts";
 import { windowsSessionId } from "../../herdr-host/windows-herdr-start.ts";
 import { compareReleaseTriples } from "../../platform/semver.ts";
 
@@ -47,11 +47,6 @@ function folderOf({ linux, darwin, win32 }: Browser, { platform, env, home }: Pl
   if (platform === "darwin") return join(home, "Library/Application Support", darwin);
   return platform === "win32" ? join(env["LOCALAPPDATA"] ?? "", win32, "User Data") : join(env["XDG_CONFIG_HOME"] || join(home, ".config"), linux);
 }
-
-/** Whether somebody listens at that socket. */
-const answers = (path: string): Promise<boolean> => new Promise((says) => {
-  const line = connect(path, () => { line.destroy(); says(true); }).once("error", () => says(false));
-});
 
 /** Whether it runs on that folder. What it has there while it runs may stay without it: on Linux and a Mac its socket tells, on Windows that nobody else may write to its lock. */
 async function runs(folder: string, { platform }: Place): Promise<boolean> {

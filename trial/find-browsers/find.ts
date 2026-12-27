@@ -40,6 +40,14 @@ function settings(when: string): void {
   const at = join(profile, "Extensions", ID); said(`  ${when}, its folder`, existsSync(at) ? readdirSync(at).join(" ") || "empty" : "none");
 }
 
+if (process.argv[3] === "short") {
+  // its own program on the folder that it has by itself, as nothing else tells which one that is
+  const own: Place = { platform: process.platform, env: process.env, home: homedir() }, its = async () => (await ownBrowsers(own)).browsers.find((one) => one.id === id);
+  await look("before", own); const one = start("about:blank");
+  said("it runs", await until(async () => (await its())?.runs, 40_000)); said("who uses it is told", await until(async () => (await its())?.profiles?.length, 40_000)); await look("on the folder that it has by itself", own);
+  if (isMac) said("  its folder", does("ls", "-d", join(homedir(), "Library/Application Support", { chrome: "Google/Chrome", edge: "Microsoft Edge", brave: "BraveSoftware/Brave-Browser" }[id]!)));
+  one.kill(); await Bun.sleep(1_500); await look("after that", own); process.exit(0);
+}
 if (!isMac) said("the session of Windows", windowsSessionId());
 else for (const user of [process.getuid!(), 4242]) said(`launchctl print gui/${user}`, does("launchctl", "print", `gui/${user}`));
 await look("on this machine as it is", { platform: process.platform, env: process.env, home: homedir() });

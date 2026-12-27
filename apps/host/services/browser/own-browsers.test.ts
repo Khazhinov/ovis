@@ -1,10 +1,12 @@
-import { expect, it } from "bun:test";
+import { expect, it as test } from "bun:test";
 import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { withTempDir } from "../../../../packages/protocol/fs-test-helpers.ts";
 import { ownBrowsers, type Place } from "./own-browsers.ts";
 
+/** These PCs are made of what Windows has not, that of Windows too: scripts, sockets with a path, and a folder where a lock would be. */
+const it = test.skipIf(process.platform === "win32");
 const ID = "mmlmfjhmonkocbjadbfplnigmagldckm";
 const put = (path: string, what: unknown = ""): void => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, typeof what === "string" ? what : JSON.stringify(what)); };
 /** A command of a PC, which prints that and ends so. */
@@ -31,9 +33,7 @@ function pcOf(home: string, platform: NodeJS.Platform, env: NodeJS.ProcessEnv = 
   };
 }
 
-const unix = it.skipIf(process.platform === "win32");
-
-unix("finds the browsers of whoever has a PC with Linux, which one runs, who uses it, and in which profile the extension is", () => withTempDir("ovis-own-", async (home) => {
+it("finds the browsers of whoever has a PC with Linux, which one runs, who uses it, and in which profile the extension is", () => withTempDir("ovis-own-", async (home) => {
   const { place, looks, used } = pcOf(home, "linux", { WAYLAND_DISPLAY: "wayland-7", XDG_RUNTIME_DIR: join(home, "run") }), chrome = ".config/google-chrome";
   for (const name of ["google-chrome-stable", "microsoft-edge", "snap"]) command(join(home, "bin", name));
   // it is in a box of its own, with other folders
@@ -70,7 +70,7 @@ unix("finds the browsers of whoever has a PC with Linux, which one runs, who use
   expect(await ownBrowsers({ ...place, env: { PATH: "" } })).toEqual({ screen: false, browsers: [] });
 }));
 
-unix("finds a screen that came after Ovis was started, as its desktop tells the services, and none that is another PC's", () => withTempDir("ovis-own-", async (home) => {
+it("finds a screen that came after Ovis was started, as its desktop tells the services, and none that is another PC's", () => withTempDir("ovis-own-", async (home) => {
   const socket = join(home, "wayland-0"), tells = async (says: string, env: NodeJS.ProcessEnv = {}): Promise<boolean> => { command(join(home, "bin/systemctl"), says); return await listening(socket, async () => (await pcOf(home, "linux", { PATH: `${join(home, "bin")}:/usr/bin:/bin`, ...env }).looks()).screen); };
   expect(await tells(`LANG=en_US.UTF-8\nXDG_RUNTIME_DIR=${home}\nWAYLAND_DISPLAY=wayland-0`)).toBe(true);
   expect(await tells("LANG=en_US.UTF-8")).toBe(false);
@@ -80,7 +80,7 @@ unix("finds a screen that came after Ovis was started, as its desktop tells the 
   expect(await tells(`WAYLAND_DISPLAY=${home}/wayland-1`)).toBe(false);
 }));
 
-unix("finds them on a Mac by their apps, also in somebody's own folder, and a screen where they are signed in at one", () => withTempDir("ovis-own-", async (home) => {
+it("finds them on a Mac by their apps, also in somebody's own folder, and a screen where they are signed in at one", () => withTempDir("ovis-own-", async (home) => {
   const { looks, used } = pcOf(home, "darwin", { PATH: `${join(home, "bin")}:/usr/bin:/bin` });
   put(join(home, "Applications/Brave Browser.app/Contents/MacOS/Brave Browser"));
   // the settings that its system guards stand in a file of their own, and browsers of before counted the reasons
