@@ -10889,6 +10889,18 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     })));
     equal(await page.evaluate(() => (window as unknown as { __chatScans: number }).__chatScans), 2);
   } },
+  "a first message refused after a switch comes back to the box with the reason": { async walk({ page, pc, open }) {
+    pc.agents = [{ ...pc.agents[0]!, first: true }];
+    pc.next = (request) => ({ request, result: "refused", why: "conversation" });
+    await open("/next/new");
+    await picks(page, "Claude Code");
+    await page.getByRole("textbox", { name: "First message" }).fill("For the original terminal only");
+    await page.getByRole("button", { name: "Start", exact: true }).tap();
+    await until(async () => await box(page).inputValue() === "For the original terminal only");
+    await see(page.getByText("Not sent: the terminal went on to another conversation."));
+    equal(pc.typed.filter((line) => line.includes(" gets ")).length, 0);
+  } },
+
   "an agent starts with its first message, the model and the effort that somebody chose, and an old PC is not asked for them": { async walk({ page, pc, open }) {
     const [claude, ...others] = pc.agents, start = page.getByRole("button", { name: "Start", exact: true }), startOf = () => (pc.layouts.at(-1) as { start?: Start } | undefined)?.start;
     pc.agents = [{ ...claude!, efforts: ["low", "high", "max"], models: true, first: true }, ...others];

@@ -210,3 +210,29 @@ it("keeps a new Codex thread's name through its first write and later segments, 
   expect(nameOf(`${at}_${crypto.randomUUID()}.jsonl`)).toBe(own);
   expect(nameOf(at.replace("/store/", "/copy/") + ".jsonl")).not.toBe(own);
 });
+
+for (const agent of agents) it(`${agent.id}: the first message belongs only to the program, process and conversation that began`, async () => {
+  for (const change of ["conversation", "pid", "program", "none"] as const) {
+    const t = trial(agent, 2);
+    try {
+      const chats = new Chats(t.runtime), talk = new Talk(t.runtime, new Questions(t.runtime, chats), chats, new Receipts(null), new Turns());
+      t.prove({ begun: t.a });
+      const screen = t.runtime.screen;
+      let looks = 0;
+      t.runtime.screen = async (pane) => {
+        if (++looks === 1 && change === "conversation") t.prove({ begun: t.b });
+        if (looks === 2 && change === "pid") t.restart();
+        return screen(pane);
+      };
+      const given = { agent: change === "program" ? "another" : agent.id, request: crypto.randomUUID(), text: "Only for the new agent", files: [] };
+      const receipt = await talk.first("p", given, new AbortController().signal);
+      if (change === "none") {
+        expect(receipt.result).toBe("delivered");
+        expect(t.typed).toEqual([["p", { text: given.text }], ["p", { key: "enter" }]]);
+      } else {
+        expect(receipt).toMatchObject({ result: "refused", why: "conversation" });
+        expect(t.typed).toEqual([]);
+      }
+    } finally { t.restore(); }
+  }
+});

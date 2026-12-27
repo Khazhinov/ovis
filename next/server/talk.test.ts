@@ -377,7 +377,7 @@ it("sends a message of so many lines that nothing but them is on the screen, and
 it("gives a new agent its first message once, when its line has stood for a moment, and to whoever sends the same one what became of it", async () => {
   const draft = await recorded("claude/recordings/2.1.354-input-draft.ansi"), line = (words: string): string => draft.replace("leftover 글", words), begun = Date.now(), given = { request: crypto.randomUUID(), text: "Go on", files: [] };
   // what it draws first is gone again, as while it asks who is there
-  const { talk, typed } = pane("claude", (after) => after === 1 ? line("Go on") : Date.now() - begun < 150 || Date.now() - begun > 700 ? line("") : "Loading", (after) => ({ status: after > 1 ? "working" : "idle", mark: `${after}` }));
+  const { talk, typed } = pane("claude", (after) => after === 1 ? line("Go on") : Date.now() - begun < 150 || Date.now() - begun > 700 ? line("") : "Loading", (after) => ({ status: after > 1 ? "working" : "idle", mark: `${after}` }), () => "");
   const over = new AbortController(), first = talk.first("p", given, over.signal), again = talk.message("p", { ...given, conversation: null });
   await Bun.sleep(600);
   expect(typed).toEqual([]);
@@ -392,7 +392,7 @@ it("gives a new agent its first message once, when its line has stood for a mome
   expect([(await waits).result, ends.typed]).toEqual(["refused", []]);
   // a line that stands is there, however long the looks at it took
   let clock = 0;
-  const slow = pane("claude", (after) => line(after === 1 ? "Go on" : ""), (after) => ({ status: after > 1 ? "working" : "idle", mark: `${after}` })), now = Date.now, time = spyOn(Date, "now").mockImplementation(() => now() + clock);
+  const slow = pane("claude", (after) => line(after === 1 ? "Go on" : ""), (after) => ({ status: after > 1 ? "working" : "idle", mark: `${after}` }), () => ""), now = Date.now, time = spyOn(Date, "now").mockImplementation(() => now() + clock);
   try {
     const sent = slow.talk.first("p", { ...given, request: crypto.randomUUID() }, new AbortController().signal);
     await Bun.sleep(300);

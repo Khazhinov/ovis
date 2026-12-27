@@ -162,19 +162,31 @@ export class Talk {
    * same one waits for this. Where the agent asks something first, as whether to trust the folder, it is not sent. Until then
    * others may type there, as for the answer to that.
    */
-  first(pane: string, given: Message, access: AbortSignal, begins?: Begins): Promise<Receipt> {
+  first(pane: string, given: Message & { agent?: string | undefined }, access: AbortSignal, begins?: Begins): Promise<Receipt> {
     return this.receipts.once(given.request, async () => {
+      let target: { program: string; conversation: string | null } | undefined;
       try {
-        let look: Look | null = null, stands = 0;
+        let stands = 0;
         for (const end = Date.now() + STARTS_MS; stands < STANDS; await Bun.sleep(STARTED_MS)) {
           if (access.aborted || this.#ended) return { result: "refused", why: "failed" };
-          look = await this.questions.look(pane).catch(() => null);
+          // The shell can stand here first. Once the agent appears, neither
+          // another process nor a resume may inherit its pending message.
+          const found = await this.chats.find(pane, "", true).catch(() => null);
+          if (found?.disputed || (found?.agent && given.agent && found.agent.id !== given.agent)) return { result: "refused", why: "conversation" };
+          const conversation = found?.begun ?? (found?.chat?.sure ? found.chat.conversation : null);
+          if (target && (found?.program !== target.program || conversation !== target.conversation)) return { result: "refused", why: "conversation" };
+          if (found?.program && !target) target = { program: found.program, conversation };
+          const look = await this.questions.look(pane).catch(() => null);
           if (look?.question) return { result: "refused", why: "question" };
-          stands = look && !look.early && line(look) ? stands + 1 : 0;
-          if (stands < STANDS && Date.now() > end) return { result: "refused", why: look ? "no_input" : "no_agent" };
+          if (target && (!look || look.agent !== found?.agent)) return { result: "refused", why: "conversation" };
+          stands = target && look && !look.early && line(look) ? stands + 1 : 0;
+          if (stands < STANDS && Date.now() > end) return { result: "refused", why: target ? "no_input" : "no_agent" };
         }
       } catch { return { result: "refused", why: "failed" }; }
-      return this.#inTurn(pane, async () => this.#ended ? { result: "refused", why: "failed" } : this.#message(pane, given, access), begins);
+      const pinned = target;
+      if (!pinned) return { result: "refused", why: "no_agent" };
+      return this.#inTurn(pane, async () => this.#ended ? { result: "refused", why: "failed" }
+        : this.#message(pane, { ...given, conversation: pinned.conversation }, access, false, pinned.program), begins);
     });
   }
 
@@ -314,7 +326,7 @@ export class Talk {
   }
 
   /** `atRest`: only there. */
-  async #message(pane: string, given: Message, access?: AbortSignal, atRest = false): Promise<Result> {
+  async #message(pane: string, given: Message, access?: AbortSignal, atRest = false, firstProgram?: string): Promise<Result> {
     const { request, conversation, text, files } = given;
     let typed = false, place: Place;
     try {
@@ -326,13 +338,13 @@ export class Talk {
       // an agent that draws itself anew has no line for a moment
       if (before && !before.question && line(before) === null) before = (await this.#see(pane, (now) => !now || now.question !== null || line(now) !== null, 1)).look;
       if (before && !before.question && conversation !== undefined) {
-        if (conversation === null) place = await this.#placeIn(pane).catch(() => undefined);
-        else if (await this.chats.hasLeft(pane, conversation)) return { result: "refused", why: "conversation" };
+        if (conversation === null && !firstProgram) place = await this.#placeIn(pane).catch(() => undefined);
+        else if (await this.chats.hasLeft(pane, conversation, "", { program: firstProgram })) return { result: "refused", why: "conversation" };
         // reading the records takes long enough for somebody to type something
         before = await this.#look(pane);
       }
       const into = conversation ?? place?.conversation ?? null;
-      const hasLeft = async (said = ""): Promise<boolean> => conversation !== undefined && await this.chats.hasLeft(pane, into, said);
+      const hasLeft = async (said = ""): Promise<boolean> => conversation !== undefined && await this.chats.hasLeft(pane, into, said, { program: firstProgram });
       // nor is anything of theirs taken out of another one's line
       if ((given.over !== undefined || given.stop) && await hasLeft()) return { result: "refused", why: "conversation" };
       if (before && said) before = await this.#free(pane, before, given, access);
@@ -555,7 +567,7 @@ export class Talk {
       const held = line(look);
       const key = keys(look);
       if (!key) return { result: "refused", why: "failed" };
-      if (await this.chats.hasLeft(pane, conversation, "", true)) return { result: "refused", why: "conversation" };
+      if (await this.chats.hasLeft(pane, conversation, "", { stopping: true })) return { result: "refused", why: "conversation" };
       access?.throwIfAborted();
       typed = true;
       this.writes(pane);
@@ -589,7 +601,7 @@ export class Talk {
     let last = screen, isNext = false;
     for (let more = agent?.turn ? MORE : 0; ; more--) {
       access?.throwIfAborted();
-      if (more < MORE && agent?.turn && await this.chats.hasLeft(pane, conversation, "", true)) return false;
+      if (more < MORE && agent?.turn && await this.chats.hasLeft(pane, conversation, "", { stopping: true })) return false;
       this.#stopped.set(pane, Date.now());
       await this.#press(pane, key, access);
       // on a PC that is slow for a moment both a key and a look can take long

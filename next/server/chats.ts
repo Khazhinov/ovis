@@ -214,16 +214,16 @@ export class Chats {
 
   /** A reader overtaking this check matters only if it found something else.
    * A terminal-only action names no record: its target is the pane's process. */
-  async hasLeft(pane: string, conversation?: string | null, said = "", stopping = false): Promise<boolean> {
+  async hasLeft(pane: string, conversation?: string | null, said = "", check: { stopping?: true; program?: string | undefined } = {}): Promise<boolean> {
     const before = this.#known.get(pane);
-    if (conversation == null && !before) return !(await this.runtime.state(pane))?.agent;
-    const { agent, processes, chat, disputed, begun, held } = await this.find(pane, said, true);
-    if (!agent) return true;
+    if (conversation == null && !before && !check.program) return !(await this.runtime.state(pane))?.agent;
+    const { agent, program, processes, chat, disputed, begun, held } = await this.find(pane, said, true);
+    if (!agent || (check.program && (disputed || program !== check.program))) return true;
     const current = this.#known.get(pane);
     for (const at of [before, current]) if (at && (agent.id !== at.agent || processes[0]?.pid !== at.pid)) return true;
     const selected = chat?.sure ? chat.conversation : begun;
     if (!conversation) {
-      if (held && !stopping) return true;
+      if (held && !check.stopping) return true;
       // A screen without a record is still its own terminal. Do not adopt a
       // different selection that appeared while the action was in flight.
       const prior = before?.begun ?? (before?.sure && before.record ? nameOf(before.record) : undefined);
@@ -232,7 +232,7 @@ export class Chats {
     }
     // Stop alone can interrupt the work visible on the frozen page. It has
     // no text to deliver and still requires the very same foreground process.
-    if (stopping && disputed && before?.pid !== undefined && current?.proven !== undefined &&
+    if (check.stopping && disputed && before?.pid !== undefined && current?.proven !== undefined &&
       current.record === before.record && held === conversation && !current.sure && !current.begun) return false;
     return !!disputed || selected !== conversation || (current !== undefined && this.selection(pane) !== conversation);
   }
