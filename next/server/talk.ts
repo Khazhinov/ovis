@@ -456,10 +456,11 @@ export class Talk {
     try {
       const quiet = ({ state, agent }: Look): boolean => rests(state) || (state.status === "unknown" && agent?.models?.late === true);
       const ready = (now: Look | null): boolean => !now || now.question !== null || (quiet(now) && line(now) !== null);
-      const agent = (await this.#look(pane))?.agent, models = agent?.models, listed = await models?.list();
+      const agent = (await this.#look(pane))?.agent, models = agent?.models;
       if (!models) return { result: "refused", why: "no_agent" };
+      // Pin the selection before asking for the list, which may take seconds.
       const into = to.conversation ?? (await this.#placeIn(pane).catch(() => undefined))?.conversation ?? null;
-      const runs = listed && await this.chats.runs(pane);
+      const listed = await models.list(), runs = listed && await this.chats.runs(pane);
       // only what it lists itself
       if (!runs || !("model" in to ? listed.some(({ id }) => id === to.model) : effortsNow(listed, runs).includes(to.effort))) return { result: "refused", why: "failed" };
       const change = models.change(to, runs, listed), squeeze = (text: string | null): string => text?.replace(/\s+/g, "") ?? "";

@@ -1,4 +1,4 @@
-import { expect, it, spyOn } from "bun:test";
+import { expect, it, setSystemTime, spyOn } from "bun:test";
 import { mkdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { agentOf } from "../../../next/agents/index.ts";
@@ -66,8 +66,20 @@ it("keeps an OmO pane to the record its process holds, whatever its terminal sho
   // for a moment nothing is proven: it stays, but nothing is sent there, and one that comes anew is sure of none
   const { conversation: own } = await chats.read("p");
   rmSync(join(dir, "session-holders", "one"), { recursive: true });
-  expect(await found()).toEqual(["one", false]);
+  expect(await found()).toBe("screen");
+  // the page stays as it was, and shows nothing of what another pane writes into that record meanwhile
+  write("one", ...said, "Somebody else goes on here");
+  const page = await chats.read("p");
+  expect([page.conversation, page.entries.length]).toEqual([own, said.length]);
+  expect(await chats.read("p", { conversation: own!, after: page.after! })).toMatchObject({ from: "record", conversation: own, fresh: false, entries: [] });
   expect(await found(new Chats(runtime))).toBe("screen");
+  // once the page shows the terminal instead, it takes what is written for that
+  expect(await chats.hasLeft("p", undefined)).toBe(true);
+  setSystemTime(Date.now() + 4_000);
+  try {
+    expect(await chats.read("p")).toMatchObject({ from: "screen", conversation: null });
+    expect(await chats.hasLeft("p", undefined)).toBe(false);
+  } finally { setSystemTime(); }
   expect(await talk.message("p", { request: "r2", conversation: own!, text: "Only for certain", files: [] })).toMatchObject({ result: "refused", why: "conversation" });
   expect(typed).toEqual([]);
   // found by its words or held, it is one conversation, also where its folder is a link to another
@@ -178,6 +190,14 @@ it("types neither a message nor a change of the model where it goes to another c
     mkdirSync(join(dir, "session-holders"));
     expect(await talk.message("p", message(conversation))).toMatchObject({ result: "refused", why: "conversation" });
     expect(typed).toEqual([]);
+    // the words are in its line, and it goes there while the screen is read once more: no Enter
+    for (const [last, act] of [[4, () => talk.message("p", message(conversation))], [5, () => talk.model("p", { request: crypto.randomUUID(), program: program!, model: "fake/changed" })]] as const) {
+      back();
+      await chats.read("p");
+      [looks, leaves] = [0, last];
+      expect(await act()).toMatchObject({ result: "unclear" });
+      expect([looks >= last, typed.splice(0).length]).toEqual([true, 1]);
+    }
   } finally { list.mockRestore(); }
 }));
 

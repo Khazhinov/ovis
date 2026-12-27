@@ -13,7 +13,7 @@ import { search } from "./search.ts";
  * A pane's terminal, and the record that agrees with it, where one does; `sure` unless it only did a
  * moment ago, or a fork of it has more of what is there: words said just now, or the pane has gone on in that one.
  */
-export interface Found { disputed?: true; terminal: string; folder: string; processes: Running["processes"]; agent: Agent | undefined; /** Names the program that runs, where that can be told. */ program: string | undefined; /** Nobody has said anything in it yet, so no record is its own. */ unsaid?: true; /** What the conversation that nothing is written of yet will be called, where its program proves which one it has begun. */ begun?: string; chat: { conversation: string; records: Records; record: string; sure: boolean; /** The terminal shows something of it now. */ agrees: boolean } | null }
+export interface Found { disputed?: true; /** A page that can stay for a moment, never read further. */ held?: string; terminal: string; folder: string; processes: Running["processes"]; agent: Agent | undefined; /** Names the program that runs, where that can be told. */ program: string | undefined; /** Nobody has said anything in it yet, so no record is its own. */ unsaid?: true; /** What the conversation that nothing is written of yet will be called, where its program proves which one it has begun. */ begun?: string; chat: { conversation: string; records: Records; record: string; sure: boolean; /** The terminal shows something of it now. */ agrees: boolean } | null }
 
 interface Shown { records: Records; record: string }
 export interface From { conversation?: string | undefined; before?: string | undefined; after?: string | undefined; /** Nobody looks on. */ once?: boolean }
@@ -94,13 +94,21 @@ export class Chats {
       return { ...here, ...begun && { begun, ...!agent.fails?.(endOf(terminal)) && { unsaid: true as const } }, chat: record ? { conversation: nameOf(record), records, record, agrees: true, sure: true } : null };
     }
     const disputed = (): Found => {
-      // Keep the last choice as context for the next look, never the winning
-      // quote. Nobody can use an uncertain record as a receipt or a permission.
+      // Keep a proven page still for a moment, never read from it again.
+      // A previous text match is context only, never an authorization.
+      const proven = same ? last.proven : undefined;
+      const record = proven !== undefined && at - proven >= CLOSE_MS ? undefined : known;
       if (!beside && newest()) {
         this.#still.delete(pane);
-        this.#known.set(pane, { ...now, record: known, sure: false, mark: "", ...same && last.proven !== undefined && { proven: last.proven } });
+        if (!record) this.#pages.delete(pane);
+        this.#known.set(pane, { ...now, record, sure: false, mark: "", ...proven !== undefined && { proven } });
       }
-      return { ...here, disputed: true, ...!known && agent.unsaid?.(terminal) != null && { unsaid: true as const }, chat: known && (last?.proven === undefined || at - last.proven < CLOSE_MS) ? { conversation: nameOf(known), records, record: known, agrees: false, sure: false } : null };
+      return {
+        ...here, disputed: true,
+        ...!record && agent.unsaid?.(terminal) != null && { unsaid: true as const },
+        ...record && proven !== undefined && { held: nameOf(record) },
+        chat: record && proven === undefined ? { conversation: nameOf(record), records, record, agrees: false, sure: false } : null,
+      };
     };
     // A hook or lock can disappear between closing one conversation and opening
     // the next one. The old text still visible then cannot renew the lost proof.
@@ -154,10 +162,10 @@ export class Chats {
 
   async read(pane: string, { conversation, before, after, once }: From = {}): Promise<Chat> {
     if (!once) this.#watch(pane);
-    const { terminal, agent, unsaid, begun, chat: selected, ...found } = await this.find(pane), chat = found.disputed ? null : selected, end = endOf(terminal), later = this.later.get(pane);
-    if (found.disputed && selected) {
+    const { terminal, agent, unsaid, begun, held, chat: selected, ...found } = await this.find(pane), chat = found.disputed ? null : selected, end = endOf(terminal), later = this.later.get(pane);
+    if (held) {
       const prior = this.#pages.get(pane);
-      if (prior && prior.conversation === selected.conversation && this.#known.get(pane)?.proven !== undefined) {
+      if (prior?.conversation === held) {
         // The page has seen later model and queue changes. A no-op must
         // not overwrite them with what stood here when it first opened.
         if (conversation === prior.conversation && after !== undefined) return { from: "record", conversation, entries: [], before: null, after, fresh: false, ...agent?.models && found.program && { program: found.program } };
@@ -209,12 +217,13 @@ export class Chats {
   async hasLeft(pane: string, conversation?: string | null, said = "", stopping = false): Promise<boolean> {
     const before = this.#known.get(pane);
     if (conversation == null && !before) return !(await this.runtime.state(pane))?.agent;
-    const { agent, processes, chat, disputed, begun } = await this.find(pane, said, true);
+    const { agent, processes, chat, disputed, begun, held } = await this.find(pane, said, true);
     if (!agent) return true;
     const current = this.#known.get(pane);
     for (const at of [before, current]) if (at && (agent.id !== at.agent || processes[0]?.pid !== at.pid)) return true;
     const selected = chat?.sure ? chat.conversation : begun;
     if (!conversation) {
+      if (held && !stopping) return true;
       // A screen without a record is still its own terminal. Do not adopt a
       // different selection that appeared while the action was in flight.
       const prior = before?.begun ?? (before?.sure && before.record ? nameOf(before.record) : undefined);
@@ -224,7 +233,7 @@ export class Chats {
     // Stop alone can interrupt the work visible on the frozen page. It has
     // no text to deliver and still requires the very same foreground process.
     if (stopping && disputed && before?.pid !== undefined && current?.proven !== undefined &&
-      current.record === before.record && chat?.conversation === conversation && !current.sure && !current.begun) return false;
+      current.record === before.record && held === conversation && !current.sure && !current.begun) return false;
     return !!disputed || selected !== conversation || (current !== undefined && this.selection(pane) !== conversation);
   }
 
@@ -363,9 +372,9 @@ export class Chats {
     for (const known of [this.#known, this.#still, this.#ends, this.#starts, this.#pages]) for (const pane of known.keys()) if (!panes.includes(pane)) known.delete(pane);
     const marks = await Promise.all(this.#watched.filter((pane) => panes.includes(pane)).map(async (pane) => {
       // a pane that ends just now has none
-      const mark = await this.find(pane).then(async ({ terminal, agent, program, begun, chat, disputed }) => {
+      const mark = await this.find(pane).then(async ({ terminal, agent, program, begun, chat, disputed, held }) => {
         // Even a motionless terminal needs an update when the grace period ends.
-        if (disputed && chat && this.#pages.get(pane)?.conversation === chat.conversation) return `held.${chat.conversation}`;
+        if (held && this.#pages.get(pane)?.conversation === held) return `held.${held}`;
         return chat && !disputed ? [chat.conversation, await chat.records.mark(chat.record), this.later.get(pane)?.at, agent?.staysPut?.(endOf(terminal)), agent?.readsNow?.(endOf(terminal), ["Bash"]), ...agent?.models ? [program, JSON.stringify(ran(agent, terminal))] : []].join(".") : [Bun.hash(terminal).toString(36), ...begun === undefined ? [] : [begun], ...agent?.models ? [program] : []].join(".");
       }).catch(() => null);
       return mark === null ? [] : [[pane, mark] as const];
