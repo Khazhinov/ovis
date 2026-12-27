@@ -327,7 +327,8 @@ export class Talk {
       }
       const into = conversation ?? place?.conversation;
       // nor is anything of theirs taken out of another one's line
-      if (into && await this.chats.hasLeft(pane, into)) return { result: "refused", why: "conversation" };
+      const hasLeft = async (): Promise<boolean> => conversation !== undefined && await this.chats.hasLeft(pane, into);
+      if (await hasLeft()) return { result: "refused", why: "conversation" };
       if (before && said) before = await this.#free(pane, before, given, access);
       if (!before) return { result: "refused", why: "no_agent" };
       if (atRest && !before.question) {
@@ -343,7 +344,7 @@ export class Talk {
       }
       if (held === null || !said) return { result: "refused", why: held === null ? "no_input" : "failed" };
 
-      if (into && await this.chats.hasLeft(pane, into)) return { result: "refused", why: "conversation" };
+      if (await hasLeft()) return { result: "refused", why: "conversation" };
       access?.throwIfAborted();
       typed = true;
       this.writes(pane);
@@ -376,7 +377,7 @@ export class Talk {
       const ready = (now: Look | null): boolean => now !== null && !now.question && !now.early && stands(now);
       if (!(await this.#see(pane, ready, 1)).seen) return { result: "unclear", place };
       // with words in the line nobody goes to another conversation, so one that came up while they went in shows by now. A dialog may too
-      if (into && await this.chats.hasLeft(pane, into)) return { result: "unclear" };
+      if (await hasLeft()) return { result: "unclear" };
       if (conversation && !(await this.#isIn(pane, conversation, words) && ready(await this.questions.look(pane)))) return { result: "unclear" };
       await this.#press(pane, state.status === "working" && agent?.queueKey || "enter", access);
 
@@ -452,14 +453,14 @@ export class Talk {
       const ready = (now: Look | null): boolean => !now || now.question !== null || (quiet(now) && line(now) !== null);
       const agent = (await this.#look(pane))?.agent, models = agent?.models, listed = await models?.list();
       if (!models) return { result: "refused", why: "no_agent" };
-      const runs = listed && await this.chats.runs(pane);
+      const into = await this.#placeIn(pane).catch(() => undefined), runs = listed && await this.chats.runs(pane);
       // only what it lists itself
       if (!runs || !("model" in to ? listed.some(({ id }) => id === to.model) : effortsNow(listed, runs).includes(to.effort))) return { result: "refused", why: "failed" };
       const change = models.change(to, runs, listed), squeeze = (text: string | null): string => text?.replace(/\s+/g, "") ?? "";
       const told = async (): Promise<number> => (await this.runtime.history(pane, TOLD_LINES)).replace(/\s+/g, " ").split(change.done).length;
       const { look: now } = await this.#see(pane, ready, 1);
       if (now) await this.#free(pane, now, to, access);
-      const before = await told(), wanted = "model" in to ? to.model : null, into = await this.#placeIn(pane).catch(() => undefined), was = wanted ? await this.chats.recorded(pane) : null;
+      const before = await told(), wanted = "model" in to ? to.model : null, was = wanted ? await this.chats.recorded(pane) : null;
       if (was && was.conversation !== into?.conversation) return { result: "refused", why: "conversation" };
       // the last look before it types
       const first = await this.#look(pane), look = await this.#still(pane, first), held = look && line(look);
@@ -471,7 +472,7 @@ export class Talk {
       if (held === "draft") return { result: "refused", why: "draft" };
       if (!quiet(look)) return { result: "refused", why: "working" };
       if (held !== "empty" || agent?.written?.(look.screen) == null) return { result: "refused", why: "no_input" };
-      if (into && await this.chats.hasLeft(pane, into.conversation)) return { result: "refused", why: "conversation" };
+      if (await this.chats.hasLeft(pane, into?.conversation)) return { result: "refused", why: "conversation" };
       access?.throwIfAborted();
       typed = true;
       this.writes(pane);
@@ -480,7 +481,7 @@ export class Talk {
       const still = async (): Promise<boolean> => await this.chats.program(pane) === to.program;
       const stands = (now: Look | null): boolean => now?.agent === agent && !now!.question && quiet(now!) && line(now!) === "draft" && squeeze(agent!.written!(now!.screen)) === squeeze(change.words);
       const { seen, look: pasted } = await this.#see(pane, stands, 1);
-      if (!seen || !pasted || !await still() || (into && await this.chats.hasLeft(pane, into.conversation)) || !stands(await this.#still(pane, await this.#look(pane)))) return { result: "unclear" };
+      if (!seen || !pasted || !await still() || await this.chats.hasLeft(pane, into?.conversation) || !stands(await this.#still(pane, await this.#look(pane)))) return { result: "unclear" };
       await this.#press(pane, "enter", access);
 
       let last: { press: Press; at: number } | undefined, lost = 0;

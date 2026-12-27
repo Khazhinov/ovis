@@ -86,7 +86,8 @@ export class Chats {
     // Where others are open beside it that is so for good, and after a while its terminal alone is surely its own
     const isRecent = last?.pid === pid && last?.proven !== undefined && at - last.proven < STILL_MS;
     if (!beside && records.crowded && (isRecent || records.crowded(running))) {
-      const record = isRecent ? known : undefined;
+      // and what somebody else writes there meanwhile is not shown for long
+      const record = isRecent && at - last.proven! < CLOSE_MS ? known : undefined;
       this.#still.delete(pane);
       if ((this.#known.get(pane)?.at ?? 0) <= at) this.#known.set(pane, { record, sure: false, wants: undefined, pid, mark: "", busy, at, ...isRecent && { proven: last!.proven! } });
       return { terminal, folder: running.folder, processes: running.processes, agent, program, ...record === undefined && agent.unsaid?.(terminal) != null && { unsaid: true as const }, chat: record === undefined ? null : { conversation: nameOf(record), records, record, agrees: false, sure: false } };
@@ -152,7 +153,7 @@ export class Chats {
       ...agent?.staysPut?.(end) ? { later: null } : waits && { later: later.at },
     };
     if (unsaid) return { from: "record", conversation: begun ?? null, fresh: true, entries: [], before: null, after: null, ...ran(agent, terminal), ...beside };
-    if (!chat) return { from: "screen", conversation: null, fresh: true, entries: [{ type: "text", id: "terminal", at: null, text: words(terminal) }], before: null, after: null, ...ran(agent, terminal), ...beside };
+    if (!chat) return { from: "screen", conversation: begun ?? null, fresh: true, entries: [{ type: "text", id: "terminal", at: null, text: words(terminal) }], before: null, after: null, ...ran(agent, terminal), ...beside };
     const { runs, ...told } = await page(chat.records, chat.record, { conversation, before, after });
     return { ...told, ...before === undefined || told.fresh ? ran(agent, terminal, runs, told.fresh) : {}, ...beside };
   }
@@ -180,8 +181,8 @@ export class Chats {
     return ran(agent, terminal, chat ? (await chat.records.read(chat.record))!.runs : undefined).runs ?? {};
   }
 
-  /** Whether its program has another conversation open than this one, that it was just found in, or for a moment none: asked right before something is typed, as that takes a fraction of a look. False where a program does not tell. */
-  async hasLeft(pane: string, conversation: string): Promise<boolean> {
+  /** Whether its program has another conversation open than this one, that it was just found in, or for a moment none; `undefined` for one of which nothing was proven then, and is now: asked right before something is typed, as that takes a fraction of a look. False where a program does not tell. */
+  async hasLeft(pane: string, conversation: string | undefined): Promise<boolean> {
     const state = this.runtime.elsewhere ? null : await this.runtime.state(pane), records = state ? agentOf(state.agent)?.records : undefined;
     if (!records?.holds) return false;
     const held = await records.own?.(await this.runtime.running(pane), [], true);
@@ -355,8 +356,8 @@ async function limitOf({ records, record }: Shown, since?: string): Promise<{ en
 /** Where a terminal has its line for messages, and what stands around that. In one that is higher than its chat is long, rows without anything part the two. */
 const endOf = (terminal: string): string => terminal.trimEnd().replace(/\n\s*\n/g, "\n\n").split("\n").slice(-END).join("\n");
 
-/** What a conversation is called, by its record. Pi, and what is made from it, put the time of the first message before the id in its name, which nobody knows before that. */
-export const nameOf = (record: string): string => Bun.hash(record.replace(/(?<=[/\\])\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z_(?=[^/\\]+\.jsonl$)/, "")).toString(36);
+/** What a conversation is called, by its record. Pi, and what is made from it, put a time before the id in its name, which nobody knows before the file is there: any time counts as the same. */
+export const nameOf = (record: string): string => Bun.hash(record.replace(/(?<=[/\\])\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z_(?=[^/\\]+\.jsonl$)/, "\0")).toString(36);
 
 /** A page of a record, as somebody who has `conversation` asks for it. */
 async function page(records: Records, record: string, { conversation, before, after }: From): Promise<Omit<Chat, "runs"> & { runs: Runs | undefined }> {
