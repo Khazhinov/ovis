@@ -224,7 +224,10 @@ runs("puts no message into another conversation than the one it was written for"
   program.ends();
   const moves = here.converse(COLLIE, { request: "move", to: "two" }), late = here.message(COLLIE, { request: "late", text: "Delete it", files: [], conversation: conversation! });
   expect(await Promise.all([moves, late])).toMatchObject([{ result: "delivered" }, { result: "refused", why: "conversation" }]);
-  // typed, it is what the button does
+  // also none that was written where nothing was said yet
+  expect(await here.message(COLLIE, { request: "first", text: "Hello", files: [], conversation: null })).toMatchObject({ result: "refused", why: "conversation" });
+  // typed, it is what the button does, and a file with it is not lost
+  expect(await here.message(COLLIE, { request: "file", text: "/clear", files: ["/a/b.png"] })).toMatchObject({ result: "refused" });
   expect(await here.message(COLLIE, { request: "clear", text: "/clear", files: [] })).toMatchObject({ result: "delivered" });
   expect((await next.runtime.read()).panes.find(({ id }) => id === COLLIE)).toMatchObject({ terminal: "collie.null", earlier: [{ conversation: "two" }, { conversation: "one" }] });
 }, 20_000);

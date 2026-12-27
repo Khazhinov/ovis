@@ -249,11 +249,11 @@ class CollieTalk extends Talk {
     if (!said) return { result: "refused", why: "failed" };
     if (this.channel.asks.length > 0) return { result: "refused", why: "question" };
     // as the button does it, so nothing comes between it and the new conversation
-    if (said === "/clear") return this.#moved(await this.channel.converse(null));
+    if (text.trim() === "/clear") return files.length > 0 ? { result: "refused", why: "failed" } : this.#moved(await this.channel.converse(null));
     const { session } = this.channel, chat = conversation === undefined ? null : (await this.chatsHere.find(COLLIE)).chat;
     if (conversation != null && chat?.conversation !== conversation) return { result: "refused", why: "conversation" };
     this.#writes(COLLIE);
-    const went = await this.channel.say(said, access, conversation != null && session !== null ? session : undefined);
+    const went = await this.channel.say(said, access, conversation == null ? conversation : session ?? undefined);
     return went === "all" || went === "part" || went === "none" ? became(went) : { result: "refused", why: went };
   }
 }

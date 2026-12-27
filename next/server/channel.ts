@@ -154,6 +154,8 @@ export class Channel {
   #clears: Promise<void> | undefined;
   /** On its way to another conversation. */
   #moves: { to: string | null; over: ReturnType<Channel["converse"]> } | undefined;
+  /** It is in one that was gone back to, and nothing was said there since. */
+  #isBack = false;
   /** So many messages are on their way in: until then it stays in its conversation. */
   #says = 0;
   #follows = false; #over = false; #isLeft = false; #wake = (): void => {};
@@ -285,14 +287,16 @@ export class Channel {
     await this.#clear();
     if (!this.#surely({ session: next?.conversation, record: next?.record, title: next?.title ?? undefined, ...this.#left(next?.conversation) })) return "failed";
     this.words = null;
+    this.#isBack = next !== undefined;
     this.#tell("state");
     return "all";
   }
 
-  /** Says it, and starts the program first where none runs. `of`: the conversation it is meant for, if whoever wrote it knew. */
-  async say(text: string, access?: AbortSignal, of?: string): Promise<Went | Missing | "question" | "conversation" | "failed"> {
+  /** Says it, and starts the program first where none runs. `of`: the conversation it is meant for, null for one that had nothing in it yet, if whoever wrote it knew. */
+  async say(text: string, access?: AbortSignal, of?: string | null): Promise<Went | Missing | "question" | "conversation" | "failed"> {
     while (this.#moves) await this.#moves.over.catch(() => {});
-    if (of !== undefined && of !== this.session) return "conversation";
+    // one that was gone back to has something in it, and one that has just begun may have its first words by now
+    if (of === null ? this.#isBack : of !== undefined && of !== this.session) return "conversation";
     this.#says += 1;
     try { return await this.#say(text, access); } finally { this.#says -= 1; }
   }
@@ -304,7 +308,7 @@ export class Channel {
     access?.throwIfAborted();
     const went = await this.#put({ type: "user", message: { role: "user", content: text }, parent_tool_use_id: null }, 3, access);
     if (went !== "none" && !this.#known.title && !text.startsWith("/")) this.#keep({ title: text.split("\n", 1)[0]!.slice(0, 120) });
-    if (went === "all") { this.#works = true; this.#tell("state"); this.#wake(); }
+    if (went === "all") { this.#isBack = false; this.#works = true; this.#tell("state"); this.#wake(); }
     return went;
   }
 
