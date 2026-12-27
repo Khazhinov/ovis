@@ -213,6 +213,19 @@ runs("leaves a conversation for a new one or one before it, not while it works o
   expect((await paneOf(await anew())).earlier).toEqual([]);
 }, 20_000);
 
+runs("takes a message that a question held up for none that was said", async () => {
+  const { program, collie } = there(), kept = () => JSON.parse(readFileSync(join(program.folder, "session.json"), "utf8"));
+  program.notes({ back: true });
+  await collie.stop();
+  const next = new Collie(runtimeOf([program.called(), program.home]), program.place), here = next.talk(next.runtime, next.questions, next.chats, new Receipts(null), new Turns());
+  open.push(() => next.stop());
+  const said = here.message(COLLIE, { request: "one", text: "Hello", files: [] });
+  program.says(program.asks("a", "Bash", { command: "rm -r build" }));
+  expect(await said).toMatchObject({ result: "refused", why: "question" });
+  expect(kept()).toMatchObject({ back: true });
+  expect(kept().title).toBeUndefined();
+});
+
 runs("puts no message into another conversation than the one it was written for", async () => {
   const { program, collie } = there(), record = join(program.folder, "../one.jsonl"), two = join(program.folder, "../two.jsonl");
   await collie.stop();

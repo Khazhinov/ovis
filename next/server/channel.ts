@@ -306,8 +306,9 @@ export class Channel {
     if (why) return why;
     access?.throwIfAborted();
     const went = await this.#put({ type: "user", message: { role: "user", content: text }, parent_tool_use_id: null }, 3, access);
-    if (went !== "none" && !this.#known.title && !text.startsWith("/")) this.#keep({ title: text.split("\n", 1)[0]!.slice(0, 120) });
-    if (went !== "none" && this.#known.back) this.#keep({ back: undefined });
+    const isIn = went === "all" || went === "part";
+    if (isIn && !this.#known.title && !text.startsWith("/")) this.#keep({ title: text.split("\n", 1)[0]!.slice(0, 120) });
+    if (isIn && this.#known.back) this.#keep({ back: undefined });
     if (went === "all") { this.#works = true; this.#tell("state"); this.#wake(); }
     return went;
   }
