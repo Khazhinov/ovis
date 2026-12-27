@@ -103,6 +103,10 @@ function conversation<Result>(record: string, read: (rows: (from: number, to: nu
 const markOf = (rows: (from: number, to: number, most: number) => Line[]): string => Bun.hash(JSON.stringify(rows(0, Infinity, 3))).toString(36);
 
 export const records: Records = {
+  async reported(running, { kind, value }) {
+    if (kind !== "id") return;
+    return (await of(running)).find((file) => file.endsWith(`#${value}`)) ?? "";
+  },
   of,
   read: (record, from = {}) => Promise.resolve(conversation(record, (rows) => {
     const page = (lines: readonly Line[], before: string | null, next = 0, seen = -1): Stretch => {

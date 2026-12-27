@@ -47,8 +47,10 @@ export interface Running {
   processes: { pid: number; argv: string[] }[];
   /** The conversation its agent reported: an id, or a file. */
   session: string | null;
+  /** The hook and the kind of reference it gave, where the runtime tells both. */
+  report?: { agent: string; source: string; kind: string; value: string };
   /** As in `Running` of agents/agent.ts, from the host. */
-  held?(): string | undefined;
+  held?(agent?: string, fresh?: boolean): string | null | undefined | Promise<string | null | undefined>;
   crowded?(): boolean;
 }
 

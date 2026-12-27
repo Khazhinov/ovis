@@ -97,6 +97,10 @@ function wentOn(store: Database, id: string): boolean {
 }
 
 export const records: Records = {
+  async reported(running, { kind, value }) {
+    if (kind !== "id") return;
+    return (await of(running)).find((file) => file.endsWith(`#${value}`)) ?? "";
+  },
   of,
   read: (record, from = {}) => Promise.resolve(conversation(record, (rows) => {
     if ("after" in from) {

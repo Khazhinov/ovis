@@ -1,4 +1,5 @@
 import { basename, dirname, join } from "node:path";
+import { heldBy } from "./held.ts";
 import { Collie } from "../../../next/server/collie.ts";
 import { core } from "../../../next/server/core.ts";
 import { herdr } from "../../../next/server/herdr.ts";
@@ -28,8 +29,19 @@ export function nextOvis(stateDir: string, { lost, ...given }: Omit<Host, "kept"
   return createNext(collie?.runtime ?? own, stateDir, { ...host, muted: (pane, pc) => (pc === undefined && collie?.isQuiet(pane)) || host.muted(pc === undefined ? now(pane) : pane, pc), finish: (pane) => host.finish(now(pane)), typed: (pane) => host.typed(now(pane)), seen: (pane) => host.seen(now(pane)), ...host.starter && { starter: (pane) => { const by = host.starter?.(now(pane)); return by === undefined || !own.told ? by : own.told(by); } }, ...host.context && { context: (pane) => host.context?.(now(pane)) }, ...host.plan && { plan: (pane) => host.plan?.(now(pane)) }, ...host.page && { page: (pane) => host.page?.(now(pane)) }, ...host.handed && { handed: (pane) => host.handed?.(now(pane)) }, ...host.pages && { pages: pagesAs(host.pages, own) }, ...counts && { counts: { ...counts, answering: (pane) => counts.answering(now(pane)) } }, ...stopped && { stopped: stoppedAs(stopped, own) } }, collie?.chats, collie?.questions, undefined, collie);
 }
 
-/** The same runtime, which also says what a pane's OmO is proven to hold. */
-export const proving = (own: Runtime): Runtime => ({ ...own, running: async (pane) => { const running = await own.running(pane); return { ...running, held: () => omoHeldRecord(running.folder, running.processes), crowded: () => omoCrowded(running.folder, running.processes) }; } });
+/** Make the host's process and store checks available to the reader of this pane only. */
+export const proving = (own: Runtime): Runtime => ({
+  ...own,
+  async running(pane) {
+    const running = await own.running(pane);
+    return {
+      ...running,
+      held: (agent = "omo", fresh = false) => agent === "omo" ? omoHeldRecord(running.folder, running.processes)
+        : heldBy(agent, own.own?.(pane) ?? pane, running, own.kind, fresh),
+      crowded: () => omoCrowded(running.folder, running.processes),
+    };
+  },
+});
 
 /**
  * Collie, where it is wanted. It works beside the state folder and not in it: that one is closed to it. It needs a named pipe,

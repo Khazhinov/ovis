@@ -1,0 +1,51 @@
+import { expect, it } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { heldBy } from "./held.ts";
+
+/** The two stores belong only to the child. No terminal or server of the developer is used. */
+const linux = it.skipIf(process.platform !== "linux");
+linux("the live Claude session overrides a stale hook and follows the process across a resume", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "claude-foreground-"));
+  const child = Bun.spawn([process.execPath, "-e", "setTimeout(() => {}, 15000)"], { env: { HOME: dir, CLAUDE_CONFIG_DIR: dir } });
+  try {
+    const { pid } = child, a = crypto.randomUUID(), b = crypto.randomUUID();
+    const procStart = readFileSync(`/proc/${pid}/stat`, "utf8").split(") ").at(-1)!.split(" ")[19];
+    const note = (sessionId: string, start = procStart): void => writeFileSync(join(dir, "sessions", `${pid}.json`), JSON.stringify({ pid, sessionId, procStart: start, kind: "interactive", cwd: "/shop" }));
+    const path = (id: string): string => join(dir, "projects", "-shop", `${id}.jsonl`);
+    mkdirSync(join(dir, "sessions"));
+    mkdirSync(join(dir, "projects", "-shop"), { recursive: true });
+    for (const sessionId of [a, b]) writeFileSync(path(sessionId), JSON.stringify({ type: "user", sessionId, cwd: "/shop", message: { content: "An identical prompt" } }) + "\n");
+    const read = () => heldBy("claude", "p", { folder: "/shop", processes: [{ pid, argv: ["claude"] }], session: b }, "herdr-core", true);
+    note(a);
+    expect(await read()).toBe(path(a));
+    note(b);
+    expect(await read()).toBe(path(b));
+    note(a, "1");
+    expect(await read()).toBeUndefined();
+  } finally { child.kill(); await child.exited; rmSync(dir, { recursive: true, force: true }); }
+});
+
+linux("an open rollout belongs to the foreground Codex, never to another viewer of its daemon", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "codex-foreground-")), sessions = join(dir, "sessions");
+  mkdirSync(sessions);
+  const make = (): string => {
+    const id = crypto.randomUUID(), path = join(sessions, `rollout-2026-12-20T10-20-30-${id}.jsonl`);
+    writeFileSync(path, JSON.stringify({ type: "session_meta", payload: { id, source: "cli" } }) + "\n");
+    return path;
+  };
+  const a = make(), b = make();
+  for (const paths of [[a], [a, b]]) {
+    const child = Bun.spawn([process.execPath, "-e", 'import {openSync} from "node:fs"; for (const name of JSON.parse(process.env.FILES)) openSync(name,"r"); console.log("ready");setTimeout(() => {}, 15000)'], {
+      env: { HOME: dir, CODEX_HOME: dir, FILES: JSON.stringify(paths) }, stdout: "pipe",
+    });
+    try {
+      await child.stdout.getReader().read();
+      const read = (argv: string[]) => heldBy("codex", "p", { folder: "/shop", processes: [{ pid: child.pid, argv }], session: null }, "herdr-core", true);
+      expect(await read(["codex"])).toBe(paths.length === 1 ? a : null);
+      expect(await read(["codex", "app-server"])).toBeUndefined();
+    } finally { child.kill(); await child.exited; }
+  }
+  rmSync(dir, { recursive: true, force: true });
+});

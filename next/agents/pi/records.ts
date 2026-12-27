@@ -1,6 +1,6 @@
 import { realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import type { Records } from "../agent.ts";
 import type { Runs } from "../../protocol/v1.ts";
 import { type Json, jsonlRecords, endedOf, type NoteKind, patched, picturesOf, planOf, type Told } from "../jsonl.ts";
@@ -133,13 +133,22 @@ const place = (line: Json) => typeof line["id"] !== "string" || line["type"] ===
 };
 
 export const piRecords = (home: string, own: (line: Json) => Told[] = tell, sessions = join(homedir(), home, "agent", "sessions")): Records =>
-  jsonlRecords({
-    of: of(sessions), tell: own, place,
-    about(_, lines) {
-      const first = lines.find((line) => line["type"] === "session");
-      // omp writes the title over the file's first line, pi each name on a line of its own
-      const title = lines.findLast((line) => line["type"] === "session_info")?.["name"] ?? lines.find((line) => line["type"] === "title")?.["title"];
-      return first ? { resume: first["id"], folder: first["cwd"], title } : null;
+  ({
+    ...jsonlRecords({
+      of: of(sessions), tell: own, place,
+      about(_, lines) {
+        const first = lines.find((line) => line["type"] === "session");
+        // omp writes the title over the file's first line, pi each name on a line of its own
+        const title = lines.findLast((line) => line["type"] === "session_info")?.["name"] ?? lines.find((line) => line["type"] === "title")?.["title"];
+        return first ? { resume: first["id"], folder: first["cwd"], title } : null;
+      },
+    }),
+    async reported(_, { kind, value }) {
+      if (kind !== "path" || !isAbsolute(value) || !value.endsWith(".jsonl")) return;
+      const path = await realpath(value).catch(() => null), root = await realpath(sessions).catch(() => null);
+      if (!path || !root) return "";
+      if (!path.startsWith(root + sep) || !path.endsWith(".jsonl")) return null;
+      return (await stat(path)).isFile() ? path : null;
     },
   });
 
