@@ -30,7 +30,8 @@ const patch = `diff --git a/order.ts b/order.ts
 `;
 
 /** Only this short command list has answers. No input is evaluated or passed to a process. */
-function shell(terminal: ScriptedTerminal): void {
+export function shell(terminal: ScriptedTerminal): ScriptedTerminal {
+  if (terminal.onType) return terminal;
   const prompt = "\x1b[36mmarket\x1b[0m $ ";
   terminal.print(`${w.demo} · ${w.hint}\r\n\r\n${prompt}`);
   const escape = "\x1b", control = new RegExp(escape + "\\[[0-9;?]*[a-zA-Z~]", "g");
@@ -50,6 +51,7 @@ function shell(terminal: ScriptedTerminal): void {
       else if (key >= " " && line.length < 1024) { line += key; terminal.print(key); }
     }
   };
+  return terminal;
 }
 
 const codex = { id: "codex", name: "Codex" }, claude = { id: "claude", name: "Claude Code" }, pi = { id: "pi", name: "Pi" };
@@ -64,6 +66,8 @@ function computer(name: string, panes: [string, Pane["agent"], Pane["status"], n
   );
   pc.load = { ...pc.load, cores: 8, memory: { used: 6 * 2 ** 30, size: 16 * 2 ** 30 }, disks: [{ path: "/", used: 84 * 2 ** 30, size: 256 * 2 ** 30 }] };
   pc.agents = [codex, claude, pi];
+  pc.telemetryEnabled = false;
+  pc.countsBlocked = true;
   pc.files.set(folder + "/order.ts", code);
   pc.files.set(folder + "/README.md", "# Market\n\n" + w.ready + "\n");
   pc.changes = { root: folder, branch, main: null, from: "abc1234", cut: false, files: [
@@ -81,17 +85,26 @@ function computer(name: string, panes: [string, Pane["agent"], Pane["status"], n
     entries.push({ type: "text", text: response, id: "reply", at: now - 120_000 });
     if (id === "order") entries.push({ type: "files", id: "files", at: now - 90_000, changed: ["order.ts"], lines: [{ added: 6, removed: 1 }] });
     pc.chats.set(id, entries);
-    shell(pc.terminal(id));
   }
   let serial = 0;
+  // An answer and a follow-up can arrive together. Only the last reply ends that stretch of work.
+  const pending = new Map<string, { count: number; since: number }>();
   const reply = (pane: string, text: string): void => {
-    const since = Date.now();
-    pc.change(pane, { status: "working", since });
+    const key = "pane:" + pane, current = pc.entities.get(key);
+    const active = current?.kind === "pane" && current.status === "working" ? pending.get(pane) : undefined;
+    const work = active ?? { count: 0, since: Date.now() };
+    pending.set(pane, work);
+    work.count++;
+    pc.change(pane, { status: "working", since: work.since });
     setTimeout(() => {
-      const current = pc.entities.get("pane:" + pane);
-      if (current?.kind !== "pane" || current.status !== "working") return;
+      if (pending.get(pane) !== work) return;
+      const current = pc.entities.get(key);
+      if (current?.kind !== "pane" || current.status !== "working") { pending.delete(pane); return; }
       pc.say(pane, { type: "text", text, id: String(++serial), at: Date.now() });
-      pc.change(pane, { status: "done", said: text, since: Date.now() });
+      if (--work.count === 0) {
+        pending.delete(pane);
+        pc.change(pane, { status: "done", said: text, since: Date.now() });
+      }
     }, 650);
   };
   pc.onMessage = (pane, { text, files }) => {

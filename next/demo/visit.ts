@@ -1,13 +1,17 @@
 import "../client/old.ts";
 import type { Way } from "../client/way.ts";
-import { destination } from "../ways/server.ts";
-import { makePcs, words } from "./story.ts";
+import { destination, ScriptedPc } from "../ways/server.ts";
+import { makePcs, shell, words } from "./story.ts";
 import { socket } from "./socket.ts";
 
 const pcs = makePcs();
-const home = location.pathname + "#";
+// Only a language may travel from the old address into links. Pane names stay behind the hash.
+const entry = (language: string) => `${location.pathname}?lang=${language}`;
+const home = entry(words.lang) + "#";
+history.replaceState(history.state, "", entry(words.lang) + location.hash);
+const reloadLanguage = (language: string): void => { location.replace(entry(language) + location.hash); };
 const way: Way = {
-  home, served: false, page: null, drawsIn: "about:blank",
+  home, reloadLanguage, served: false, page: null, drawsIn: "about:blank",
   today: () => home + "/",
   download: async () => "failed",
   async address(url, signal) {
@@ -21,9 +25,15 @@ const way: Way = {
   },
   async fetch(url, init) {
     const request = new Request(new URL(url, "https://demo.invalid"), init);
+    if (request.signal.aborted) throw request.signal.reason ?? new DOMException("Aborted", "AbortError");
     const { pathname, searchParams } = new URL(request.url), { other, path } = destination(pathname);
     const pc = pcs.get(other ?? "");
-    if (!pc || !path || path === "/v1/counts") return new Response(null, { status: 404 });
+    if (!path) {
+      // Only preferences can be changed on these PCs. No pairing, sign-in, updates or telemetry.
+      if (request.method !== "GET" && !pathname.endsWith("/api/preferences")) return new Response(null, { status: 403 });
+      return await ScriptedPc.api(request, () => pcs) ?? new Response(null, { status: 404 });
+    }
+    if (!pc || path === "/v1/counts") return new Response(null, { status: 404 });
     return pc.fetch(request, path, searchParams, pcs);
   },
   openSocket(url) {
@@ -31,7 +41,7 @@ const way: Way = {
     const pc = pcs.get(other ?? "");
     // Events come over fetch. No browser on a remote PC can be opened here.
     if (!pc || !looksAt || what !== "terminal") throw new Error("No such demo terminal");
-    return socket(pc.terminal(decodeURIComponent(looksAt)), searchParams);
+    return socket(shell(pc.terminal(decodeURIComponent(looksAt))), searchParams);
   },
 };
 Object.assign(window, { ovisWay: way });
@@ -42,7 +52,7 @@ bar.querySelector("span")!.textContent = words.notice;
 bar.querySelector("small")!.textContent = words.short;
 select.value = words.lang;
 select.setAttribute("aria-label", words.language);
-select.onchange = () => { location.replace(`${location.pathname}?lang=${select.value}`); };
+select.onchange = () => reloadLanguage(select.value);
 const app = (window as { Capacitor?: { nativePromise(plugin: string, method: string, args: object): Promise<void> } }).Capacitor;
 if (app) {
   const leave = bar.querySelector("button")!;

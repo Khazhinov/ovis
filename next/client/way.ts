@@ -23,6 +23,8 @@ export interface Way {
    * files are called is not theirs to read. What is kept on the device is kept by the address of its PC, and not by this.
    */
   readonly home: string;
+  /** A page with no persistent preferences carries the chosen language in its address across a reload. */
+  reloadLanguage?: (language: string) => void;
   /** The app this client stands in, as the counts name its screens (`ios-app`). A browser's page has none, and tells itself what it is. */
   readonly app?: string;
   /** A PC hands out this page: its worker brings the alerts, and a page that a program there serves is under the same name. */
@@ -115,6 +117,7 @@ export function unlock(back?: string): void {
 /** Whoever sits here ended what let this device in: on to where it is let in again, at once and each time. */
 export const letOut = (): void => location.replace(visitAt());
 export const { drawsIn } = way;
+export const reloadLanguage = way.reloadLanguage ?? (() => location.reload());
 /** Somebody wants today's screens on this device from now on, and this one of them first. */
 export const leaveFor = (href: string): void => { remember(SCREENS, "today"); location.assign(href); };
 /** Every request of the client, whichever way it goes: what all of them say belongs here. */
@@ -137,8 +140,8 @@ export const width = (): "narrow" | "wide" => matchMedia(NARROW).matches ? "narr
 
 /** The address of the screen that `href` leads to, which begins with HOME; `location.href` has that of the one shown. */
 export function screenAt(href: string): string {
-  const { pathname, hash } = new URL(href, location.href);
-  return HOME.includes("#") ? pathname + (hash || "#/") : pathname;
+  const { pathname, search, hash } = new URL(href, location.href);
+  return HOME.includes("#") ? pathname + (HOME.includes("?") ? search : "") + (hash || "#/") : pathname;
 }
 
 /** Where the PC stands that the page belongs to. */
