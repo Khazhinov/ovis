@@ -226,6 +226,28 @@ runs("takes a message that a question held up for none that was said", async () 
   expect(kept().title).toBeUndefined();
 });
 
+runs("begins what was handed on once, however often that is read, asks for it in news of an agent also where nothing is asked, and offers the tool by itself", async () => {
+  const { program, collie } = there(), called: unknown[] = [], call = (id: string) => ({ type: "control_request", request_id: id, request: { subtype: "mcp_message", server_name: "ovis", message: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "hand_on", arguments: { name: "Homepage", agent: "claude", work: "Make two drafts" } } } } });
+  collie.hands(async ({ text }) => { called.push(text); return "w9:p1"; });
+  program.says({ type: "control_request", request_id: "list", request: { subtype: "mcp_message", server_name: "ovis", message: { jsonrpc: "2.0", id: 0, method: "tools/list" } } }, call("one"));
+  const [list, first] = await program.hears(2);
+  expect(list).toMatchObject({ response: { request_id: "list", response: { mcp_response: { result: { tools: [{ name: "hand_on" }] } } } } });
+  expect(first).toMatchObject({ response: { request_id: "one", response: { mcp_response: { result: { content: [{ text: expect.stringContaining("Homepage has begun") }] } } } } });
+  await until(() => JSON.parse(readFileSync(join(program.folder, "session.json"), "utf8")).called.one === "");
+  await collie.stop();
+  // an Ovis that ended while it began another one
+  program.notes({ called: { one: "", two: null }, allows: "all", turn: 1, news: true });
+  const next = new Collie(runtimeOf([program.called(), program.home]), program.place);
+  open.push(() => next.stop());
+  next.hands(async ({ text }) => { called.push(text); return "w9:p2"; });
+  program.says(call("two"), program.asks("a", "mcp__ovis__hand_on", { name: "Shop", agent: "codex", work: "Mend it" }), program.asks("b", "Bash", { command: "rm -r build" }));
+  const later = await program.hears(3);
+  expect(new Set(later.map(({ response }) => response.request_id))).toEqual(new Set(["b", "list", "two"]));
+  expect(later.find(({ response }) => response.request_id === "two")).toMatchObject({ response: { response: { mcp_response: { result: { isError: true } } } } });
+  expect(called).toEqual(["Make two drafts"]);
+  expect((await next.questions.look(COLLIE))!.question).toMatchObject({ tool: "mcp__ovis__hand_on", about: "Shop: codex\nMend it" });
+}, 20_000);
+
 runs("puts no message into another conversation than the one it was written for", async () => {
   const { program, collie } = there(), record = join(program.folder, "../one.jsonl"), two = join(program.folder, "../two.jsonl");
   await collie.stop();

@@ -7,6 +7,7 @@ import { type AllowsChange, type Answer, COLLIE, type ConversationChange, type M
 import { type Ask, Channel, NAME, type Place, type Went } from "./channel.ts";
 import { Chats, type Found, nameOf } from "./chats.ts";
 import type { Begins } from "./counts.ts";
+import { HAND_ON, Hands, type Starts } from "./hands.ts";
 import { type Look, Questions } from "./questions.ts";
 import type { Receipts, Result } from "./receipts.ts";
 import type { Runtime } from "./runtime.ts";
@@ -28,6 +29,7 @@ function aboutOf({ tool, input, description }: Ask): Pick<Question, "about" | "c
   const say = (...keys: string[]): string => { const key = keys.find((key) => typeof input[key] === "string" && input[key] !== ""); if (key === undefined) return ""; shown.add(key); return told(input[key]); };
   const all = (...said: string[]): string => [...said, ...Object.entries(input).filter(([key]) => !shown.has(key)).map(([key, value]) => `${key}: ${JSON.stringify(value)}`)].filter(Boolean).join("\n");
   if (tool === "Bash" && told(input["command"])) { const command = say("command"); return { about: all(description === command ? "" : told(description), command), command }; }
+  if (tool === HAND_ON) { const work = say("work"), agent = say("agent"), name = say("name"), folder = say("folder"); return { about: all([`${name}: ${agent}`, folder].filter(Boolean).join("\n"), work) }; }
   if (tool === "WebFetch") { const prompt = say("prompt"), url = say("url"); return { about: all(prompt, url), command: url }; }
   if (tool === "WebSearch") return { about: all(say("query")) };
   if (told(input["file_path"]) || told(input["notebook_path"])) {
@@ -68,6 +70,7 @@ export class Collie {
   readonly chats: Chats;
   readonly questions: CollieQuestions;
   readonly #channel: Channel;
+  readonly #hands: Hands;
   /** What is known of Claude where it has no screen: its record, and how it takes a file in. */
   readonly #agent: Agent;
 
@@ -101,7 +104,14 @@ export class Collie {
     };
     this.chats = new CollieChats(this.runtime, () => this.#find());
     this.questions = new CollieQuestions(this.runtime, this.chats, channel);
+    this.#hands = new Hands(own, this.chats, {
+      home: place.home, closed: place.closed, session: () => channel.session, record: () => channel.record, isFree: () => channel.isFree, handed: () => channel.handed, keep: (handed) => channel.hands(handed),
+      say: async (text, conversation) => { const went = await channel.say(text, undefined, conversation, true); return went === "all" || went === "part"; },
+    });
+    channel.calls = (input) => this.#hands.take(input);
   }
+  /** Who starts an agent for it, and from then on it is looked how those are that were started. */
+  hands(starts: Starts): void { this.#hands.starts = starts; this.#hands.begin(); }
 
   /** The agent in this pane, called `id` there. */
   agentIn = (pane: string, id: string): Agent | undefined => pane === COLLIE ? this.#agent : agentOf(id);
@@ -115,7 +125,7 @@ export class Collie {
   /** Calls `changed` whenever its pane has another status. */
   follow(changed: () => void): () => void { return this.#channel.follow((what) => { if (what === "state") changed(); }); }
   /** Ends nothing that Collie does: it goes on without Ovis, and the next one finds it, once this one writes nothing any more. */
-  async stop(): Promise<void> { await this.#channel.close(); this.leave(); }
+  async stop(): Promise<void> { this.#hands.end(); await this.#channel.close(); this.leave(); }
 
   #processes(): { pid: number; argv: string[] }[] { const { pid } = this.#channel; return pid === null ? [] : [{ pid, argv: ["claude"] }]; }
 

@@ -298,6 +298,16 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
     changing = done.catch(() => {});
     return done;
   } };
+  collie?.hands(async ({ name, agent, folder: place, text }) => {
+    const never = new AbortController().signal, first = { request: crypto.randomUUID(), text };
+    const went: Parameters<Tells["went"]>[1][] = [];
+    const pane = await begin(inOrder, { do: "new_workspace", folder: place, name, start: { agent, first } }, turns, never, asking(folder, (one) => host?.asks?.(one) ?? true), { place: firstsIn, went: (_, how) => void went.push(how) });
+    void list.news();
+    if (!pane) throw new Error("No terminal was opened for it.");
+    if (went.includes("told")) talk.begun(first.request, true);
+    else if ((await talk.first(pane, { ...first, files: [] }, never)).result === "refused") throw new Error(`${name} was opened, but it was not told what to do. The person can write to it in Work.`);
+    return pane;
+  });
   async function change(request: Request, until: Until | undefined): Promise<Response> {
     const access = new AbortController(), over = until?.(() => access.abort());
     // the workspace or the tab is there, also where no agent could be started in it
