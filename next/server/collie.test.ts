@@ -214,10 +214,11 @@ runs("leaves a conversation for a new one or one before it, not while it works o
 }, 20_000);
 
 runs("puts no message into another conversation than the one it was written for", async () => {
-  const { program, collie } = there(), record = join(program.folder, "../one.jsonl");
+  const { program, collie } = there(), record = join(program.folder, "../one.jsonl"), two = join(program.folder, "../two.jsonl");
   await collie.stop();
   appendFileSync(record, `${JSON.stringify({ type: "user", uuid: "u0", parentUuid: null, sessionId: "one", timestamp: new Date(0).toISOString(), message: { role: "user", content: "Go" } })}\n`);
-  program.notes({ session: "one", record, earlier: [{ conversation: "two", title: "Two", at: 1 }] });
+  writeFileSync(two, "");
+  program.notes({ session: "one", record, earlier: [{ conversation: "two", record: two, title: "Two", at: 1 }] });
   const next = new Collie(runtimeOf([program.called(), program.home]), program.place), here = next.talk(next.runtime, next.questions, next.chats, new Receipts(null), new Turns());
   open.push(() => next.stop());
   const { conversation } = await next.chats.read(COLLIE);
@@ -225,11 +226,20 @@ runs("puts no message into another conversation than the one it was written for"
   const moves = here.converse(COLLIE, { request: "move", to: "two" }), late = here.message(COLLIE, { request: "late", text: "Delete it", files: [], conversation: conversation! });
   expect(await Promise.all([moves, late])).toMatchObject([{ result: "delivered" }, { result: "refused", why: "conversation" }]);
   // also none that was written where nothing was said yet
-  expect(await here.message(COLLIE, { request: "first", text: "Hello", files: [], conversation: null })).toMatchObject({ result: "refused", why: "conversation" });
+  const first = (of: typeof here, request: string) => of.message(COLLIE, { request, text: "Hello", files: [], conversation: null });
+  expect(await first(here, "first")).toMatchObject({ result: "refused", why: "conversation" });
+  await next.stop();
+  const anew = new Collie(runtimeOf([program.called(), program.home]), program.place), again = anew.talk(anew.runtime, anew.questions, anew.chats, new Receipts(null), new Turns());
+  expect(await first(again, "after a restart")).toMatchObject({ result: "refused", why: "conversation" });
   // typed, it is what the button does, and a file with it is not lost
-  expect(await here.message(COLLIE, { request: "file", text: "/clear", files: ["/a/b.png"] })).toMatchObject({ result: "refused" });
-  expect(await here.message(COLLIE, { request: "clear", text: "/clear", files: [] })).toMatchObject({ result: "delivered" });
-  expect((await next.runtime.read()).panes.find(({ id }) => id === COLLIE)).toMatchObject({ terminal: "collie.null", earlier: [{ conversation: "two" }, { conversation: "one" }] });
+  expect(await again.message(COLLIE, { request: "file", text: "/clear", files: ["/a/b.png"] })).toMatchObject({ result: "refused" });
+  expect(await again.message(COLLIE, { request: "clear", text: "/clear", files: [] })).toMatchObject({ result: "delivered" });
+  expect((await anew.runtime.read()).panes.find(({ id }) => id === COLLIE)).toMatchObject({ terminal: "collie.null", earlier: [{ conversation: "two" }, { conversation: "one" }] });
+  // one whose record is gone by now shows nothing either, and keeps nobody from writing
+  await again.converse(COLLIE, { request: "back", to: "two" });
+  rmSync(two);
+  expect(await first(again, "where it is gone")).not.toMatchObject({ why: "conversation" });
+  await anew.stop();
 }, 20_000);
 
 runs("says so where a choice cannot be kept, and goes on as before", async () => {
