@@ -1,3 +1,4 @@
+import type { Claim } from "../agents/agent.ts";
 import type { Find, Found as Place, Lined, Lines } from "../protocol/old-lines.ts";
 import type { Change, Pane, Pc, Status, Tab, Workspace, Worktree } from "../protocol/v1.ts";
 import type { Grid, Terminal } from "./terminal.ts";
@@ -50,7 +51,7 @@ export interface Running {
   /** The hook and the kind of reference it gave, where the runtime tells both. */
   report?: { agent: string; source: string; kind: string; value: string };
   /** As in `Running` of agents/agent.ts, from the host. */
-  held?(agent?: string, fresh?: boolean): string | null | undefined | Promise<string | null | undefined>;
+  held?(agent?: string, fresh?: boolean): Claim | Promise<Claim>;
   crowded?(): boolean;
 }
 

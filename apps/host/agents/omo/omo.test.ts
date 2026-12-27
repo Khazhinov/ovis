@@ -634,7 +634,7 @@ it("proves the one record a pane's OmO holds, and nothing where anything about i
   leave("other");
   // begun, and nothing written: no file of before stands in for it
   holdSession(dir, "fresh", omo.pid, cwd);
-  expect(held()).toBe("");
+  expect(held()).toEqual({ begun: join(dir, "fresh.jsonl") });
   const fresh = writeSession(dir, "fresh", "/another/folder");
   expect(held()).toBeUndefined();
   writeFileSync(fresh, "");
@@ -663,7 +663,8 @@ it("knows that several conversations are open in a folder, but not of one that t
   expect(crowded(process.pid)).toBe(false);
   holdSession(dir, "mine", process.pid, cwd);
   holdRecord(dir, "ended", 2 ** 30, { pid: 2 ** 30, processStartedAtMs: 1, cwd });
-  expect([crowded(process.pid), crowded(process.ppid)]).toEqual([false, false]);
+  // it holds one, and omoHeldRecord could not say in which file
+  expect([crowded(process.pid), crowded(process.ppid)]).toEqual([true, false]);
   rmSync(join(dir, "session-holders", "mine"), { recursive: true });
   holdSession(dir, "theirs", process.ppid, cwd);
   if (process.platform !== "win32") expect(crowded(process.pid)).toBe(true);
