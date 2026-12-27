@@ -478,6 +478,7 @@ const WAYS: Way[] = [
     const { page, ovis, heard, file, step } = walk, hired = () => heard().filter(({ hired }) => hired !== undefined), news = () => heard().filter(({ heard }) => heard?.startsWith("[Ovis "));
     step("Collie is opened"); await openCollie(walk);
     step("Collie wants to hand work on, and may not"); await write(page, "홈페이지를 맡겨 줘 [hand]");
+    await see(card(page).getByText("다른 에이전트에게 이 일을 맡길까요?"), "what it asks, in words of a person");
     await (await asked(walk, "가게 홈페이지 초안을 두 개 만들어 줘"))(NO);
     await see(words(page, "맡기지 않았습니다."), "what claude says after No");
     same("Nobody was begun", hired().length, 0);
