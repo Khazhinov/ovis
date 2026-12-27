@@ -206,7 +206,7 @@ export class Chats {
    * A terminal-only action names no record: its target is the pane's process. */
   async hasLeft(pane: string, conversation?: string | null, said = ""): Promise<boolean> {
     const before = this.#known.get(pane);
-    if (conversation === undefined && !before) return await this.runtime.state(pane) === null;
+    if (conversation == null && !before) return !(await this.runtime.state(pane))?.agent;
     const { agent, processes, chat, disputed, begun } = await this.find(pane, said, true);
     if (!agent) return true;
     const current = this.#known.get(pane);
