@@ -15,10 +15,10 @@ function there() {
   for (const folder of [home, state, shop]) mkdirSync(folder);
   const panes = new Map<string, { id: string; term: string; status: string }>(), begun: { name: string; folder: string; text: string }[] = [], said: string[] = [];
   let handed: readonly Handed[] = [], isFree = true, session: string | null = "one";
-  const now = { hears: true, writes: true, reads: true, says: "Two drafts are there." };
+  const now = { hears: true, writes: true, reads: true, looks: true, knows: true, says: "Two drafts are there." };
   const anew = (): Hands => {
-    const hands = new Hands({ read: async () => ({ panes: [...panes.values()] }) } as unknown as Runtime, { last: async () => ({ entries: [{ type: "text", text: now.says }] }) } as unknown as Pick<Chats, "last">, {
-      home, closed: [state], session: () => session, record: () => record, isFree: () => isFree, handed: () => handed, keep: (next) => { if (now.writes) handed = next; return now.writes; }, note: (next) => { handed = next; },
+    const hands = new Hands({ read: async () => { if (!now.looks) throw new Error("herdr is not there"); return { panes: [...panes.values()] }; } } as unknown as Runtime, { last: async () => ({ entries: [{ type: "text", text: now.says }] }) } as unknown as Pick<Chats, "last">, {
+      home, closed: [state], session: () => session, record: async () => now.knows ? record : undefined, isFree: () => isFree, handed: () => handed, keep: (next) => { if (now.writes) handed = next; return now.writes; }, note: (next) => { handed = next; },
       say: async (text) => { if (!now.hears) return false; said.push(text); if (now.reads) appendFileSync(record, `${JSON.stringify({ content: text })}\n`); return true; },
     });
     hands.starts = async ({ name, folder, text }) => { begun.push({ name, folder, text }); const id = `w${begun.length}`; panes.set(id, { id, term: `t${id}`, status: "working" }); return id; };
@@ -151,4 +151,23 @@ it("says news again that went in and never came into the record, and not without
   now.reads = false;
   for (let look = 0; look < 30; look += 1) await hands.look();
   expect([said.length, new Set(said).size, handed()[0]!.news]).toEqual([3, 1, undefined]);
+});
+
+it("keeps news, said once, for as long as nobody knows where the record is", async () => {
+  const { hands, panes, said, now, handed } = there();
+  await hands.take(work());
+  panes.get("w1")!.status = "done";
+  now.knows = false;
+  for (let look = 0; look < 30; look += 1) await hands.look();
+  expect([said.length, handed()[0]!.news !== undefined]).toEqual([1, true]);
+  now.knows = true;
+  await hands.look();
+  expect([said.length, handed()[0]!.news]).toEqual([1, undefined]);
+});
+
+it("calls none that has begun one that failed, where its terminal cannot be looked at then", async () => {
+  const { hands, begun, now, handed } = there();
+  now.looks = false;
+  expect(await hands.take(work())).toContain("do not hand it on again");
+  expect([begun.length, handed()[0]]).toEqual([1, expect.objectContaining({ pane: "w1", gone: true, works: false })]);
 });

@@ -28,7 +28,7 @@ export type Handed = z.infer<typeof Handed>;
 /** Opens a workspace with the agent in it that is told the work, as the page for a new one does. Answers its pane. */
 export type Starts = (work: { name: string; agent: Work["agent"]; folder: string; text: string }) => Promise<string>;
 /** Collie's side of it: what is written down, and its conversation. `keep`: whether it is written down, and nothing is changed where not; `note` holds it in any case. `say`: whether the words went in. */
-interface Own { home: string; closed: readonly string[]; session(): string | null; record(): string | undefined; isFree(): boolean; handed(): readonly Handed[]; keep(handed: readonly Handed[]): boolean; note(handed: readonly Handed[]): void; say(text: string, conversation: string): Promise<boolean> }
+interface Own { home: string; closed: readonly string[]; session(): string | null; record(): Promise<string | undefined>; isFree(): boolean; handed(): readonly Handed[]; keep(handed: readonly Handed[]): boolean; note(handed: readonly Handed[]): void; say(text: string, conversation: string): Promise<boolean> }
 
 /** So many work at once, so many are remembered, so much of an answer is told, and so often it is looked how they are. */
 const MOST_AT_WORK = 4, MOST = 30, MOST_WORDS = 4_000, LOOK_MS = 2_000;
@@ -62,9 +62,11 @@ export class Hands {
     if (!this.own.keep([{ id, name, agent, pane: null, folder, at: Date.now(), ...conversation !== null && { conversation }, works: true }, ...handed.filter(isKept)])) throw new Error("This cannot be written down now, so nothing was begun.");
     this.#opens.add(id);
     try {
-      const pane = await this.starts({ name, agent, folder, text: work }), found = (await this.runtime.read()).panes.find((one) => one.id === pane);
+      const pane = await this.starts({ name, agent, folder, text: work });
+      // it is at work by now: that it cannot be followed is no reason to begin it once more
+      const found = await this.runtime.read().then(({ panes }) => panes.find(({ id, term }) => id === pane && term), () => undefined);
       this.#change(id, (one) => found ? { ...one, pane, term: found.term } : { ...one, pane, works: false, gone: true });
-      if (!found) return `${name} has begun, in ${folder}, but its terminal is not seen any more, so you are not told when it is done. Say so to the person.`;
+      if (!found) return `${name} has begun, in ${folder}, but its terminal cannot be followed, so you are not told when it is done. Say so to the person, and do not hand it on again.`;
     } catch (error) {
       this.#change(id, (one) => ({ ...one, works: false, gone: true }));
       throw error;
@@ -126,7 +128,10 @@ export class Hands {
   async #tell(): Promise<void> {
     const session = this.own.session(), one = this.own.handed().findLast(({ news, conversation }) => news && conversation === session);
     if (!one?.news || session === null || !this.own.isFree()) return;
-    const { id, text } = one.news, looks = this.#said.get(id) ?? 0, isTold = this.#isTold(id);
+    const { id, text } = one.news, looks = this.#said.get(id) ?? 0, record = await this.own.record();
+    // without its record nobody knows whether it was told: it is said once, and kept
+    if (this.own.session() !== session || (looks > 0 && record === undefined)) return;
+    const isTold = record !== undefined && isIn(record, id);
     if (isTold || looks >= LOOKS * TIMES) {
       if (!isTold) console.warn(`Collie's record never had the news of ${one.name}`);
       this.#said.delete(id);
@@ -134,6 +139,6 @@ export class Hands {
     }
     if (looks % LOOKS !== 0 || await this.own.say(`[Ovis ${id}] ${text}`, session)) this.#said.set(id, looks + 1);
   }
-  #isTold(id: string): boolean { const record = this.own.record(); try { return record !== undefined && readFileSync(record, "utf8").includes(`[Ovis ${id}]`); } catch { return false; } }
 }
+function isIn(record: string, id: string): boolean { try { return readFileSync(record, "utf8").includes(`[Ovis ${id}]`); } catch { return false; } }
 const newsOf = (text: string): { id: string; text: string } => ({ id: crypto.randomUUID().slice(0, 8), text });
