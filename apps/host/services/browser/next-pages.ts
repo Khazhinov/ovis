@@ -180,10 +180,13 @@ export function nextPages(controls: BrowserControls): Pages {
   async function done(pane: string, deed: Deed, by: object, within?: string): Promise<Answer | undefined> {
     const id = controls.beside(pane)?.id ?? "", whole = controls.takenBy(id);
     const page = within === undefined || !whole ? whole?.front() : [whole, ...whole.windows()].find(({ targetId }) => targetId === within);
-    if (page && passes(deed)) {
+    const acts = (): void => {
+      if (!page || !passes(deed)) return;
       closes(page);
       whole!.reads();
-    }
+    };
+    // whether a press is for this page is seen once its turn comes
+    if (deed.type !== "pointer") acts();
     if (deed.type === "open") { await controls.openBeside(pane, deed.url); return; }
     switch (deed.type) {
       case "take": controls.take(id); return;
@@ -210,6 +213,7 @@ export function nextPages(controls: BrowserControls): Pages {
     if (!page || controls.takenBy(id) !== whole) return;
     const its = deed.type === "pointer" ? meant(page, deed, by) : deed;
     if (!its) return;
+    if (deed.type === "pointer") acts();
     const { width, height } = page.size(), given = page.input([inputOf(its, { width, height })]).catch(() => undefined);
     sent.set(page, given);
     // whoever presses or writes hears no answer: what came of it is what the page shows
