@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, jest } from "bun:test";
-import type { OtherPcCandidate, OtherPcTransport } from "../lib/relay/otherPcs.ts";
+import type { OtherPcCandidate, OtherPcTransport } from "../lib/relay/otherPc.ts";
 import { RelayPcOfflineError, RelayRefusedError, RelayUnreachableError } from "../lib/relay/channel.ts";
 import { CarrierDownError } from "../lib/transport.ts";
 import { PhonePc, PhonePcs } from "./pcs.ts";
@@ -228,6 +228,9 @@ it("finds a PC that only the account knows once that was asked, and lets go of i
   Object.defineProperty(studio, "cause", { configurable: true, get: () => "places" });
   studio.because();
   expect([shown.list().map(({ cause }) => cause), looked]).toEqual([[undefined, "places"], 1]);
+  Object.defineProperty(studio, "relayed", { configurable: true, value: true });
+  studio.because();
+  expect([shown.list().map(({ relayed }) => relayed), looked]).toEqual([[undefined, true], 2]);
   studio.again = () => { tries.push("again"); };
   shown.list()[1]!.again!();
   expect(tries).toEqual(["again"]);

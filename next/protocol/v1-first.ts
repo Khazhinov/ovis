@@ -70,6 +70,10 @@ export const Pc = z.object({
   logout: z.optional(z.object({ user: z.nullable(z.string()) })),
   /** When its programs ended all at once last: what held them was killed, as Linux does where the memory is used up. */
   lost: z.optional(time),
+  /** It shows the web pages beside its panes, and lets a person use them and open one (/v1/panes/:pane/browser), which an older one does not. */
+  browses: z.optional(z.literal(true)),
+  /** The web pages that a person has though their pane, which was `pane`, is gone: each is at /v1/panes/:pane/browser by its own `id`. */
+  pages: z.optional(z.array(z.object({ id, pane: id }))),
 });
 export type Pc = z.infer<typeof Pc>;
 
@@ -130,6 +134,8 @@ export const Pane = z.object({
   id,
   /** herdr's own id of it, by which today's Ovis knows it, where that is another one: it went to another workspace. */
   own: z.optional(id),
+  /** The id its runtime has for the terminal in it, which stays the same wherever the pane goes: by that a tab is pinned, here and in today's Ovis. */
+  term: z.optional(id),
   /** The agent that runs in it; null for a plain terminal. */
   agent: z.nullable(z.object({ id, name: z.string() })),
   status: Status,
@@ -164,8 +170,12 @@ export const Pane = z.object({
   finish: z.optional(word(["held", "told", "long"], undefined)),
   /** The pane that started this one, or whose agent had it opened for a task, where that is known and still there. */
   parent: z.optional(id),
-  /** The page that its agent opened last and that is still open, and when it did that. `driven`: one that it presses and types in now, since then, in a browser of its own, which only today's Ovis shows, beside the pane with this id there. */
+  /** How many tokens the conversation of its agent takes of the `window` there is for it, in steps of one percent of that, where both are known. */
+  context: z.optional(z.object({ used: z.number(), window: z.number() })),
+  /** The page that its agent opened last and that is still open, and when it did that. `driven`: one that it presses and types in now, since then, in a browser of its own, as /v1/panes/:pane/browser shows it, and today's Ovis beside the pane with this id there. */
   page: z.optional(z.object({ url: z.string(), at: time, driven: z.optional(id) })),
+  /** Its agent handed a page beside it to a person at a computer, for this `reason` in words of its own, and hears nothing of that page until it has it back: the pane is `blocked` for so long, whether its turn goes on or has ended, and `since` then, unless its screen asks something too. */
+  handed: z.optional(z.object({ at: time, reason: z.string() })),
   /** herdr 1: nothing is above what its agent shows. The wheel goes to the agent then, and does not move old lines of herdr's. */
   whole: z.optional(z.boolean()),
   /** herdr 1 could not bring it back when it was started anew, and says so why: there is no terminal in it, and nobody can type there. */

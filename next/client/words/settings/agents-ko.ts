@@ -22,7 +22,10 @@ export const agentsWords: AgentsSettingsWords = {
     signInAgain: "다시 로그인", inAgentSignIn: (agent, how) => `${agent}는 에이전트 안에서 로그인합니다(${how}). Ovis는 그 로그인을 읽을 수 없어 여기에 표시하지 않습니다.`,
     unreadableSignIn: (agent) => `Ovis는 ${agent}의 로그인을 읽을 수 없어 여기에 표시하지 않습니다.`,
     otherIntegrations: (n) => `herdr가 아는 다른 에이전트 (${n})`, installAnother: (n) => `다른 에이전트 설치 (${n})`,
-    install: "설치", limitsOff: "사용량 표시를 켜면 계정도 표시", skills: "에이전트 스킬",
+    install: "설치", installOne: (agent) => `${agent} 설치`, installAgain: (agent) => `${agent} 다시 설치하기`, installing: (agent) => `${agent} 설치 중…`, installingOpen: (agent) => `${agent} 설치 중… 터미널 열기`,
+    notCome: (agent, why) => `${agent} 설치를 마치지 못했어요. ${why}`, unsure: (agent, why) => `${agent} 설치가 끝났는지 알 수 없어요. ${why}`,
+    tooLong: "너무 오래 걸려요. 다시 시도하기 전에 터미널을 확인해 주세요.", elsewhere: "이 PC에서 이미 설치하고 있었어요.", noStart: "이 PC에 있지만 실행되지 않아요.", openTerminal: "터미널 열기",
+    limitsOff: "사용량 표시를 켜면 계정도 표시", skills: "에이전트 스킬",
     skillsDesc: "Ovis는 ~/.agents/skills와 Claude Code, Antigravity가 사용하는 스킬 폴더에 이 스킬을 업데이트합니다. 직접 수정하거나 링크한 사본은 그대로 둡니다.",
     skillsRemoved: "제거됨: 다시 설치할 때까지 Ovis가 설치하지 않습니다.", skillsInstall: "설치", skillsUpdate: (v) => `${v} 버전으로 업데이트`, skillsRemove: "제거",
     skillInstalled: (ver, app) => `설치됨 ${ver} · 이 Ovis ${app}`, skillCustomized: (path) => `직접 고친 사본이라 Ovis가 그대로 둡니다: ${path}`,
@@ -35,6 +38,8 @@ export const agentsWords: AgentsSettingsWords = {
     piDesc: (pc) => `켜면 pi가 셸 명령을 묻지 않고 실행합니다(여기와 터미널 모두). ${pc}에서 다음 시작부터 적용됩니다.`,
     claude: { default: "에이전트 기본값", acceptEdits: "편집 자동 허용", auto: "자동", plan: "계획", dontAsk: "묻지 않기", bypassPermissions: "권한 확인 건너뛰기" },
     codex: { default: "에이전트 기본값", readOnly: "읽기 전용", auto: "자동", fullAccess: "전체 권한" },
+    pages: "웹 페이지", pressLast: "마지막 버튼은 내가 누르기", pressLastNote: "에이전트에게 알려 주는 규칙이며, 누르지 못하게 막는 장치는 아닙니다.",
+    pressLastDesc: "결제·지원·게시·삭제의 마지막 버튼 앞에서 에이전트가 화면을 나에게 넘깁니다. 끄면 다음에 여는 페이지부터 에이전트가 직접 누를 수 있습니다. 로그인과 인증 코드는 따로 맡기지 않으면 그대로 내가 합니다.",
   },
   models: {
     agent: "에이전트", model: "모델", effort: "추론 강도", unavailable: "사용 불가",
@@ -68,6 +73,7 @@ export const agentsWords: AgentsSettingsWords = {
     move: "옮기기…", installAndMove: "설치하고 옮기기…", installAndMoveDesc: (version) => `herdr-core ${version}을 ~/.local/bin에 설치한 뒤, 무엇이 옮겨지는지 먼저 보여 줍니다.`,
   },
   experimental: {
+    groupName: (group) => `그룹 이름: ${group}`, newGroup: "새 그룹", addGroup: "그룹 추가", removeGroup: (group) => `${group} 그룹 삭제`, groupUp: (group) => `${group} 그룹 위로 이동`, groupDown: (group) => `${group} 그룹 아래로 이동`,
     agentsHeading: "에이전트", agentLocks: "에이전트 메뉴에 닫기 방지 추가",
     agentLocksDesc: "고정한 에이전트의 메뉴에 '에이전트 잠금'을 더합니다. 잠근 에이전트의 패널·탭·워크스페이스는 어느 기기의 Ovis에서도 닫을 수 없게 되지만, herdr에서 직접 닫거나 스크립트로 닫는 것은 막지 않습니다.",
     opencodeParentEnds: "OpenCode 완료 확인을 상위 세션에서 받기",

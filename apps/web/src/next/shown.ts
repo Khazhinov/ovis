@@ -19,6 +19,7 @@ export const looks = ({ method = "GET" }: RequestInit): boolean => method === "G
 export function kept<T>(key: string): T | null {
   try { return JSON.parse(localStorage.getItem(key) ?? "null") as T | null; } catch { return null; }
 }
+export const fields = (value: unknown): Record<string, unknown> => typeof value === "object" && value !== null ? value as Record<string, unknown> : {};
 export function remember(key: string, value: unknown): void {
   try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* it is read again at the next start */ }
 }
@@ -31,7 +32,7 @@ interface Named { readonly server_id: string; readonly name: string | null }
 /** Which PCs the new client shows, each under the address `/pc/<server id>`. `page` is the one the page belongs to, and leads; null where that one has served the page, and stands at no address. */
 export class Shown<Page extends string | null = string> {
   readonly #changed = new Set<() => void>();
-  readonly #causes = new Map<string, Reached["cause"]>();
+  readonly #causes = new Map<string, Pick<Reached, "cause" | "relayed">>();
   readonly #again = new Map<string, () => void>();
   #named: readonly Named[];
   #list: readonly Reached[];
@@ -52,9 +53,9 @@ export class Shown<Page extends string | null = string> {
     if (this.#tell()) remember(SHOWN, pcs);
   }
 
-  /** Why one is not reached now; undefined once it is, or where nobody knows. */
-  because(serverId: string, cause: Reached["cause"]): void {
-    this.#causes.set(serverId, cause);
+  /** Why one is not reached now; undefined once it is, or where nobody knows. And whether what it sends goes through a relay then. */
+  because(serverId: string, cause: Reached["cause"], relayed = false): void {
+    this.#causes.set(serverId, { ...cause && { cause }, ...relayed && { relayed } });
     this.#tell();
   }
 
@@ -66,17 +67,17 @@ export class Shown<Page extends string | null = string> {
     return true;
   }
 
-  #helps(serverId: string): Pick<Reached, "cause" | "again"> {
-    const again = this.#again.get(serverId) ?? (() => { this.again(serverId); }), cause = this.#causes.get(serverId);
+  #helps(serverId: string): Pick<Reached, "cause" | "again" | "relayed"> {
+    const again = this.#again.get(serverId) ?? (() => { this.again(serverId); });
     this.#again.set(serverId, again);
-    return { ...cause && { cause }, again };
+    return { ...this.#causes.get(serverId), again };
   }
 
   #of(pcs: readonly Named[]): readonly Reached[] {
     const page: string | null = this.page, own = pcs.find(({ server_id }) => server_id === page);
     return [
       page === null ? { address: "", id: null, name: "" } : { address: `/pc/${page}`, id: null, name: own?.name ?? "", server: page, ...this.#helps(page) },
-      // `shell-pc-…` is what today's Ovis keeps of another PC under (lib/relay/otherPcs.ts otherPcId)
+      // `shell-pc-…` is what today's Ovis keeps of another PC under (lib/relay/otherPc.ts otherPcId)
       ...pcs.filter((pc) => pc !== own).map(({ server_id, name }) => ({ address: `/pc/${server_id}`, id: `shell-pc-${server_id}`, name: name ?? "", server: server_id, ...this.#helps(server_id) })),
     ];
   }

@@ -20,7 +20,10 @@ export const agentsWords = {
     signInAgain: "Sign in again", inAgentSignIn: (agent: string, how: string) => `${agent} signs in inside the agent (${how}). Ovis cannot read that sign-in, so it shows none here.`,
     unreadableSignIn: (agent: string) => `Ovis cannot read ${agent}'s sign-in, so it shows none here.`,
     otherIntegrations: (n: number) => `Other agents herdr knows (${n})`, installAnother: (n: number) => `Install another agent (${n})`,
-    install: "Install", limitsOff: "Turn on plan limits to see accounts.", skills: "Agent skills",
+    install: "Install", installOne: (agent: string) => `Install ${agent}`, installAgain: (agent: string) => `Try installing ${agent} again`, installing: (agent: string) => `Installing ${agent}…`, installingOpen: (agent: string) => `Installing ${agent}… Open terminal`,
+    notCome: (agent: string, why: string) => `${agent} did not install. ${why}`, unsure: (agent: string, why: string) => `It is not certain whether ${agent} is installed. ${why}`,
+    tooLong: "It takes too long. Look at its terminal before you try again.", elsewhere: "An install of it was running on this PC already.", noStart: "It is on this PC, but it does not start.", openTerminal: "Open terminal",
+    limitsOff: "Turn on plan limits to see accounts.", skills: "Agent skills",
     skillsDesc: "Ovis updates these skills in ~/.agents/skills and in the skills folders of Claude Code and Antigravity when present. Copies you edited or linked stay as they are.",
     skillsRemoved: "Removed: Ovis installs none until you install them again.", skillsInstall: "Install", skillsUpdate: (v: string) => `Update to ${v}`, skillsRemove: "Remove",
     skillInstalled: (ver: string, app: string) => `Installed ${ver} · this Ovis ${app}`, skillCustomized: (path: string) => `Your copy is customized, so Ovis leaves it as it is: ${path}`,
@@ -33,6 +36,8 @@ export const agentsWords = {
     piDesc: (pc: string) => `On: pi runs each shell command without asking, here and in its terminal. Applies on ${pc} from the next start.`,
     claude: { default: "Agent default", acceptEdits: "Accept edits", auto: "Auto", plan: "Plan", dontAsk: "Don't ask", bypassPermissions: "Bypass permissions" } as Record<string, string>,
     codex: { default: "Agent default", readOnly: "Read only", auto: "Auto", fullAccess: "Full access" } as Record<string, string>,
+    pages: "Web pages", pressLast: "I press the last button myself", pressLastNote: "This is a rule the agents are told, not a lock.",
+    pressLastDesc: "For the last press that pays, sends an application, posts or deletes, an agent hands the page to you. Off: it may press that itself, from the next page it opens. Sign-ins and codes stay yours unless you tell it otherwise.",
   },
   models: {
     agent: "Agent", model: "Model", effort: "Effort", unavailable: "Unavailable",
@@ -66,6 +71,7 @@ export const agentsWords = {
     move: "Move…", installAndMove: "Install and move…", installAndMoveDesc: (version: string) => `Installs herdr-core ${version} into ~/.local/bin, then shows what moves before anything does.`,
   },
   experimental: {
+    groupName: (group: string) => `Group name: ${group}`, newGroup: "New group", addGroup: "Add group", removeGroup: (group: string) => `Remove group ${group}`, groupUp: (group: string) => `Move group ${group} up`, groupDown: (group: string) => `Move group ${group} down`,
     agentsHeading: "Agents", agentLocks: "Lock pinned agents",
     agentLocksDesc: "Adds Lock agent to a pinned agent's menu. Ovis then offers no way to close a locked agent's pane, tab or workspace, on any device; herdr itself or a script can still close it.",
     opencodeParentEnds: "OpenCode: subagent ends from their session",

@@ -115,7 +115,7 @@ export function shownOf(pcs: readonly PcView[]): readonly PcView[] {
   return shown.length > 0 ? shown : all;
 }
 /** Also while it is cut off for a moment, but not where somebody did that. */
-export const isOn = ({ connection, brief, cut }: PcView): boolean => connection === "live" || (brief && !cut);
+export const isOn = ({ connection, brief, cut }: Pick<PcView, "connection" | "brief" | "cut">): boolean => connection === "live" || (brief && !cut);
 /** It does not answer, and that is not for this device having no connection: what stood there last asks nobody now. */
 export const isAway = (pcs: readonly PcView[], pc: PcView): boolean => !isOn(pc) && pc.connection !== "connecting" && (isSaid(pc) || pcs.some(isOn));
 
@@ -130,6 +130,10 @@ export const todays = ({ id, own }: Pane): string => own ?? id;
 
 export const pcOf = ({ entities }: PcView): Pc | undefined => entities.get("pc") as Pc | undefined;
 export const paneOf = ({ entities }: PcView, id: string): Pane | undefined => entities.get(`pane:${id}`) as Pane | undefined;
+/** Whether a person has the web page of that pane still, though it is gone itself. */
+export const isHeld = (pc: PcView, pane: string): boolean => pcOf(pc)?.pages?.some((page) => page.pane === pane) ?? false;
+/** Stands for a pane that is gone, where such a page is shown. */
+export const goneOf = (id: string): Pane => ({ kind: "pane", id, agent: null, status: "unknown", title: "", folder: "" });
 /** The id by which the pane is told that herdr itself has as `own`, where that is another one: it went to another workspace. */
 export const toldBy = ({ entities }: PcView, own: string): string | undefined => [...entities.values()].find((entity): entity is Pane => entity.kind === "pane" && entity.own === own)?.id;
 export const panesOf = (pc: PcView, workspace: Workspace): Pane[] => workspace.panes.flatMap((id) => paneOf(pc, id) ?? []);
@@ -188,6 +192,8 @@ export const linkTo = (pc: PcView, pane: string, face = faceOf(pc, pane)): strin
 /** Whether new work can be begun on a PC from this device. */
 export const canBegin = (pcs: readonly PcView[], pc: PcView): boolean => !ownOf(pcs).watch && !pc.watch && !isSaid(pc);
 export const linkToNew = (pc: PcView, workspace: string): string => `${HOME}${pc.address}/new/${encodeURIComponent(workspace)}`;
+/** Whether somebody can use the web pages beside the panes of that PC on this device. */
+export const showsPages = (pc: PcView): boolean => !touch && !pc.watch && pcOf(pc)?.browses === true;
 /** Its agent waits for an answer, though it may go on meanwhile. */
 export const needs = ({ status, asks }: Pane): boolean => status === "blocked" || !!asks;
 /** How many agents go no further until somebody looks, as the title and the icon of the app say it: one that asks, and one whose turn failed. */

@@ -14,13 +14,14 @@
  *   reaches another tab: one control is one page (`target_id`).
  * - `agent`: the pane that started it. Only the key that start returned drives it (the server keeps its sha256).
  * - `holder`: who has the page now. `person` from the moment the person uses the page in the panel until they hand it
- *   back or leave it alone for `PERSON_HOLD_MS`, or from the moment they take it until they hand it back, however long
- *   that is. Meanwhile the agent can neither act on the page nor learn what is on it: its actions, reads and
- *   screenshots are refused (`browser_control_paused`), the ones under way included, and none is queued for later.
+ *   back or leave it alone for `PERSON_HOLD_MS`, or from the moment they take it, or the agent hands it over with a
+ *   reason, until they hand it back, however long that is. Meanwhile the agent can neither act on the page nor learn
+ *   what is on it: its actions, reads and screenshots are refused (`browser_control_paused`), the ones under way
+ *   included, and none is queued for later.
  * The control ends with that pane, with the panel, or when the agent ends it. One agent drives a page at a time.
  *
  * Who may do what:
- * - The agent's side (start, act, end) is answered only for a caller on this PC: its own loopback, not forwarded,
+ * - The agent's side (start, act, hand-over, end) is answered only for a caller on this PC: its own loopback, not forwarded,
  *   not through the relay (`browser_control_elsewhere`), as agents run here. The pane it names is taken at its word,
  *   as everywhere in Ovis; the key ties every later action to the start.
  * - The page may be any web page: `navigate` takes any http(s) address without a user name or password
@@ -31,8 +32,9 @@
  *   that drives this PC, through the relay or over the network too, sees the page's frames and may take it over, as it
  *   may type into its terminals; a device that only watches sees who holds the page and what was done, never the page.
  * - While the person holds the page, a caller that may be an agent (one that names an SDK caller, or a program on this
- *   PC that is no window) reads of the control who holds it and since when, with no address, title or frame. No agent
- *   ends the control, starts a new one or closes the panel then (`browser_control_paused`).
+ *   PC that is no window) reads of the control who holds it and since when, with no address, title or frame, and a read
+ *   that waits is not answered by what they do there. No agent ends the control, starts a new one or closes the panel
+ *   then (`browser_control_paused`).
  *
  * The agent may also speak the Chrome DevTools Protocol to its page, for a tool that drives a browser by it
  * (Playwright's `connectOverCDP`): the start answers `cdp`, a WebSocket address on this PC's loopback, a listener of
@@ -40,7 +42,7 @@
  * this PC itself, with the key in KEY_HEADER and no Origin. The connection sees one browser holding one page, the
  * control's, on a session of its own beside the server's (apps/host/services/browser/agent-cdp.ts): its cookie reads
  * are refused and network events reach it without cookies (a script it runs in the page sees what `document.cookie`
- * shows), it sends no file, opens no other page and keeps the page's CONTROL_VIEWPORT. While the person holds the page
+ * shows), it sends no file, opens no other page and does not size the one it has. While the person holds the page
  * every command is answered with an error naming `browser_control_paused`, the ones under way included, no event comes
  * and a new connection is refused. It closes once the page is the agent's again, as what the tool knew of the page is
  * old by then and it connects anew, and when the control ends.
@@ -56,6 +58,8 @@ export const CONTROL_SEGMENT = "control";
 export const ACT_SEGMENT = "act";
 /** `<panel>/control/input`: the person's input in the panel; the page is theirs from then on. */
 export const INPUT_SEGMENT = "input";
+/** `<panel>/control/hand-over`: the agent gives the page to the person, `{ reason }`, with the key in KEY_HEADER. */
+export const HAND_OVER_SEGMENT = "hand-over";
 /** `<panel>/control/hand-back`: the person gives the page back to the agent. */
 export const HAND_BACK_SEGMENT = "hand-back";
 export const KEY_HEADER = "x-ovis-browser-key";
@@ -64,14 +68,19 @@ export const KEY_HEADER = "x-ovis-browser-key";
 export const PERSON_HOLD_MS = 10_000;
 /** How long a read with `after` waits for a change before it answers with what is there. */
 export const CONTROL_WAIT_MS = 25_000;
-/** The page's own size, in CSS pixels, in the headless browser. */
+/**
+ * The page's own size in the headless browser, in CSS pixels. While a window of the new screens shows the page it has that
+ * window's, up to MOST_VIEWPORT; today's panel shows it as large as it is, and names its points as if it had its own.
+ */
 export const CONTROL_VIEWPORT = { width: 1280, height: 800 } as const;
+export const MOST_VIEWPORT = { width: 4_000, height: 4_000 } as const;
 
 export const MAX_READ_TEXT = 20_000;
 export const MAX_READ_ELEMENTS = 200;
 export const MAX_TYPED_TEXT = 4_096;
 /** the longest selector `click`, `type` and `read` take; a read names no element by a longer one */
 export const MAX_SELECTOR = 1_000;
+export const MAX_REASON = 160;
 
 export type ControlHolder = "agent" | "person";
 
@@ -84,10 +93,12 @@ export interface ControlAgent {
 /** What was last done to the page, and by whom: the panel says it. Typed text is never repeated, only its length. */
 export interface ControlAction {
   by: ControlHolder;
-  kind: "navigate" | "read" | "click" | "type" | "press" | "scroll" | "screenshot" | "take-over" | "hand-back";
+  kind: "navigate" | "read" | "click" | "type" | "press" | "scroll" | "screenshot" | "take-over" | "hand-over" | "hand-back";
   /** the element clicked or typed into, as the page names it (its label or text), or the address opened */
   target?: string;
   chars?: number;
+  /** why the agent handed the page over, in its own words (`handOverReason`) */
+  reason?: string;
   at: number;
 }
 
@@ -118,7 +129,10 @@ export interface ControlFrame {
   height: number;
 }
 
-/** GET `<panel>/control`: `seq` grows with every change of the control, its frame included. */
+/**
+ * GET `<panel>/control`: `seq` grows with every change of the control, its frame included. To an agent, and a device that
+ * only watches, it stands still while a person holds the page.
+ */
 export interface ControlState {
   seq: number;
   control: BrowserControl | null;
@@ -135,7 +149,15 @@ export interface ControlStarted {
   key: string;
   /** the page's own DevTools Protocol; absent where the server could not listen for it */
   cdp?: ControlCdp;
+  /** who does the last press (HAND_OVER), as the person has set it for this PC; absent from an Ovis that takes no hand-over yet */
+  last_press?: ControlHolder;
 }
+
+/** What the agent is told to hand over, by who does the last press on this PC. It is a rule for the agent, and no lock. */
+export const HAND_OVER: Readonly<Record<ControlHolder, string>> = {
+  person: "Hand the page to the person (browser.hand_over) for the last press that pays, sends an application, posts or deletes, also where the task asks for just that, and for each sign-in, code and password unless they told you otherwise.",
+  agent: "Hand the page to the person (browser.hand_over) for each sign-in, code and password unless they told you otherwise. The last press that pays, sends an application, posts or deletes is yours on this PC: they have set it so.",
+};
 
 /** `ws://127.0.0.1:<port>/cdp/<panel>`: the page's DevTools Protocol, for the key sent in `header` (KEY_HEADER). */
 export interface ControlCdp { url: string; header: typeof KEY_HEADER }
@@ -176,7 +198,7 @@ export type ActionResult =
   | { kind: "screenshot"; mime: "image/png"; data: string }
   | { kind: "done"; url: string; title: string };
 
-/** The person's input in the panel, in the page's own CSS pixels. */
+/** The person's input in the panel, as on a page of CONTROL_VIEWPORT. */
 export type PersonInput =
   | { kind: "click"; x: number; y: number }
   | { kind: "scroll"; dx: number; dy: number }
@@ -190,8 +212,8 @@ export const NAMED_KEYS = ["Enter", "Tab", "Space", "Backspace", "Delete", "Esca
 export const ONE_CHARACTER = /^.$/su;
 const isKey = (key: unknown): key is string => typeof key === "string" && ((NAMED_KEYS as readonly string[]).includes(key) || ONE_CHARACTER.test(key));
 const isText = (value: unknown, max: number): value is string => typeof value === "string" && value.length > 0 && value.length <= max;
-const isPoint = (x: unknown, y: unknown): boolean =>
-  typeof x === "number" && typeof y === "number" && Number.isFinite(x) && Number.isFinite(y) && x >= 0 && y >= 0 && x < CONTROL_VIEWPORT.width && y < CONTROL_VIEWPORT.height;
+const isPoint = (x: unknown, y: unknown, { width, height }: { width: number; height: number }): boolean =>
+  typeof x === "number" && typeof y === "number" && Number.isFinite(x) && Number.isFinite(y) && x >= 0 && y >= 0 && x < width && y < height;
 const isDelta = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= 100_000;
 const isSelector = (value: unknown): value is string => isText(value, MAX_SELECTOR);
 const record = (value: unknown): Record<string, unknown> | null => typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : null;
@@ -199,6 +221,15 @@ const only = (value: Record<string, unknown>, keys: readonly string[]): boolean 
 
 /** An address the agent may open: any web page, as a panel's page is (browserPanelUrl). */
 export const controlUrl = (given: unknown): string | null => typeof given === "string" ? browserPanelUrl(given) : null;
+
+/** Why an agent hands its page over, as one line of plain text. The devices' alerts carry it too, and are not to say where the page is. */
+export function handOverReason(given: unknown): string | null {
+  // what does not show is taken out first: it hides an address from the check below, or turns what follows around
+  const reason = typeof given === "string" ? given.replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, "").replace(/\s+/gu, " ").trim() : "";
+  return isText(reason, MAX_REASON) && !/\p{Cc}|:\/\/|\bwww\./iu.test(reason) ? reason : null;
+}
+
+export const NO_REASON = `A page is handed over with a reason: what the person is to do there, in up to ${MAX_REASON} characters of plain text and without an address.`;
 
 /** The action as the wire carries it, or null for anything else. */
 export function agentAction(value: unknown): AgentAction | null {
@@ -210,7 +241,7 @@ export function agentAction(value: unknown): AgentAction | null {
       return action["selector"] === undefined ? { kind: "read" } : { kind: "read", selector: action["selector"] as string };
     case "click":
       if (only(action, ["kind", "selector"]) && isSelector(action["selector"])) return { kind: "click", selector: action["selector"] };
-      return only(action, ["kind", "x", "y"]) && isPoint(action["x"], action["y"]) ? { kind: "click", x: action["x"] as number, y: action["y"] as number } : null;
+      return only(action, ["kind", "x", "y"]) && isPoint(action["x"], action["y"], MOST_VIEWPORT) ? { kind: "click", x: action["x"] as number, y: action["y"] as number } : null;
     case "type": {
       const { text, selector, submit } = action;
       if (!only(action, ["kind", "text", "selector", "submit"]) || !isText(text, MAX_TYPED_TEXT) || (selector !== undefined && !isSelector(selector)) || (submit !== undefined && typeof submit !== "boolean")) return null;
@@ -230,7 +261,7 @@ export function agentAction(value: unknown): AgentAction | null {
 export function personInput(value: unknown): PersonInput | null {
   const input = record(value);
   switch (input?.["kind"]) {
-    case "click": return only(input, ["kind", "x", "y"]) && isPoint(input["x"], input["y"]) ? { kind: "click", x: input["x"] as number, y: input["y"] as number } : null;
+    case "click": return only(input, ["kind", "x", "y"]) && isPoint(input["x"], input["y"], CONTROL_VIEWPORT) ? { kind: "click", x: input["x"] as number, y: input["y"] as number } : null;
     case "scroll": return only(input, ["kind", "dx", "dy"]) && isDelta(input["dx"]) && isDelta(input["dy"]) ? { kind: "scroll", dx: input["dx"], dy: input["dy"] } : null;
     case "press": return only(input, ["kind", "key"]) && isKey(input["key"]) ? { kind: "press", key: input["key"] } : null;
     case "text": return only(input, ["kind", "text"]) && isText(input["text"], MAX_TYPED_TEXT) ? { kind: "text", text: input["text"] } : null;

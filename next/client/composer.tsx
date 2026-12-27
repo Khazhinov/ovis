@@ -13,7 +13,7 @@ import { useKey } from "./keys.ts";
 import { Kind } from "./kind.tsx";
 import { later } from "./later.ts";
 import { type ModelControl, ModelPill, type Part } from "./model.tsx";
-import { act, isTrouble, PASTED, type Sent, stops, uuid } from "./outbox.ts";
+import { act, isTrouble, PASTED, type Sent, stopsWith, uuid } from "./outbox.ts";
 import { shortOf, TOOL } from "./parts.tsx";
 import { isTaken, oldPane, recall, unsentIn } from "./remember.ts";
 import { isHeic, numberedPictures } from "./photo.ts";
@@ -292,9 +292,8 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
     const of = turn.current;
     setRefused(null);
     setStopped(t.stopping);
-    const request = uuid(), before = stops.get(draftKey), answer = act(`${at}/stop`, { request }).catch(() => navigator.onLine ? { result: "unclear" as const } : null);
-    // one that gave nothing back leaves the words of the one before in the box
-    stops.set(draftKey, answer.then((receipt) => receipt?.result === "delivered" && receipt.back ? request : before));
+    const request = uuid(), answer = act(`${at}/stop`, { request }).catch(() => navigator.onLine ? { result: "unclear" as const } : null);
+    stopsWith(draftKey, request, answer.then((receipt) => receipt?.result === "delivered" && Boolean(receipt.back)));
     const receipt = await answer, back = receipt?.result === "delivered" && receipt.back;
     if (back) composed(() => { turned.current = came.current = performance.now(); returned(back); });
     // it may come when what was to end is over, and another has begun
@@ -412,7 +411,7 @@ export function Composer({ address, pane, front, seen, live, unsaid, earlier, dr
   const suggested = settings.suggests && suggestion, offers = empty && !reads && !asked && (suggested || replies.length > 0), trouble = refused ?? (stopping ? null : stopped) ?? (model.open ? null : model.trouble);
   const chips = "flex h-8.5 max-w-[80vw] flex-none items-center gap-1.5 truncate rounded-full border border-line bg-raised px-3 text-sm text-text hover:bg-hover touch:h-9";
   return (
-    <div className={`composer relative mx-auto w-full max-w-[calc(var(--chat-width)+1.5rem)] ${attached > 0 ? "flex min-h-0 flex-col" : "flex-none"} px-safe-3 pb-safe ${asked || offers || comments.length > 0 || trouble || model.trouble ? "" : OVER}`} onDragOver={onDrag} onDragLeave={onDrag} onDrop={onDrop}
+    <div className={`composer relative mx-auto w-full max-w-[calc(var(--chat-width)+1.5rem)] ${attached > 0 ? "flex min-h-0 flex-col" : "flex-none"} px-safe-3 max-wide:pb-safe ${asked || offers || comments.length > 0 || trouble || model.trouble ? "" : OVER}`} onDragOver={onDrag} onDragLeave={onDrag} onDrop={onDrop}
       // held on a button, Enter would press it again and again
       onKeyDown={(event) => { if (event.repeat && event.key === "Enter" && event.target instanceof HTMLButtonElement) event.preventDefault(); }}>
       {menu.length > 0 && <div className="absolute inset-x-3 bottom-full z-20 mb-1 overflow-hidden rounded-xl border border-hair-strong bg-pop shadow-menu"><ul className="max-h-[40vh] overflow-y-auto overscroll-contain p-1" role="listbox" id="commands">{menu.map((offer, i) => (

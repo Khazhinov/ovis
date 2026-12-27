@@ -2,13 +2,13 @@
 import "../lib/builtins.ts";
 import { SignedOutError } from "../../../../packages/account/service-wire.ts";
 import { ACCOUNT_SESSION_EVENT, indexedAccountStore, watchAccountWrites } from "../../../../packages/account/store.ts";
-import { browserCandidates, browserPcOpen } from "../lib/account/browserPcs.ts";
-import { type AccountListing, signedInAccount } from "../lib/account/useAccountPcs.ts";
+import { type AccountListing, signedInAccount } from "../lib/account/accountListing.ts";
+import { browserCandidates, browserPcOpen } from "../lib/account/browserPcOpen.ts";
 import { indexedDeviceStore, SAVED_PCS_CHANGED_EVENT, watchSavedDeviceWrites } from "../lib/relay/device.ts";
 import { LISTED } from "../lib/nextKept.ts";
 import { stillReady } from "../lib/nextShell.ts";
 import { nativeDirectSocket, nativeDirectTailnet } from "../lib/relay/directSocket.ts";
-import type { OtherPcCandidate, OtherPcsDeps, OtherPcTransport } from "../lib/relay/otherPcs.ts";
+import type { OpenOtherPc, OtherPcCandidate, OtherPcTransport } from "../lib/relay/otherPc.ts";
 import { PC_RECHECK_MS } from "../lib/relay/pcHub.ts";
 import { pcRefusal } from "../lib/relay/pcRefusals.ts";
 import { asEventStream } from "../lib/relay/relayStreams.ts";
@@ -64,9 +64,9 @@ export class PhonePc {
   readonly #closed = new AbortController();
   /** Who waits for its connection, told once there is none to wait for any more. */
   readonly #waits = new Set<() => void>();
-  readonly #open: OtherPcsDeps["open"];
+  readonly #open: OpenOtherPc;
 
-  /** `told` hears of a PC that only today's screens can open: its Ovis is from before the new ones, or it does not let this device in. `because` hears whenever there is another cause why it is not reached. */
+  /** `told` hears of a PC that only today's screens can open: its Ovis is from before the new ones, or it does not let this device in. `because` hears whenever there is another cause why it is not reached, and whenever it is reached another way. */
   constructor(readonly candidate: OtherPcCandidate, private readonly told: () => void, open = opens, readonly because: () => void = () => {}) {
     this.#open = open((yes) => { this.#nobody = yes; if (yes) { this.#away.resolve(); this.because(); } });
   }
@@ -103,6 +103,9 @@ export class PhonePc {
     if (why === "relay-unreachable") return error instanceof RelayUnreachableError ? "relay" : undefined;
     return why === "pc-offline" || why === "pc-unresponsive" ? "pc" : "other";
   }
+
+  /** What it sends goes through a relay just now, and not straight to this device. */
+  get relayed(): boolean { return this.#transport?.route === "relay"; }
 
   /** Somebody does not want to wait for the next try. */
   again(): void {
@@ -317,7 +320,7 @@ export class PhonePcs {
     const were = [...this.#pcs.keys()];
     for (const [id, pc] of this.#pcs) if (!candidates.some((now) => now.server_id === id && pc.isStill(now))) { this.#pcs.delete(id); pc.close(); this.shown.because(id, undefined); }
     for (const candidate of candidates) if (!this.#pcs.has(candidate.server_id)) {
-      const pc: PhonePc = new PhonePc(candidate, () => { this.told(candidate.server_id); }, undefined, () => { if (this.#pcs.get(candidate.server_id) === pc) this.shown.because(candidate.server_id, pc.cause); });
+      const pc: PhonePc = new PhonePc(candidate, () => { this.told(candidate.server_id); }, undefined, () => { if (this.#pcs.get(candidate.server_id) === pc) this.shown.because(candidate.server_id, pc.cause, pc.relayed); });
       this.#pcs.set(candidate.server_id, pc);
     }
     // by the name it was paired under, which the PC itself sent, and not by that of the account (lib/pcNames.ts)

@@ -8,8 +8,8 @@ const RESTS_MS = 450, SLOP = 8;
 /** Two presses that are closer are one double press. */
 const DOUBLE_MS = 400;
 
-/** A menu somebody asked for: over what (its `data-menu`, and the very element), where, and by what. It is kept once it is closed, for what the menu began. */
-export interface Asked { key: string; on: Element; x: number; y: number; by: "mouse" | "finger" | "keys"; open: boolean }
+/** A menu somebody asked for: over what (its `data-menu`, the agent whose row that is as well, and the very element), where, and by what. It is kept once it is closed, for what the menu began. */
+export interface Asked { key: string; agent?: string | undefined; on: Element; x: number; y: number; by: "mouse" | "finger" | "keys"; open: boolean }
 
 /** Text that is marked on the page, and not in a terminal, lies under the pointer. */
 function onMarked({ clientX: x, clientY: y }: MouseEvent): boolean {
@@ -33,7 +33,7 @@ export function useAsked(...kinds: readonly string[]): [asked: Asked | null, clo
       // the terminal reads the keys with a field nobody sees
       return on && kinds.some((kind) => on.dataset["menu"]!.startsWith(`${kind}:`)) && (!field || field.matches(".xterm-helper-textarea")) ? on : null;
     };
-    const open = (on: HTMLElement, target: EventTarget | null, x: number, y: number): void => { before.current = document.activeElement; ask({ key: on.dataset["menu"]!, on: target as Element, x, y, by, open: true }); };
+    const open = (on: HTMLElement, target: EventTarget | null, x: number, y: number): void => { before.current = document.activeElement; ask({ key: on.dataset["menu"]!, agent: on.dataset["agent"], on: target as Element, x, y, by, open: true }); };
     const isPane = (on: HTMLElement): boolean => on.dataset["menu"]!.startsWith("pane:");
     const button = (event: MouseEvent): void => {
       if (event.type === "mousedown") {
@@ -105,7 +105,7 @@ export function useAsked(...kinds: readonly string[]): [asked: Asked | null, clo
 }
 
 /** What the menu says of the thing it is of, and does with it. */
-export interface Subject { title: string; place?: ReactNode; choices: readonly Choice[] }
+export interface Subject { title: string; place?: ReactNode; /** How it stands, in place of that, a line each; on a phone too. */ stands?: readonly string[]; choices: readonly Choice[] }
 
 /** That menu: at the pointer, and for a finger on a phone from below. It closes where there is no `subject` any more, or nothing to do with it. */
 export function AskedMenu({ asked, subject, onClose }: { asked: Asked; subject: Subject | null; onClose: () => void }) {
@@ -118,6 +118,7 @@ export function AskedMenu({ asked, subject, onClose }: { asked: Asked; subject: 
   const since = useRef(0), onClickCapture = (event: Press): void => { if (event.detail > 0 && performance.now() - since.current < DOUBLE_MS) { event.preventDefault(); event.stopPropagation(); } };
   if (over) return null;
   const { title } = into ?? subject, choices = (into ?? subject).choices.map((choice) => choice.into ? { ...choice, act: () => { since.current = performance.now(); choose({ asked, label: choice.label }); } } : choice);
-  if (below) return sheet && <sheet.PhoneMenu label={title} head={<span className="font-sans text-sm font-medium text-strong">{title}</span>} {...{ choices, row, inside, onClose, onClickCapture }} />;
-  return menu && <menu.PointMenu key={`${asked.x} ${asked.y} ${into ? 1 : 0}`} x={asked.x} y={asked.y} keys={into !== undefined || asked.by === "keys"} place={into ? null : subject.place} {...{ title, choices, row, inside, onClose, onClickCapture }} />;
+  const stands = into ? undefined : subject.stands?.map((line) => <span key={line} className="block truncate">{line}</span>);
+  if (below) return sheet && <sheet.PhoneMenu label={title} head={<><span className="font-sans text-sm font-medium text-strong">{title}</span>{stands && <span className="block font-sans text-dim">{stands}</span>}</>} {...{ choices, row, inside, onClose, onClickCapture }} />;
+  return menu && <menu.PointMenu key={`${asked.x} ${asked.y} ${into ? 1 : 0}`} x={asked.x} y={asked.y} keys={into !== undefined || asked.by === "keys"} place={stands ?? (into ? null : subject.place)} {...{ title, choices, row, inside, onClose, onClickCapture }} />;
 }
