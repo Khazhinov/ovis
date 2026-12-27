@@ -12,7 +12,7 @@ import { type Ovis, programOf, type RuntimeName, startOvis, until } from "./ovis
  * `claude` heard. OVIS_WAYS_BROWSER names one of the two browsers, OVIS_WAYS_RUNTIME herdr-core in place of herdr, and
  * OVIS_WAYS_SHOTS a folder for a picture of how each walk ended.
  */
-interface Heard { at: number; pid: number; args?: string[]; heard?: string; length?: number; asked?: string; input?: { command?: string; url?: string }; answered?: string; behavior?: string; stopped?: string; broken?: string; half?: true; deaf?: boolean; dead?: true; died?: true; result?: string | null; lost?: string }
+interface Heard { at: number; pid: number; args?: string[]; heard?: string; length?: number; asked?: string; input?: { command?: string; url?: string }; answered?: string; behavior?: string; stopped?: string; broken?: string; half?: true; deaf?: boolean; dead?: true; died?: true; result?: string | null; lost?: string; hired?: string; folder?: string }
 interface Walk {
   page: Page;
   ovis: Ovis;
@@ -35,7 +35,7 @@ const main = (page: Page): Locator => page.locator("main").last();
 const box = (page: Page): Locator => page.locator("textarea").filter({ visible: true }).last();
 const card = (page: Page): Locator => page.getByRole("region", { name: "질문" });
 const stop = (page: Page): Locator => page.getByRole("button", { name: /^(콜리 )?멈추기$/ });
-const words = (page: Page, text: string): Locator => main(page).getByText(text);
+const words = (page: Page, text: string | RegExp): Locator => main(page).getByText(text);
 
 /** As somebody comes to Collie: the list, the switch, the row. */
 async function openCollie({ page, ovis }: Walk): Promise<void> {
@@ -472,6 +472,34 @@ const WAYS: Way[] = [
     step("the phone's switch is turned"); await turns("콜리");
     await see(page.getByRole("link", { name: /콜리/ }), "Collie's row");
     same("The phone stays at its list", at(), "/");
+  } },
+
+  { name: "17 work is handed to another agent once somebody said yes, and what came of it is told once, also after a restart", async walk(walk) {
+    const { page, ovis, heard, file, step } = walk, hired = () => heard().filter(({ hired }) => hired !== undefined), news = () => heard().filter(({ heard }) => heard?.startsWith("[Ovis "));
+    step("Collie is opened"); await openCollie(walk);
+    step("Collie wants to hand work on, and may not"); await write(page, "홈페이지를 맡겨 줘 [hand]");
+    await (await asked(walk, "가게 홈페이지 초안을 두 개 만들어 줘"))(NO);
+    await see(words(page, "맡기지 않았습니다."), "what claude says after No");
+    same("Nobody was begun", hired().length, 0);
+    step("Collie wants to hand work on, and may"); await write(page, "그래도 맡겨 줘 [hand]");
+    await (await asked(walk, "가게 홈페이지 초안을 두 개 만들어 줘"))(YES);
+    await see(words(page, /맡긴 결과는 이것입니다: 홈페이지 has begun/), "that it has begun", 40_000);
+    const one = await until(() => hired()[0], "the other agent has its work");
+    same("What it was told", one.hired, "가게 홈페이지 초안을 두 개 만들어 줘");
+    same("Where it works", one.folder, join(ovis.home, "ovis-collie-work/홈페이지"));
+    // by then the runtime knows its conversation, and a look has come after that
+    step("the other agent is at work"); await Bun.sleep(8_000);
+    same("Nothing is told before it is done", news().length, 0);
+    await ovis.restart();
+    step("Ovis was started again, and the work is done"); file("work-done");
+    await until(() => news().length > 0, "the news comes to Collie", 30_000);
+    await openCollie(walk);
+    await see(words(page, /들은 말은 이것입니다: \[Ovis [0-9a-f]{8}\] 홈페이지 is done/), "what Collie says to the news");
+    if (!news()[0]!.heard!.includes("초안 두 개를 만들었습니다.")) throw new Error(`The last words of the other agent are not in the news: ${news()[0]!.heard}`);
+    await ovis.restart();
+    step("Ovis was started once more"); await openCollie(walk);
+    await Bun.sleep(6_000);
+    same("How often it was begun and told", [hired().length, news().length], [1, 1]);
   } },
 
   { name: "12 without OVIS_COLLIE there is nothing of it", env: { OVIS_COLLIE: "" }, async walk({ page, ovis, heard, step }) {
