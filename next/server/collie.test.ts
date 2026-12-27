@@ -175,6 +175,38 @@ runs("answers small things itself, all of them once it is told so, and knows tha
   }
 });
 
+runs("leaves a conversation for a new one or one before it, not while it works or asks, and forgets none of them after a restart", async () => {
+  const { program, talk, collie, anew } = there(), record = join(program.folder, "../one.jsonl");
+  const to = (conversation: string | null, request = crypto.randomUUID()) => talk.converse(COLLIE, { request, to: conversation });
+  const paneOf = async (of: Collie) => (await of.runtime.read()).panes.find(({ id }) => id === COLLIE)!;
+  program.says({ type: "system", subtype: "init", session_id: "one" });
+  await until(() => collie.runtime.state(COLLIE).then((state) => state!.status === "working"));
+  expect(await to(null)).toMatchObject({ result: "refused", why: "working" });
+  program.says(program.asks("a", "Bash", { command: "rm -r build" }));
+  await until(() => collie.runtime.state(COLLIE).then((state) => state!.status === "blocked"));
+  expect(await to(null)).toMatchObject({ result: "refused", why: "question" });
+  program.says({ type: "result", subtype: "success" });
+  await until(() => collie.runtime.state(COLLIE).then((state) => state!.status === "done"));
+  expect(await talk.message(COLLIE, { request: "say", text: "Count the bolts\nall of them", files: [] })).toMatchObject({ result: "delivered" });
+  program.says({ type: "result", subtype: "success" });
+  await until(() => collie.runtime.state(COLLIE).then((state) => state!.status === "done"));
+  program.ends();
+  expect(await to("nowhere")).toMatchObject({ result: "refused", why: "conversation" });
+  expect(await to(null)).toMatchObject({ result: "delivered" });
+  expect(await paneOf(collie)).toMatchObject({ status: "idle", terminal: "collie.null", earlier: [{ conversation: "one", title: "Count the bolts" }] });
+  // there is nothing to leave yet
+  expect(await to(null)).toMatchObject({ result: "delivered" });
+  const next = await anew();
+  expect((await paneOf(next)).earlier).toHaveLength(1);
+  const again = next.talk(next.runtime, next.questions, next.chats, new Receipts(null), new Turns());
+  expect(await again.converse(COLLIE, { request: "back", to: "one" })).toMatchObject({ result: "delivered" });
+  expect(await paneOf(next)).toMatchObject({ terminal: "collie.one", earlier: [] });
+  // one whose record is gone is offered no more
+  await next.stop();
+  program.notes({ earlier: [{ conversation: "two", record, title: "Gone", at: 1 }] });
+  expect((await paneOf(await anew())).earlier).toEqual([]);
+}, 20_000);
+
 runs("says so where a choice cannot be kept, and goes on as before", async () => {
   const { program, collie, talk, question, first } = there();
   program.says(program.asks("a", "Bash", { command: "rm -r build" }));

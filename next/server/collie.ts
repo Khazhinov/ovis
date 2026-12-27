@@ -3,7 +3,7 @@ import { basename } from "node:path";
 import * as z from "zod/mini";
 import type { Agent, Records } from "../agents/agent.ts";
 import { agentOf } from "../agents/index.ts";
-import { type AllowsChange, type Answer, COLLIE, type Message, type Question, type Receipt, type Stop } from "../protocol/v1.ts";
+import { type AllowsChange, type Answer, COLLIE, type ConversationChange, type Message, type Question, type Receipt, type Stop } from "../protocol/v1.ts";
 import { type Ask, Channel, NAME, type Place, type Went } from "./channel.ts";
 import { Chats, type Found, nameOf } from "./chats.ts";
 import type { Begins } from "./counts.ts";
@@ -85,7 +85,7 @@ export class Collie {
         const all = await own.read(), out = all.workspaces.filter(({ name, panes }) => channel.owns(name, panes)), panes = new Set(out.flatMap(({ panes }) => panes)), tabs = new Set(out.flatMap(({ tabs }) => tabs));
         return {
           ...all, workspaces: all.workspaces.filter((workspace) => !out.includes(workspace)), tabs: all.tabs.filter(({ id }) => !tabs.has(id)),
-          panes: [...all.panes.filter(({ id }) => !panes.has(id)), { kind: "pane", id: COLLIE, agent: { id: COLLIE, name: NAME }, status: channel.status, folder: channel.home, given: NAME, titled: null, terminal: `collie.${channel.session}`, allows: { now: channel.allows, turn: channel.turn } }],
+          panes: [...all.panes.filter(({ id }) => !panes.has(id)), { kind: "pane", id: COLLIE, agent: { id: COLLIE, name: NAME }, status: channel.status, folder: channel.home, given: NAME, titled: null, terminal: `collie.${channel.session}`, allows: { now: channel.allows, turn: channel.turn }, earlier: channel.earlier }],
           marks: new Map([...all.marks, [COLLIE, channel.mark]]),
         };
       },
@@ -227,6 +227,13 @@ class CollieTalk extends Talk {
   }
   override allow(pane: string, { request, allows, turn }: AllowsChange, access?: AbortSignal): Promise<Receipt> {
     return pane !== COLLIE ? super.allow(pane, { request, allows, turn }) : this.#once(request, async () => { access?.throwIfAborted(); return this.channel.allow(allows, turn) ? { result: "delivered" } : { result: "refused", why: "failed" }; });
+  }
+  override converse(pane: string, { request, to }: ConversationChange, access?: AbortSignal): Promise<Receipt> {
+    return pane !== COLLIE ? super.converse(pane, { request, to }) : this.#once(request, async () => {
+      access?.throwIfAborted();
+      const went = await this.channel.converse(to);
+      return went === "all" ? { result: "delivered" } : { result: "refused", why: went };
+    });
   }
   // nothing of the sort is offered of an agent that says nothing of its models and its queue
   override model(...[pane, to, ...how]: Parameters<Talk["model"]>): Promise<Receipt> {

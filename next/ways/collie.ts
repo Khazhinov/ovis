@@ -376,6 +376,21 @@ const WAYS: Way[] = [
     await see(words(page, "처음 들은 말은 이것입니다: 뒤의 대화"), "an answer that knows the first message of the new conversation");
   } },
 
+  { name: "16 a button begins a new conversation, and the one before is gone back to, on a phone too", async walk(walk) {
+    const { page, step } = walk, anew = page.getByRole("button", { name: "새 대화", exact: true }), heard = (text: string) => words(page, `들은 말은 이것입니다: ${text}`);
+    step("Collie is opened"); await openCollie(walk);
+    await see(anew, "the button for a new conversation");
+    same("Nothing to go back to is offered yet", await page.getByRole("button", { name: "이전 대화", exact: true }).count(), 0);
+    step("the first message"); await answersStill(walk, "앞의 대화");
+    step("a new conversation"); await anew.click(); await gone(heard("앞의 대화"), "the conversation before");
+    step("its first message"); await answersStill(walk, "뒤의 대화");
+    await page.setViewportSize({ width: 390, height: 844 });
+    step("the one before is chosen"); await page.getByRole("button", { name: "이전 대화", exact: true }).click(); await page.getByRole("button", { name: /^앞의 대화/ }).click();
+    await see(heard("앞의 대화"), "the answer of the conversation before"); await gone(heard("뒤의 대화"), "that of the one after it");
+    step("it goes on there"); await write(page, "처음에 뭐라고 했지? [first]");
+    await see(words(page, "처음 들은 말은 이것입니다: 앞의 대화"), "an answer that knows the first message of that conversation");
+  } },
+
   { name: "11 the terminal it runs in is seen neither in Work nor in today's screens, also not for a moment", async walk(walk) {
     const { page, ovis, file, heard, step } = walk;
     step("a terminal of Work is there"); await ovis.terminal("가게");
