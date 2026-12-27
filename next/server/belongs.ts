@@ -155,6 +155,17 @@ function fits(terminal: string, records: readonly (readonly string[])[], known =
   // (e.g. the common end of two replies with different prompts above it).
   // Compare the full evidence here: a shorter fork can have older lines
   // among its newest twelve that the longer one has a few lines further up.
+  if (possible.length > 1) for (const index of possible) {
+    // Compare a clipped first line on equal terms. The hint that triggered
+    // the original check of its tail cannot resolve identical records.
+    const places = older(index);
+    for (const line of records[index]!) {
+      const text = bare(line);
+      if (unsent.includes(text)) continue;
+      const [at] = rest(text);
+      if (at >= 0) places.add(at);
+    }
+  }
   const conflict = possible.length > 1 && possible.some((index) => {
     if (index === best) return false;
     const own = older(index), chosen = older(best);
