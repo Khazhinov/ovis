@@ -340,6 +340,8 @@ export class Talk {
       }
       if (held === null || !said) return { result: "refused", why: held === null ? "no_input" : "failed" };
 
+      const into = conversation ?? place?.conversation;
+      if (into && await this.chats.hasLeft(pane, into)) return { result: "refused", why: "conversation" };
       access?.throwIfAborted();
       typed = true;
       this.writes(pane);
@@ -454,7 +456,7 @@ export class Talk {
       const told = async (): Promise<number> => (await this.runtime.history(pane, TOLD_LINES)).replace(/\s+/g, " ").split(change.done).length;
       const { look: now } = await this.#see(pane, ready, 1);
       if (now) await this.#free(pane, now, to, access);
-      const before = await told();
+      const before = await told(), wanted = "model" in to ? to.model : null, was = wanted ? await this.chats.recorded(pane) : null;
       // the last look before it types
       const first = await this.#look(pane), look = await this.#still(pane, first), held = look && line(look);
       // another program may have come in its place since somebody picked this
@@ -465,6 +467,7 @@ export class Talk {
       if (held === "draft") return { result: "refused", why: "draft" };
       if (!quiet(look)) return { result: "refused", why: "working" };
       if (held !== "empty" || agent?.written?.(look.screen) == null) return { result: "refused", why: "no_input" };
+      if (was && await this.chats.hasLeft(pane, was.conversation)) return { result: "refused", why: "conversation" };
       access?.throwIfAborted();
       typed = true;
       this.writes(pane);
@@ -480,8 +483,8 @@ export class Talk {
       for (let end = Date.now() + CHANGE_MS, read = 0; Date.now() < end; await Bun.sleep(LOOK_MS)) {
         if (Date.now() - read >= TOLD_MS) {
           // pi says it in place of the last time it did, but its record tells whose model it is
-          const other = "model" in to && runs.model?.id !== to.model && (await this.chats.runs(pane)).model?.id === to.model;
-          if (other || await told() > before) return { result: await still() ? "delivered" : "unclear" };
+          const says = was && was.model !== wanted ? await this.chats.recorded(pane) : null;
+          if ((says && says.conversation === was?.conversation && says.model === wanted) || await told() > before) return { result: await still() ? "delivered" : "unclear" };
           read = Date.now();
         }
         const now = await this.questions.look(pane), press = now && change.press?.(now.screen);

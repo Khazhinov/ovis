@@ -77,6 +77,8 @@ export interface Agent {
    * where nobody seems to have said anything there yet; null where somebody has, or that is not certain.
    */
   unsaid?(terminal: string): string | null;
+  /** Whether the end of its terminal says that something went wrong where nothing is written down yet: only there it is to be read. */
+  fails?(terminal: string): boolean;
   /** Whether somebody looks further up in it, where it scrolls by itself: its last lines without colours are not there then. */
   isUp?(terminal: string): boolean;
   /** Whether what fills it is a talk beside the conversation, which may be written down nowhere. */
@@ -232,6 +234,8 @@ export interface Records {
    * screen. With `fresh`, any cached answer is set aside (for a check before typing).
    */
   own?(running: Running, records: readonly string[], fresh?: boolean): Promise<string | undefined>;
+  /** With `holds`: words make none of its records certain here, as several conversations that quote each other are open. Asked only where `own` tells nothing. */
+  crowded?(running: Running): boolean;
   /** Its `own` tracks every change of conversation itself (such as a live process lock), so `Chats` asks it first. */
   holds?: true;
   /**
@@ -280,6 +284,10 @@ export interface Running {
   processes: readonly { pid: number; argv: readonly string[] }[];
   /** The conversation herdr reports for it: an id, or a file. */
   session: string | null;
+  /** The record that OmO in front is proven to hold now, asked anew each time, where the host can prove it (apps/host/agents/omo/omo.ts); as `Records.own` answers. */
+  held?(): string | undefined;
+  /** Whether several conversations of OmO are open in this folder, as far as the host sees: they quote each other, and words alone make none of them certain. */
+  crowded?(): boolean;
   /** No program: somebody looks for the earlier conversations of the folder, of which there may be many. */
   past?: true;
 }

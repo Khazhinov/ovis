@@ -39,7 +39,7 @@ const CLOSE_MS = 3_000;
  */
 export class Chats {
   /** What agreed with a pane's terminal last and the runtime's mark at that time, and how the pane was at the last look. `wants`: the one it was not believed to be in. */
-  #known = new Map<string, { record: string | undefined; sure: boolean; wants: string | undefined; pid: number | undefined; mark: string; busy: boolean; at: number }>();
+  #known = new Map<string, { record: string | undefined; sure: boolean; wants: string | undefined; pid: number | undefined; mark: string; busy: boolean; at: number; /** When its program itself proved it last. */ proven?: number }>();
   /** By pane, how all that tells its record stood at the last look, since when, and what was found: only where that was certain. `shows`: what may change within a turn. */
   #still = new Map<string, { stands: string; from: number; shows: string; at: number; chat: NonNullable<Found["chat"]> }>();
   /** The lines a record is known by, as long as it has not changed. */
@@ -78,9 +78,18 @@ export class Chats {
       const held = await records.own(running, [], fresh);
       if (held !== undefined) {
         const record = held || undefined;
-        if ((this.#known.get(pane)?.at ?? 0) <= at) this.#known.set(pane, { record, sure: record !== undefined, wants: undefined, pid, mark, busy, at });
-        return { terminal, folder: running.folder, processes: running.processes, agent, program, ...held === "" && { unsaid: true as const }, chat: record ? { conversation: nameOf(record), records, record, agrees: true, sure: true } : null };
+        if ((this.#known.get(pane)?.at ?? 0) <= at) this.#known.set(pane, { record, sure: record !== undefined, wants: undefined, pid, mark, busy, at, proven: at });
+        return { terminal, folder: running.folder, processes: running.processes, agent, program, ...held === "" && !agent.fails?.(endOf(terminal)) && { unsaid: true as const }, chat: record ? { conversation: nameOf(record), records, record, agrees: true, sure: true } : null };
       }
+    }
+    // one that goes to another conversation holds none for a moment: what was proven just now stays, but nothing is certain.
+    // Where others are open beside it that is so for good, and after a while its terminal alone is surely its own
+    const isRecent = last?.pid === pid && last?.proven !== undefined && at - last.proven < STILL_MS;
+    if (!beside && records.crowded && (isRecent || records.crowded(running))) {
+      const record = isRecent ? known : undefined;
+      this.#still.delete(pane);
+      if ((this.#known.get(pane)?.at ?? 0) <= at) this.#known.set(pane, { record, sure: false, wants: undefined, pid, mark: "", busy, at, ...isRecent && { proven: last!.proven! } });
+      return { terminal, folder: running.folder, processes: running.processes, agent, program, chat: record === undefined ? null : { conversation: nameOf(record), records, record, agrees: false, sure: false } };
     }
     // to look through all that an agent has written is much work, and most panes stand still. A record may come later than what the
     // screen shows of it, so each second counts after a change, and before something is typed. A clock that was put back counts as one.
@@ -169,6 +178,20 @@ export class Chats {
   async runs(pane: string): Promise<Runs> {
     const { terminal, agent, chat } = await this.find(pane);
     return ran(agent, terminal, chat ? (await chat.records.read(chat.record))!.runs : undefined).runs ?? {};
+  }
+
+  /** Whether its program has another conversation open than this one, that it was just found in, or for a moment none: asked right before something is typed, as that takes a fraction of a look. False where a program does not tell. */
+  async hasLeft(pane: string, conversation: string): Promise<boolean> {
+    const state = this.runtime.elsewhere ? null : await this.runtime.state(pane), records = state ? agentOf(state.agent)?.records : undefined;
+    if (!records?.holds) return false;
+    const held = await records.own?.(await this.runtime.running(pane), [], true);
+    return held === undefined ? this.#known.get(pane)?.proven !== undefined : !held || nameOf(held) !== conversation;
+  }
+
+  /** The model that its record says it runs, and which conversation that is; null where it is not certain that this is its own. */
+  async recorded(pane: string): Promise<{ conversation: string; model: string | undefined } | null> {
+    const { chat } = await this.find(pane, "", true);
+    return chat?.sure ? { conversation: chat.conversation, model: (await chat.records.read(chat.record))?.runs?.model?.id } : null;
   }
 
   /** The record of the conversation there, and what it is called in that, or else what a person said first in it; `title` is null where nothing says so, and all of it where no record is found. */

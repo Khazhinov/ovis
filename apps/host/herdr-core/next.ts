@@ -4,6 +4,7 @@ import { core } from "../../../next/server/core.ts";
 import { herdr } from "../../../next/server/herdr.ts";
 import { createNext, type Host, type Next } from "../../../next/server/index.ts";
 import type { Runtime } from "../../../next/server/runtime.ts";
+import { omoCrowded, omoHeldRecord } from "../agents/omo/omo.ts";
 import { herdrSocketPath } from "../herdr/client.ts";
 import { leaveOut } from "../herdr/left-out.ts";
 import { dialAddress } from "../herdr/runtime-select.ts";
@@ -19,13 +20,16 @@ export function nextOvis(stateDir: string, { lost, ...given }: Omit<Host, "kept"
   const machine = hcMachine(), host: Host = { ...given, kept: Object.values(stateDirNames(process.env)) };
   // the accounts signed in to here are not that machine's
   if (machine) return createNext(core(coreSocketPath(), undefined, machine), stateDir, { ...host, usage: () => false });
-  const own = runtime() === "herdr-core" ? core(coreSocketPath(), openingEnv, null, lost) : herdr(dialAddress(herdrSocketPath()), undefined, undefined, join(stateDir, "next-moved.json"), join(stateDir, "next-ended.json"));
+  const own = proving(runtime() === "herdr-core" ? core(coreSocketPath(), openingEnv, null, lost) : herdr(dialAddress(herdrSocketPath()), undefined, undefined, join(stateDir, "next-moved.json"), join(stateDir, "next-ended.json")));
   // today's Ovis knows a pane that went to another workspace by the id herdr gave it there
   const now = (pane: string): string => own.own?.(pane) ?? pane, { counts, stopped } = host;
   const collie = collieOn(own, stateDir, host.kept);
   if (collie) leaveOut(collie.runsIn);
   return createNext(collie?.runtime ?? own, stateDir, { ...host, muted: (pane, pc) => (pc === undefined && collie?.isQuiet(pane)) || host.muted(pc === undefined ? now(pane) : pane, pc), finish: (pane) => host.finish(now(pane)), typed: (pane) => host.typed(now(pane)), seen: (pane) => host.seen(now(pane)), ...host.starter && { starter: (pane) => { const by = host.starter?.(now(pane)); return by === undefined || !own.told ? by : own.told(by); } }, ...host.context && { context: (pane) => host.context?.(now(pane)) }, ...host.plan && { plan: (pane) => host.plan?.(now(pane)) }, ...host.page && { page: (pane) => host.page?.(now(pane)) }, ...host.handed && { handed: (pane) => host.handed?.(now(pane)) }, ...host.pages && { pages: pagesAs(host.pages, own) }, ...counts && { counts: { ...counts, answering: (pane) => counts.answering(now(pane)) } }, ...stopped && { stopped: stoppedAs(stopped, own) } }, collie?.chats, collie?.questions, undefined, collie);
 }
+
+/** The same runtime, which also says what a pane's OmO is proven to hold. */
+export const proving = (own: Runtime): Runtime => ({ ...own, running: async (pane) => { const running = await own.running(pane); return { ...running, held: () => omoHeldRecord(running.folder, running.processes), crowded: () => omoCrowded(running.folder, running.processes) }; } });
 
 /**
  * Collie, where it is wanted. It works beside the state folder and not in it: that one is closed to it. It needs a named pipe,
