@@ -21,6 +21,9 @@ export const DEMO_WAYS: Ways = {
         return route.abort();
       });
       await page.addInitScript(() => {
+        if (location.pathname.endsWith("/demo/index.html")) {
+          Object.assign(window, { Capacitor: { nativePromise: async (plugin: string, method: string) => { Object.assign(window, { exited: plugin + "." + method }); } } });
+        }
         localStorage.setItem("ovis:settings", '{"language":"ja"}');
         const stores = [localStorage, sessionStorage];
         Object.assign(window, { beforeDemo: () => stores.map((store) => JSON.stringify(store)) });
@@ -30,6 +33,15 @@ export const DEMO_WAYS: Ways = {
       await page.goto(origin + "/demo/index.html");
       await see(order);
       equal(await page.locator("#demo select").inputValue(), "en");
+      // 62 px above the bar on an iPhone. The list begins below the Ovis header in either case.
+      await page.locator("body").evaluate((body) => body.style.setProperty("--top", "100px"));
+      const bar = page.getByRole("banner"), logo = page.getByRole("img", { name: "Ovis", exact: true }).first();
+      const exit = bar.getByRole("button", { name: "Exit" });
+      await see(exit);
+      const mark = await logo.boundingBox(), list = await page.locator(".list").first().boundingBox();
+      ok(mark && list && mark.y >= 100 && list.y >= mark.y + mark.height);
+      await exit.tap();
+      equal(await page.evaluate("window.exited"), "HerdrShell.disconnect");
       const before = await saved();
       deepEqual(before, [JSON.stringify({ "ovis:settings": '{"language":"ja"}' }), "{}"]);
       await order.tap();

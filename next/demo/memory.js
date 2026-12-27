@@ -23,6 +23,7 @@
   const requested = new URLSearchParams(location.search).get("lang");
   const language = /^(en|ko|ja|zh)$/.test(requested) ? requested : /(?:^|,)(en|ko|ja|zh)\b/i.exec(String(navigator.languages))?.[1].toLowerCase() ?? "en";
   localStorage.setItem("ovis:settings", JSON.stringify({ language, defaultView: "chat" }));
+  localStorage.setItem("ovis:install-hint-dismissed", "1");
   document.documentElement.dataset.demo = language;
   addEventListener("pageshow", (event) => { if (event.persisted) location.reload(); });
 })();

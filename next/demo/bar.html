@@ -1,8 +1,15 @@
 <style>
-  body { --bar: calc(38px + env(safe-area-inset-top, 0px)); }
-  body #root { --top: 0px; height: calc(var(--height, 100vh) - var(--bar)); }
-  #demo { display: flex; gap: 12px; align-items: center; height: var(--bar); padding: env(safe-area-inset-top, 0px) max(14px, env(safe-area-inset-right)) 0 max(14px, env(safe-area-inset-left)); background: #201c16; color: #eee6d8; font-size: 13px; white-space: nowrap; }
-  #demo b, #demo a, #demo button { color: #ffbe60; font-weight: 600; }
+  /* The header and the phone's fixed workspace list (including the portal) share this inset.
+     Native status icons take their contrast from the client's --chrome colour. */
+  body { --top: calc(38px + env(safe-area-inset-top, 0px)); }
+  #demo {
+    position: absolute; inset: 0 0 auto; z-index: 1;
+    display: flex; gap: 12px; align-items: center; height: var(--top);
+    padding: calc(var(--top) - 38px) max(14px, env(safe-area-inset-right)) 0 max(14px, env(safe-area-inset-left));
+    background: var(--chrome); color: var(--text); border-bottom: 1px solid var(--hair-strong);
+    font-size: 13px; white-space: nowrap;
+  }
+  #demo b, #demo a, #demo button { color: var(--accent); font-weight: 600; }
   #demo select { margin-left: auto; cursor: pointer; }
   #demo option { color: #201c16; background: white; }
   #demo small { display: none; font-size: inherit; }
