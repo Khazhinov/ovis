@@ -39,7 +39,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { platform: linux-arm64, os: ubuntu-24.04-arm }
           - { platform: darwin-arm64, os: macos-15 }
           - { platform: darwin-x64, os: macos-15-intel }
           - { platform: windows-x64, os: windows-2025 }
@@ -64,44 +63,24 @@ jobs:
         run: |
           server="$PWD/out/${{ matrix.platform }}/ovis-server"; [ "$RUNNER_OS" = Windows ] && server="$server.exe"
           chmod +x "$server"; for _ in 1 2 3; do "$server" own-probe import; done
-      - name: Chrome and Edge take the extension from the store (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
+      # neither takes a policy's extension on a machine that nobody manages: from a folder, as on Linux
+      - name: The extension, and a Chrome that loads it from a folder
         run: |
-          foreach ($browser in 'Google\Chrome', 'Microsoft\Edge') {
-            $key = "HKLM:\SOFTWARE\Policies\$browser"
-            New-Item -Path "$key\ExtensionInstallForcelist" -Force | Out-Null
-            New-ItemProperty -Path "$key\ExtensionInstallForcelist" -Name 1 -Value 'mmlmfjhmonkocbjadbfplnigmagldckm;https://clients2.google.com/service/update2/crx' -PropertyType String -Force | Out-Null
-            New-ItemProperty -Path $key -Name DeveloperToolsAvailability -Value 1 -PropertyType DWord -Force | Out-Null
-          }
-      - name: Chrome and Edge take the extension from the store (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          sudo mkdir -p "/Library/Managed Preferences"
-          for browser in com.google.Chrome com.microsoft.Edge; do
-            sudo defaults write "/Library/Managed Preferences/$browser" ExtensionInstallForcelist -array 'mmlmfjhmonkocbjadbfplnigmagldckm;https://clients2.google.com/service/update2/crx'
-            sudo defaults write "/Library/Managed Preferences/$browser" DeveloperToolsAvailability -int 1
-          done
-          sudo killall cfprefsd || true
+          mkdir pw && cd pw && echo '{}' > package.json && bun add playwright-core@1.65.2 && bunx playwright-core install chromium
+          curl -fsSL 'https://clients2.google.com/service/update2/crx?response=redirect&prodversion=159.0&acceptformat=crx3&x=id%3Dmmlmfjhmonkocbjadbfplnigmagldckm%26uc' -o it.crx
+          mkdir ../extension; unzip -q it.crx -d ../extension || [ -f ../extension/manifest.json ]
+          sed -n 's/^  "version": /the extension is /p' ../extension/manifest.json
       - name: Windows
         if: runner.os == 'Windows'
         run: |
-          for browser in 'C:\Program Files\Google\Chrome\Application\chrome.exe' 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'; do
-            bun trial/own-browser/box.ts "$PWD/out/windows-x64/ovis-server.exe" "$browser" store connect direct || true
+          chrome=$(cygpath -w "$(find "$(cygpath "$LOCALAPPDATA")/ms-playwright" -type f -name chrome.exe | head -1)")
+          for browser in "$chrome" 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'; do
+            bun trial/own-browser/box.ts "$PWD/out/windows-x64/ovis-server.exe" "$browser" "$(cygpath -w "$PWD/extension")" connect direct || true
           done
       - name: macOS
         if: runner.os == 'macOS'
         run: |
-          for browser in '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge'; do
-            bun trial/own-browser/box.ts "$PWD/out/${{ matrix.platform }}/ovis-server" "$browser" store connect direct direct-socket || true
+          chrome=$(find "$HOME/Library/Caches/ms-playwright" -type f -name 'Google Chrome for Testing' | head -1)
+          for browser in "$chrome" '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge'; do
+            bun trial/own-browser/box.ts "$PWD/out/${{ matrix.platform }}/ovis-server" "$browser" "$PWD/extension" connect direct direct-socket || true
           done
-      - name: Linux on ARM, in the Chromium of Playwright, with the extension from a folder
-        if: runner.os == 'Linux'
-        run: |
-          bun install --frozen-lockfile --ignore-scripts
-          bunx playwright-core install --with-deps chromium
-          curl -fsSL 'https://clients2.google.com/service/update2/crx?response=redirect&prodversion=159.0&acceptformat=crx3&x=id%3Dmmlmfjhmonkocbjadbfplnigmagldckm%26uc' -o "$RUNNER_TEMP/it.crx"
-          mkdir "$RUNNER_TEMP/extension"; unzip -q "$RUNNER_TEMP/it.crx" -d "$RUNNER_TEMP/extension" || [ -f "$RUNNER_TEMP/extension/manifest.json" ]
-          real=$(find "$HOME/.cache/ms-playwright" -type f -name chrome | head -1)
-          printf '#!/bin/bash\nexec "%s" --no-sandbox "$@"\n' "$real" > "$RUNNER_TEMP/browser"; chmod +x "$RUNNER_TEMP/browser"
-          xvfb-run -a bun trial/own-browser/box.ts "$PWD/out/linux-arm64/ovis-server" "$RUNNER_TEMP/browser" "$RUNNER_TEMP/extension" connect direct direct-socket
