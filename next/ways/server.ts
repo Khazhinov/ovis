@@ -56,6 +56,8 @@ export class ScriptedPc {
   readonly #queued = new Map<string, Pick<Chat, "queue" | "now">>();
   /** Those of which no record is found: their terminal is the chat. */
   readonly unread = new Set<string>();
+  /** So many rows more their terminals have, under one that is wider than a phone. */
+  rows = 0;
   /** By pane, what its program runs and offers. */
   readonly runs = new Map<string, Runs>();
   readonly models = new Map<string, Models>();
@@ -63,7 +65,7 @@ export class ScriptedPc {
   changing: Promise<void> = Promise.resolve();
   /** By whole path, the texts on its disk. A path that begins nowhere is from the folder of its pane. */
   readonly files = new Map<string, string>();
-  /** A different tag whenever the contents change. */
+  /** A deterministic in-memory tag for browser-side scripted file reads. */
   readonly #versions = new Map<string, { text: string; tag: number }>();
   #version(path: string, text: string): number {
     const last = this.#versions.get(path);
@@ -295,6 +297,8 @@ export class ScriptedPc {
   /** So many times more it does not hear that somebody is there. */
   hereFails = 0;
 
+  /** Why no sign-in begins. */
+  signInRefusal: { code: string; message: string } | null = null;
   /** What the sign-in that somebody follows shows now, and all that was asked of it. */
   signIn = { url: null as string | null, user_code: null as string | null, wants_code: false, ended: false, succeeded: undefined as boolean | undefined, account: null as string | null };
   readonly signIns: string[] = [];
@@ -414,7 +418,7 @@ export class ScriptedPc {
   async fetch(request: Request, path: string, query: URLSearchParams, behind: ReadonlyMap<string, ScriptedPc>): Promise<Response> {
     if (this.off) return new Response(null, { status: 502 });
     if (this.hung || (this.silent && path === "/v1/events")) return new Promise(() => {});
-    if (path === "/v1/events") return this.events(query, behind, request.signal);
+    if (path === "/v1/events") return this.events(query, behind);
     if (path === "/v1/look") {
       const { reader, panes } = Look.parse(await request.json());
       this.seen = panes.map(({ pc = "", pane }) => `${pc}|${pane}`);
@@ -456,7 +460,7 @@ export class ScriptedPc {
     if (path === "/v1/pin") {
       const { pin, on, before } = PinChange.parse(await request.json()), now = this.entities.get("pc") as Pc, are = (a: Pin, b: Pin): boolean => a.pc === b.pc && a.kind === b.kind && a.id === b.id, others = now.pins!.filter((one) => !are(one, pin)), at = before ? others.findIndex((one) => are(one, before)) : others.length;
       if (on && before !== undefined && (at < 0 || others.length === now.pins!.length)) return Response.json({ error: { code: "failed", message: "This is not pinned any more" } }, { status: 500 });
-      this.put({ ...now, pins: on ? [...others.slice(0, at), pin, ...others.slice(at)] : others });
+      this.put({ ...now, pins: on ? others.toSpliced(at, 0, pin) : others });
       return before === undefined ? new Response(null, { status: 204 }) : Response.json({ placed: true });
     }
     if (path === "/v1/mute") {
@@ -472,14 +476,14 @@ export class ScriptedPc {
     if (path === "/v1/stopped") {
       const asked = Again.parse(await request.json()), stopped = (this.entities.get("pc") as Pc).stopped!;
       this.typed.push(`${asked.do} ${asked.panes.join(" ")}`);
-      if (this.delayMs) await new Promise((done) => setTimeout(done, this.delayMs));
+      if (this.delayMs) await Bun.sleep(this.delayMs);
       const all = asked.panes.map((pane) => asked.do === "leave" ? { pane, result: "left" as const } : this.busy.has(pane) ? { pane, result: "refused" as const, why: "Something runs in the pane now: nothing was started." } : { pane, result: "started" as const });
       for (const { pane, result } of all) if (result === "started") this.change(pane, { agent: stopped.panes.find((one) => one.pane === pane)!.agent, status: "idle" });
       this.put({ ...this.entities.get("pc") as Pc, stopped: { ...stopped, panes: stopped.panes.filter(({ pane }) => all.some((one) => one.pane === pane && one.result === "refused") || !asked.panes.includes(pane)) } });
       return Response.json({ panes: all } satisfies Begun);
     }
     if (path === "/v1/layout") {
-      if (this.delayMs) await new Promise((done) => setTimeout(done, this.delayMs));
+      if (this.delayMs) await Bun.sleep(this.delayMs);
       await this.part(path);
       const change = Change.parse(await request.json());
       this.layouts.push(change);
@@ -494,12 +498,12 @@ export class ScriptedPc {
     const [, id, what, entry] = /^\/v1\/panes\/([^/]+)\/(answer|message|stop|now|files|(?:browser\/)?pieces|chat|commands|aside|seen|changes|model|later|find|work|lines|view)(?:\/(.+))?$/.exec(path) ?? [];
     if (!what) return new Response(null, { status: 404 });
     const pane = decodeURIComponent(id!);
-    if (this.delayMs) await new Promise((done) => setTimeout(done, this.delayMs));
+    if (this.delayMs) await Bun.sleep(this.delayMs);
     const picture = entry && /^.+\/(\d+)$/.exec(entry) && this.pictures.get(entry);
     if (picture) return new Response(Uint8Array.from(atob(picture), (c) => c.charCodeAt(0)), { headers: { "content-type": "image/png" } });
     if (what === "chat" && entry === "search") {
       const all = this.chats.get(pane) ?? [], words = query.get("words")!, end = Number(query.get("before") ?? all.length), start = Math.max(0, end - this.page);
-      const finds = all.slice(start, end).reverse().flatMap((entry): Finds["finds"] => {
+      const finds = all.slice(start, end).toReversed().flatMap((entry): Finds["finds"] => {
         // as a PC does: also over the end of a line and where a word is bold, but not in what an agent said on its way
         const text = isSaid(entry) && !(entry.type === "text" && entry.update) ? entry.text.replaceAll("**", "").replace(/\s+/g, " ") : "", at = text.toLowerCase().indexOf(words.toLowerCase());
         return at < 0 ? [] : [{ entry: entry.id, end: query.get("before"), mine: entry.type === "user", at: entry.at, lead: text.slice(0, at), words: text.slice(at, at + words.length), rest: text.slice(at + words.length) }];
@@ -790,6 +794,25 @@ export class ScriptedPc {
     this.usage = { providers: gone ? rest(providers) : [...rest(providers), one], removed: gone ? [...rest(removed), one] : rest(removed) };
     return new Response(null, { status: 204 });
   }
+  /** The sign-ins that the hub waits for, by their state, and what was asked of them. */
+  readonly hubSignIns = new Map<string, "wait" | "ok">();
+  readonly hubSignInAsks: string[] = [];
+  async signInThere(request: Request, what: string, state: string | null): Promise<Response> {
+    const no = (code: string, message: string, status: number): Response => Response.json({ error: { code, message } }, { status });
+    const asked = request.method === "POST" ? await request.json() as { provider: string; state?: string; redirect_url?: string } : null, one = asked?.state ?? state;
+    if (request.method !== "GET") this.hubSignInAsks.push([request.method, what, asked?.provider, one, asked?.redirect_url].filter(Boolean).join(" "));
+    if (what === "login" && asked) {
+      const made = `s${this.hubSignInAsks.length}`;
+      this.hubSignIns.set(made, "wait");
+      return Response.json({ url: `https://hub.example/authorize?state=${made}`, state: made });
+    }
+    const now = this.hubSignIns.get(one ?? "");
+    if (now === undefined) return no("cliproxy_login_expired", "Hub login expired. Start again.", 400);
+    if (what === "callback" && !asked?.redirect_url?.includes(`state=${one}`)) return no("cliproxy", "Invalid Hub request", 400);
+    if (what === "callback" || now === "ok" || request.method === "DELETE") this.hubSignIns.delete(one!);
+    if (what === "callback") this.hubSignIns.set(one!, "ok");
+    return Response.json({ status: request.method === "GET" ? now : "ok" });
+  }
   /** As apps/host/routes/cliproxy-routes.ts: another address needs the key again, and the key is never told. */
   async throughHub(request: Request): Promise<Response> {
     if (request.method === "GET") return this.accountsUnread ? new Response(null, { status: 503 }) : Response.json(this.hub);
@@ -805,6 +828,7 @@ export class ScriptedPc {
   async login(request: Request, path: string): Promise<Response> {
     if (request.method === "GET") return Response.json(this.signIn);
     const asked = await request.json() as Record<string, unknown>;
+    if (path === "" && this.signInRefusal) return Response.json({ error: this.signInRefusal }, { status: 409 });
     this.signIns.push([path, ...Object.values(asked)].filter(Boolean).join(" "));
     if (path === "/code") await this.part("usage/login/code");
     return path || !asked["follow"] ? path ? new Response(null, { status: 204 }) : Response.json({ pane_id: "pay" }) : Response.json({ login_id: "one" });
@@ -950,7 +974,7 @@ export class ScriptedPc {
 
   /** Of a pane, or of a `helper` of its agent, who works on a `task`. */
   #chat(pane: string, query: URLSearchParams, helper: string | null, task?: Task): Response {
-    if (this.unread.has(pane)) return Response.json({ from: "screen", conversation: null, fresh: true, entries: [{ type: "text", id: "terminal", at: null, text: `Only the terminal — ${"an unwrapped wide line from the terminal ".repeat(6)}/shop${"/a-long-folder".repeat(20)} last-word` }], before: null, after: null } satisfies Chat);
+    if (this.unread.has(pane)) return Response.json({ from: "screen", conversation: null, fresh: true, entries: [{ type: "text", id: "terminal", at: null, text: `Only the terminal — ${"an unwrapped wide line from the terminal ".repeat(6)}/shop${"/a-long-folder".repeat(20)} last-word${Array.from({ length: this.rows }, (_, at) => `\nrow ${at}`).join("")}` }], before: null, after: null } satisfies Chat);
     const all = this.chats.get(pane) ?? [], conversation = this.#conversationOf(pane);
     // of one that has become shorter it tells all anew
     const same = query.get("conversation") === conversation && Number(query.get("after")) <= all.length, before = same ? query.get("before") : null, after = same ? query.get("after") : null;
@@ -966,7 +990,7 @@ export class ScriptedPc {
   }
 
   /** What it tells, and what each PC `behind` it does. */
-  events(query: URLSearchParams, all: ReadonlyMap<string, ScriptedPc>, signal?: AbortSignal): Response {
+  events(query: URLSearchParams, all: ReadonlyMap<string, ScriptedPc>): Response {
     const behind = query.has("others") ? all : new Map<string, ScriptedPc>(), page = query.get("reader") ?? "";
     const encoder = new TextEncoder(), ends: (() => void)[] = [], since = performance.now();
     let end = (): void => {};
@@ -982,9 +1006,7 @@ export class ScriptedPc {
         ends.push(() => { look([]); if (this.#pages.get(page) === look) this.#pages.delete(page); });
         const pulse = setInterval(() => { if (!this.hung) stream.enqueue(encoder.encode(":\n\n")); }, 1_000);
         end = () => { clearInterval(pulse); for (const leave of ends) leave(); };
-        const close = (): void => { end(); stream.close(); };
-        signal?.addEventListener("abort", close);
-        ends.push(() => signal?.removeEventListener("abort", close), this.#listen({ tell, end: close }));
+        ends.push(this.#listen({ tell, end: () => { end(); stream.close(); } }));
         for (const [id, pc] of behind) if (pc !== this) {
           let away: "" | "on" | "off" | "update" = "", leave = (): void => {};
           const look = (): void => {
@@ -1022,24 +1044,24 @@ export function destination(pathname: string) {
 
 const ENTRY = /(<script type="module"[^>]* src=")([^"]+)"/, BEFORE = "/next/assets/before.js";
 /** The built client and the scripted PCs behind one address, as an Ovis serves them: the first is the PC itself, the others are at /pc/:id. */
-export function serve(pcs: () => ReadonlyMap<string, ScriptedPc>, dist: string, port = 0, first = false): ReturnType<typeof Bun.serve> {
+export function serve(pcs: () => ReadonlyMap<string, ScriptedPc>, dist: string, port = 0): ReturnType<typeof Bun.serve> {
   const page = async (): Promise<Response> => {
     const pc = pcs().get("")!, html = await Bun.file(join(dist, "next", "index.html")).text();
     await pc.part("page");
     if (pc.halfPage) return new Response(new ReadableStream({ async pull(to) { to.enqueue("<!doctype html>"); await Bun.sleep(50); to.error(); } }), { headers: { "content-type": "text/html; charset=utf-8" } });
     const now = pc.before ? html.replace(ENTRY, `$1${BEFORE}"`) : html;
-    // as a PC serves it (apps/host/routes/static.ts): one that opens the new screens first says so in it, and no script that stands in the page itself runs
-    return new Response(first ? now.replace("</title>", `</title><meta name="${FIRST}" content="1" />`) : now, { headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": "script-src 'self' 'wasm-unsafe-eval'" } });
+    // as a PC serves it (apps/host/routes/static.ts): it says that these screens come first there, and no script that stands in the page itself runs
+    return new Response(now.replace("</title>", `</title><meta name="${FIRST}" content="1" />`), { headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": "script-src 'self' 'wasm-unsafe-eval'" } });
   };
   return Bun.serve<Viewing | Browsing | Telling>({
     port, hostname: "127.0.0.1", idleTimeout: 0,
     async fetch(request, server) {
       const { pathname, search, searchParams } = new URL(request.url);
       pcs().get("")!.came.push(pathname + search);
-      const { other, path, looksAt, what } = destination(pathname);
+      const [, other, path] = /^(?:\/pc\/([^/]+))?(\/v1\/.*)$/.exec(pathname) ?? [];
       // whoever is out gets in to none of the PCs behind this one either, by no way
       if (path && pcs().get("")!.dev.signedOut && !pcs().get("")!.off) return Response.json({ error: { code: "token_required", message: "Sign in to use this PC" } }, { status: 401 });
-      const pc = looksAt && pcs().get(other ?? ""), pane = decodeURIComponent(looksAt ?? "");
+      const [, looksAt, what] = /^\/v1\/panes\/([^/]+)\/(terminal|browser)$/.exec(path ?? "") ?? [], pc = looksAt && pcs().get(other ?? ""), pane = decodeURIComponent(looksAt ?? "");
       if (pc) return !pc.off && server.upgrade(request, { data: { ...what === "browser" ? { browser: pc.browser(pane) } : { terminal: pc.terminal(pane) }, query: searchParams } }) ? undefined : new Response(null, { status: 502 });
       // an Ovis from before these screens answers with its page whatever it does not know
       if (pathname === "/" && pcs().get("")!.old) return new Response("<!doctype html><title>Ovis</title>The earlier screens", { headers: { "content-type": "text/html" } });
@@ -1051,6 +1073,194 @@ export function serve(pcs: () => ReadonlyMap<string, ScriptedPc>, dist: string, 
       if (pcs().get("")!.off && !pcs().get("")!.old) return new Response(null, { status: 502 });
       const api = await ScriptedPc.api(request, pcs);
       if (api) return api;
+      if (pathname === "/api/devices/joins/seen") {
+        const own = pcs().get("")!, { event_id: seen } = await request.json() as { event_id: string };
+        own.notices = { ...own.notices, devices: own.notices.devices.filter(({ id }) => id !== seen) };
+        return Response.json({ seen: true });
+      }
+      const [, updated] = /^\/api\/machines\/([^/]+)\/update$/.exec(pathname) ?? [], asked = ["x-herdr-machine", "x-herdr-update"].every((name) => request.headers.get(name) === "1");
+      if (updated) { pcs().get(updated)!.updates += asked ? 1 : 0; return new Response(null, { status: asked ? 202 : 403 }); }
+      const [, kept] = /^\/api\/machines\/([^/]+)$/.exec(pathname) ?? [];
+      if (pathname.startsWith("/api/machines/") && request.method !== "GET" && request.headers.get("x-herdr-machine") !== "1") return Response.json({ error: { code: "invalid_machine_request", message: "Use PC controls from this app" } }, { status: 403 });
+      if (kept && kept !== "address") {
+        const own = pcs().get("")!;
+        if (request.headers.get("x-herdr-machine") !== "1") return Response.json({ error: { code: "invalid_machine_request", message: "Use PC controls from this app" } }, { status: 403 });
+        if (request.headers.get(UPDATE_HEADER) !== "1") return Response.json({ error: { code: "forbidden", message: "Only the owner's own signed-in or paired devices can change this PC's PCs, from this app's own page." } }, { status: 403 });
+        if (own.watch) return Response.json({ error: { code: "read_only", message: "this device can only watch" } }, { status: 403 });
+        await own.part(pathname);
+        if (own.dev.machineFail) return Response.json({ error: { code: "machine_request_failed", message: own.dev.machineFail } }, { status: 500 });
+        own.keeps.push([kept, request.method, await request.json().catch(() => null)]);
+        return Response.json({ ok: true });
+      }
+      if (/^\/api\/(?:machines\/address$|devices(?:\/|$)|relay\/|auth$|account\/status$)/.test(pathname)) await pcs().get("")!.part(pathname);
+      const devicesAnswer = await handleDevicesApi(request, pathname, searchParams, pcs());
+      if (devicesAnswer) return devicesAnswer;
+      if (pathname.startsWith("/api/fonts")) {
+        const { fonts, fontsAsked } = pcs().get("")!, family = decodeURIComponent(pathname.slice("/api/fonts/".length)).replace(/\.woff2$/, "");
+        fontsAsked.push(family);
+        await pcs().get("")!.part(pathname);
+        if (family === "") return Response.json({ fonts: [...fonts].map(([family, { size }]) => ({ file: `${family}.woff2`, family, weight: 400, style: "normal", bytes: size, version: String(size) })) });
+        return fonts.has(family) ? new Response(fonts.get(family)) : new Response(null, { status: 404 });
+      }
+      if (pathname === "/api/usage") return pcs().get("")!.accountsUnread ? new Response(null, { status: 503 }) : Response.json(pcs().get("")!.usage);
+      if (pathname === "/api/usage/accounts") return await pcs().get("")!.accounts(request);
+      if (pathname.startsWith("/api/cliproxy/")) return await pcs().get("")!.signInThere(request, pathname.slice("/api/cliproxy/".length), searchParams.get("state"));
+      if (pathname === "/api/cliproxy") return await pcs().get("")!.throughHub(request);
+      if (pathname.startsWith("/api/usage/login")) return await pcs().get("")!.login(request, pathname.slice("/api/usage/login".length));
+      const [installs, onPc = ""] = /^\/api\/(?:machines\/([^/]+)\/)?agent-catalog\/install$/.exec(pathname) ?? [];
+      if (installs !== undefined) return await pcs().get(onPc)!.install(request);
+      if (pathname === "/api/push/test") {
+        const own = pcs().get("")!, fails = own.alertTryFails;
+        own.alertsTried.push((await request.json() as { endpoint: string }).endpoint);
+        await own.part("push/test");
+        return fails ? Response.json({ error: { code: fails.code, message: fails.code } }, { status: fails.status }) : new Response(null, { status: 204 });
+      }
+      const [, gitPc = "local", gitSub] = /^\/api\/(?:machines\/([^/]+)\/)?workspace\/(git-resolve|clone)$/.exec(pathname) ?? [], ofGit = gitSub && pcs().get(gitPc === "local" ? "" : gitPc);
+      if (ofGit) {
+        const asked = await request.json() as { input: string; target_dir: string }, no = (code: string, status: number): Response => Response.json({ error: { code, message: code } }, { status });
+        if (ofGit.noGit) return no("git_unavailable", 409);
+        if (gitSub === "git-resolve") { ofGit.gitsAsked.push(asked.input); const found = ofGit.gits.get(asked.input); return found ? Response.json(found) : no("invalid_git_target", 400); }
+        ofGit.cloned.push(asked);
+        await ofGit.cloning;
+        return ofGit.noClone ? no(ofGit.noClone, 422) : Response.json({ path: asked.target_dir.replace("~", "/home/me"), cloned_via: "https" });
+      }
+      const [, pullPc = "local", pullSub] = /^\/api\/(?:machines\/([^/]+)\/)?workspace\/(prs?|pr\/log)$/.exec(pathname) ?? [], ofPulls = pullSub && pcs().get(pullPc === "local" ? "" : pullPc);
+      if (ofPulls) {
+        ofPulls.pullsAsked.push(pullSub + search);
+        const told = ofPulls.pulls.get([pullSub, searchParams.get("pr_number") ?? searchParams.get("job_id")].filter(Boolean).join(" "));
+        return told ? Response.json(told) : Response.json({ error: { code: "gh_signed_out", message: "gh on this PC is not signed in to GitHub" } }, { status: 409 });
+      }
+      const [, machId, machSub] = /^\/api\/machines\/([^/]+)\/(agent-catalog|integrations)$/.exec(pathname) ?? [];
+      if (machId && machSub) {
+        const target = pcs().get(machId === "local" ? "" : machId);
+        if (!target || target.off) return new Response(null, { status: 502 });
+        if (machSub === "agent-catalog") {
+          if (searchParams.get("recheck") === "1" && !target.watch) target.catalogRechecks++;
+          await target.part("agent-catalog");
+          if (target.catalogFail) return Response.json({ error: { code: "failed", message: "catalog failed" } }, { status: 503 });
+          return Response.json(target.catalog ?? { platform: "linux", agents: target.agents.map((a) => ({ id: a.id, name: a.name, detect: { binaries: [a.id] }, sign_in: null, install: null, no_install: null, min_version: null, state: { installed: true, binary: `/usr/local/bin/${a.id}`, on_path: true, version: "1.0.0", version_error: null, meets_min_version: true } })) } satisfies AgentCatalogResponse);
+        }
+        return target.integrationsFail ? Response.json({ error: { code: "failed", message: "integrations failed" } }, { status: target.integrationsFail === 404 ? 404 : 503 }) : Response.json(target.integrations satisfies IntegrationsResponse);
+      }
+      const [, apiPc, apiPath] = /^(?:\/pc\/([^/]+))?(\/api\/(?:preferences|telemetry|updates(?:\/(?:check|install))?|herdr\/update|access(?:\/tailscale\/(?:serve|open))?|agent-catalog|integrations|agent-skills|agents\/models|usage\/statusline|health|runtime\/move|runtime))$/.exec(pathname) ?? [];
+      if (apiPath) {
+        const target = pcs().get(apiPc ?? "");
+        if (!target || (target.off && !target.old)) return new Response(null, { status: 502 });
+        if (apiPath === "/api/updates") return Response.json({ managed: false, phase: "idle", current_version: target.unmanaged ? null : target.appVersion, latest_revision: null, latest_version: null, available: false, checked_at: null, blocked_reason: target.unmanaged ? "Start with bun run start or the herdr plugin to enable updates." : null, error: null, ...target.releases } satisfies Updates);
+        if (apiPath === "/api/updates/check" || apiPath === "/api/updates/install") {
+          // as apps/host/services/updates/update-api.ts
+          if (request.headers.get(UPDATE_HEADER) !== "1") return Response.json({ error: { code: "invalid_update_request", message: "Use the update controls from this app." } }, { status: 403 });
+          target.updateAsks.push({ path: apiPath, body: await request.json().catch(() => null) });
+          return target.updateRefusal ? Response.json({ error: target.updateRefusal }, { status: 409 }) : Response.json({ accepted: true }, { status: 202 });
+        }
+        const access = (): object => ({ port: 7317, platform: target.platform, tailscale: { state: target.tailscale, dns_name: null, serving_url: target.servingUrl, serve_command: target.servingUrl ? null : target.serveCommand, serve_url: null } });
+        if (apiPath === "/api/access") return Response.json(access());
+        if (apiPath.startsWith("/api/access/tailscale/")) {
+          if (request.headers.get("x-herdr-machine") !== "1") return Response.json({ error: { code: "invalid_origin", message: "Use controls from this app" } }, { status: 403 });
+          const what = apiPath.slice("/api/access/tailscale/".length);
+          target.tailscaleAsks.push(what);
+          if (what === "open") return target.platform === "linux" ? Response.json({ error: { code: "tailscale_app_unavailable", message: "This PC has no Tailscale app to open." } }, { status: 409 }) : new Response(null, { status: 204 });
+          if (target.serveRefusal) return Response.json({ error: { ...target.serveRefusal, message: "Tailscale did not serve Ovis here." } }, { status: 409 });
+          target.servingUrl = "https://workstation.tail1234.ts.net";
+          return Response.json(access());
+        }
+        if (apiPath === "/api/herdr/update") {
+          if (request.method === "POST") {
+            if (request.headers.get(UPDATE_HEADER) !== "1") return Response.json({ error: { code: "invalid_update_request", message: "Use the update controls from this app." } }, { status: 403 });
+            target.herdrUpdate = { phase: "updating", output: null };
+            return Response.json({ accepted: true }, { status: 202 });
+          }
+          return Response.json({ supported: target.herdrUpdate !== null, server_version: "0.9.5", binary_version: "0.9.5", stale: false, finished_at: null, ...target.herdrUpdate ?? { phase: "idle", output: null } });
+        }
+        if (apiPath === "/api/agent-catalog") {
+          if (searchParams.get("recheck") === "1" && !target.watch) target.catalogRechecks++;
+          await target.part("agent-catalog");
+          if (target.catalogFail) return Response.json({ error: { code: "failed", message: "catalog failed" } }, { status: 503 });
+          return Response.json(target.catalog ?? { platform: "linux", agents: target.agents.map((a) => ({ id: a.id, name: a.name, detect: { binaries: [a.id] }, sign_in: null, install: null, no_install: null, min_version: null, state: { installed: true, binary: `/usr/local/bin/${a.id}`, on_path: true, version: "1.0.0", version_error: null, meets_min_version: true } })) } satisfies AgentCatalogResponse);
+        }
+        if (apiPath === "/api/integrations") return target.integrationsFail ? Response.json({ error: { code: "failed", message: "integrations failed" } }, { status: target.integrationsFail === 404 ? 404 : 503 }) : Response.json(target.integrations satisfies IntegrationsResponse);
+        if (apiPath === "/api/agent-skills") {
+          if (request.method === "GET") return Response.json(target.skills satisfies AgentSkillsResponse);
+          if (target.watch) { target.forbidden += 1; return Response.json({ error: { code: "read_only", message: "this device can only watch" } }, { status: 403 }); }
+          if (target.skillsFail) return Response.json({ error: { code: "agent_skills_unwritable", message: "skills unwritable" } }, { status: 500 });
+          const body = await request.json().catch(() => null) as Partial<AgentSkillsChange> | null;
+          if (body?.action !== "install" && body?.action !== "remove") return Response.json({ error: { code: "invalid_action", message: "action is install or remove" } }, { status: 400 });
+          target.skillsActions.push(body.action);
+          target.skills = { ...target.skills, removed: body.action === "remove", outdated: false, skills: target.skills.skills.map((s) => ({ ...s, copies: s.copies.map((c) => c.state === "customized" ? c : body.action === "install" ? { ...c, state: "installed" as const, version: target.skills.app_version } : { ...c, state: "missing" as const, version: null }) })) };
+          return Response.json(target.skills satisfies AgentSkillsResponse);
+        }
+        if (apiPath === "/api/agents/models") {
+          if (target.watch) { target.forbidden += 1; return Response.json({ error: { code: "read_only", message: "this device can only watch" } }, { status: 403 }); }
+          const agent = searchParams.get("agent");
+          if (!agent) return Response.json({ error: { code: "missing_agent", message: "agent query parameter is required" } }, { status: 400 });
+          const found = target.agentModels.get(agent);
+          if (!found) return Response.json({ error: { code: "no_model_list", message: "This agent has no model list available." } }, { status: 404 });
+          if (found === "not_installed") return Response.json({ error: { code: "agent_not_installed", message: "This agent is not installed on this PC." } }, { status: 404 });
+          if (found === "fails") return Response.json({ error: { code: "failed", message: "the agent did not answer" } }, { status: 503 });
+          if (found === "signed_out") return Response.json({ error: { code: "agent_signed_out", message: "This agent asks for a sign-in before it lists its models." } }, { status: 404 });
+          return Response.json(found satisfies AgentModelsResponse);
+        }
+        if (apiPath === "/api/usage/statusline") {
+          if (request.method === "GET") return Response.json(target.statusline satisfies StatuslineState);
+          if (target.watch) { target.forbidden += 1; return Response.json({ error: { code: "read_only", message: "this device can only watch" } }, { status: 403 }); }
+          const body: unknown = await request.json().catch(() => null), refusal = statuslineRefusal(request.method, body);
+          if (refusal) return Response.json({ error: { code: refusal.code, message: refusal.message } }, { status: refusal.status });
+          if (target.statuslineFail) return Response.json({ error: { code: "statusline_failed", message: "Could not change Claude's status line" } }, { status: 409 });
+          target.statusline = { ...target.statusline, installed: (body as { enabled: boolean }).enabled };
+          return Response.json(target.statusline satisfies StatuslineState);
+        }
+        if (apiPath === "/api/runtime/move" && target.runtimeMove) {
+          target.moveAsks++;
+          return target.runtimeMove === "fails" ? Response.json({ error: { code: "failed", message: "the PC did not look" } }, { status: 503 }) : Response.json(target.runtimeMove);
+        }
+        if (apiPath === "/api/health") {
+          const pcEntity = target.entities.get("pc") as Pc | undefined, rt = (pcEntity?.runtime === "herdr-core" ? "herdr-core" : "herdr") as RuntimeName;
+          const health: RuntimeHealth = target.runtimeHealth ?? { runtime: rt, herdr: { version: pcEntity?.version ?? "0.9.3", ...(rt === "herdr-core" ? { runtime: "herdr-core" as const } : {}) } };
+          // as apps/host/routes/health-routes.ts: only an owner who drives the PC is told herdr_runtime and herdr_core, and nobody who asks for less
+          const { owner, told } = accessOf(target), bridge = searchParams.get("scope") === "bridge";
+          return Response.json({ ...told, version: target.appVersion, runtime: health.runtime, ...!bridge && { herdr: health.herdr }, ...!bridge && owner && { herdr_core: health.herdr_core, herdr_runtime: health.herdr_runtime } }, { headers: { "cache-control": "no-store" } });
+        }
+        if (apiPath === "/api/runtime") {
+          if (request.headers.get(UPDATE_HEADER) !== "1") return Response.json({ error: { code: "forbidden", message: "a runtime switch must come from this app's own page" } }, { status: 403 });
+          if (target.watch) { target.forbidden += 1; return Response.json({ error: { code: "forbidden", message: "only a device that drives this PC can switch its runtime" } }, { status: 403 }); }
+          if (target.runtimeSwitchRefusal) return Response.json({ error: { code: target.runtimeSwitchRefusal.code, message: target.runtimeSwitchRefusal.message } }, { status: target.runtimeSwitchRefusal.status });
+          const body = await request.json().catch(() => null) as { runtime?: unknown } | null;
+          if (body?.runtime !== "herdr" && body?.runtime !== "herdr-core") return Response.json({ error: { code: "invalid_runtime", message: "send herdr or herdr-core" } }, { status: 400 });
+          target.runtimeSwitches.push(body.runtime);
+          return Response.json({ accepted: true }, { status: 202 });
+        }
+        if (apiPath === "/api/telemetry") {
+          if (request.method === "POST") {
+            if (request.headers.get(UPDATE_HEADER) !== "1") return Response.json({ error: { code: "invalid_telemetry_request", message: "Use the controls from this app." } }, { status: 403 });
+            const change = await request.json().catch(() => null) as { enabled?: unknown } | null;
+            target.telemetryReadings.push(change);
+            if (typeof change?.enabled === "boolean") target.telemetryEnabled = change.enabled;
+          } else if (target.countsUnread) return new Response(null, { status: 503 });
+          const runtime = (target.entities.get("pc") as Pc | undefined)?.runtime ?? "herdr";
+          return Response.json({ enabled: target.telemetryEnabled, blocked_by_env: target.countsBlocked, notice_seen: true, next: null, settings_list: target.telemetryList, counts_generation: 1, active: { runtime }, counts: target.countsSent } satisfies Counts & Record<string, unknown>);
+        }
+        if (request.method === "GET") return Response.json({ revision: target.preferencesRev, settings: target.preferences });
+        if (request.method === "PUT") {
+          await target.part(apiPath);
+          if (target.watch || target.preferences403) return Response.json({ error: { code: "read_only", message: "this device can only watch" } }, { status: 403 });
+          if (target.preferencesFail) return Response.json({ error: { code: "preferences_unwritable", message: "save failed" } }, { status: 500 });
+          const body = await request.json() as { settings?: Record<string, unknown>; expected_revision?: number };
+          const filtered = pickSharedSettings(body.settings ?? {});
+          if (body.expected_revision !== undefined && body.expected_revision !== target.preferencesRev) {
+            return Response.json(preferencesConflict({ revision: target.preferencesRev, settings: target.preferences }), { status: 409 });
+          }
+          target.preferencesRev++;
+          target.preferences = { ...target.preferences, ...filtered };
+          target.preferencesPut.push(filtered);
+          target.preferencesPuts.push({ settings: filtered, expected_revision: body.expected_revision });
+          const entity = target.entities.get("pc") as Pc | undefined;
+          if (entity) {
+            const showUsage = target.preferences["showUsage"];
+            target.put({ ...entity, settings: projectNextSettings(target.preferences), ...typeof showUsage === "boolean" && { usage: showUsage } });
+          }
+          return Response.json({ revision: target.preferencesRev, settings: target.preferences });
+        }
+      }
       const file = Bun.file(join(dist, normalize(pathname)));
       if (pathname.startsWith("/next/assets/")) {
         const pc = pcs().get("")!;
@@ -1061,7 +1271,8 @@ export function serve(pcs: () => ReadonlyMap<string, ScriptedPc>, dist: string, 
       // as app.ovis.sh has it, for the way of a phone app
       if (/^\/s\/[^/]+\/~render$/.test(pathname)) return pcs().get("")!.pageHost();
       if (pathname === "/sw.js") return new Response(Bun.file(join(import.meta.dir, "..", "client", "sw.js")));
-      return pathname.startsWith("/next") ? await page() : new Response(null, { status: 404 });
+      // a browser asks for icons and the like by itself, which a PC has as files
+      return /^\/(?:api\/|icons\/|(?!index\.html$)[^/]+\.\w+$)/.test(pathname) ? new Response(null, { status: 404 }) : await page();
     },
     websocket: {
       open: (wire) => { if (isLook(wire)) wire.data.terminal.open(wire); else if (isBrowsing(wire)) wire.data.browser.open(wire); else void (wire.data as Telling).tell(wire); },
