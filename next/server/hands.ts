@@ -34,6 +34,8 @@ interface Own { home: string; closed: readonly string[]; session(): string | nul
 const MOST_AT_WORK = 4, MOST = 30, MOST_WORDS = 4_000, LOOK_MS = 2_000;
 /** So many looks after news went in it is said again where its record still has nothing of it, and so often in all. */
 const LOOKS = 5, TIMES = 3;
+/** So many looks in a row without an agent in its terminal and it has ended; one that never came is waited for so long. */
+const BARE = 3, COMES_MS = 60_000;
 
 /** What Collie has handed to other agents, how they are, and the news of them. */
 export class Hands {
@@ -44,6 +46,8 @@ export class Hands {
   /** Those that this Ovis is opening now, and the news that it said, with the looks since then. */
   readonly #opens = new Set<string>();
   readonly #said = new Map<string, number>();
+  /** Those without an agent in their terminal, with the looks since then. */
+  readonly #bare = new Map<string, number>();
   constructor(private readonly runtime: Runtime, private readonly chats: Pick<Chats, "last">, private readonly own: Own) {}
 
   begin(): void { this.#timer ??= setInterval(() => void this.look(), LOOK_MS); this.#timer.unref?.(); }
@@ -108,8 +112,13 @@ export class Hands {
           continue;
         }
         const pane = panes.find(({ id, term }) => id === one.pane && term === one.term);
-        if (!pane) changed.set(one, { ...one, gone: true, works: false, ...one.works && { news: newsOf(`${one.name} is gone: its terminal was closed before it said that it was done.`) } });
-        else if (pane.status === "working" || pane.status === "blocked") { if (!one.works || !one.ran) changed.set(one, { ...one, works: true, ran: true }); }
+        const ends = (why: string): void => void changed.set(one, { ...one, gone: true, works: false, ...one.works && { news: newsOf(`${one.name} ${why}`) } });
+        if (!pane) { ends("is gone: its terminal was closed before it said that it was done."); continue; }
+        const bare = pane.agent === null ? (this.#bare.get(one.id) ?? 0) + 1 : 0;
+        this.#bare.set(one.id, bare);
+        if (bare > 0) {
+          if (bare >= BARE && (one.ran || !one.works || Date.now() - one.at > COMES_MS)) ends(`is not at work: its agent ended, or never began, without saying that it was done. Its terminal is still open in Work, in ${one.folder}.`);
+        } else if (pane.status === "working" || pane.status === "blocked") { if (!one.works || !one.ran) changed.set(one, { ...one, works: true, ran: true }); }
         // one that has only just begun is idle too, and one that somebody watched to its end is never "done"
         else if (one.works && (pane.status === "done" || (pane.status === "idle" && one.ran))) changed.set(one, { ...one, works: false, ran: false, news: newsOf(await this.#done(one, pane.id)) });
       }

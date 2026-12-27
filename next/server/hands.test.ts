@@ -13,7 +13,7 @@ function there() {
   const all = realpathSync(mkdtempSync(join(tmpdir(), "hands-"))), home = join(all, "ovis-collie"), state = join(all, "ovis"), shop = join(all, "shop"), record = join(all, "one.jsonl");
   open.push(all);
   for (const folder of [home, state, shop]) mkdirSync(folder);
-  const panes = new Map<string, { id: string; term: string; status: string }>(), begun: { name: string; folder: string; text: string }[] = [], said: string[] = [];
+  const panes = new Map<string, { id: string; term: string; status: string; agent: { id: string } | null }>(), begun: { name: string; folder: string; text: string }[] = [], said: string[] = [];
   let handed: readonly Handed[] = [], isFree = true, session: string | null = "one";
   const now = { hears: true, writes: true, reads: true, looks: true, knows: true, says: "Two drafts are there." };
   const anew = (): Hands => {
@@ -21,7 +21,7 @@ function there() {
       home, closed: [state], session: () => session, record: async () => now.knows ? record : undefined, isFree: () => isFree, handed: () => handed, keep: (next) => { if (now.writes) handed = next; return now.writes; }, note: (next) => { handed = next; },
       say: async (text) => { if (!now.hears) return false; said.push(text); if (now.reads) appendFileSync(record, `${JSON.stringify({ content: text })}\n`); return true; },
     });
-    hands.starts = async ({ name, folder, text }) => { begun.push({ name, folder, text }); const id = `w${begun.length}`; panes.set(id, { id, term: `t${id}`, status: "working" }); return id; };
+    hands.starts = async ({ name, folder, text }) => { begun.push({ name, folder, text }); const id = `w${begun.length}`; panes.set(id, { id, term: `t${id}`, status: "working", agent: { id: "claude" } }); return id; };
     return hands;
   };
   return { all, home, state, shop, record, panes, begun, said, now, anew, hands: anew(), handed: () => handed, free: (is: boolean) => { isFree = is; }, goes: (to: string | null) => { session = to; } };
@@ -92,7 +92,7 @@ it("takes another terminal in the same place for none of its own, and four at on
   const { hands, panes, said, handed } = there();
   for (let n = 0; n < 4; n += 1) await hands.take(work({ name: `Work ${n}` }));
   await expect(hands.take(work())).rejects.toThrow("4 are at work");
-  panes.set("w1", { id: "w1", term: "another", status: "done" });
+  panes.set("w1", { id: "w1", term: "another", status: "done", agent: { id: "claude" } });
   await hands.look();
   expect([said.length, handed().at(-1)!.gone]).toEqual([1, true]);
   expect(said[0]).toContain("Work 0 is gone");
@@ -170,4 +170,24 @@ it("calls none that has begun one that failed, where its terminal cannot be look
   now.looks = false;
   expect(await hands.take(work())).toContain("do not hand it on again");
   expect([begun.length, handed()[0]]).toEqual([1, expect.objectContaining({ pane: "w1", gone: true, works: false })]);
+});
+
+it("says that an agent has ended where only its terminal is left, and gives its place back, but not for a moment without it", async () => {
+  const { hands, panes, said, handed } = there();
+  await hands.take(work());
+  const pane = panes.get("w1")!, looks = async (count: number): Promise<void> => { for (let look = 0; look < count; look += 1) await hands.look(); };
+  // it has yet to come
+  Object.assign(pane, { agent: null, status: "unknown" });
+  await looks(10);
+  Object.assign(pane, { agent: { id: "claude" }, status: "working" });
+  await looks(1);
+  Object.assign(pane, { agent: null, status: "unknown" });
+  await looks(2);
+  Object.assign(pane, { agent: { id: "claude" }, status: "working" });
+  await looks(1);
+  expect([said, handed()[0]!.works]).toEqual([[], true]);
+  Object.assign(pane, { agent: null, status: "unknown" });
+  await looks(5);
+  expect(said).toEqual([expect.stringContaining("its agent ended")]);
+  expect(handed()[0]).toMatchObject({ gone: true, works: false });
 });
