@@ -555,12 +555,13 @@ it("shows each of two agents its own conversation where the last message is long
       expect([named, await of(chats, "b"), await of(chats, "c")]).toEqual([named, "b", "c"]);
       if (named === "its own") expect([await of(new Chats(runtime), "b"), await of(new Chats(runtime), "c")]).toEqual(["b", "c"]);
     }
-    // word for word the same: only what is named can tell them apart, also of a pane nobody has looked at
+    // A shared Codex daemon can send the hook of one viewer to another.
+    // With identical contents, that hint alone cannot choose between them.
     for (const name of ["b", "c"]) {
       panes[name] = { ...panes[name]!, named: name, said: ["Build it", long("Both say"), ...exchange] };
       write(name, 3, "/shop", ...panes[name]!.said);
     }
-    expect([await of(new Chats(runtime), "b"), await of(new Chats(runtime), "c")]).toEqual(["b", "c"]);
+    expect([await of(new Chats(runtime), "b"), await of(new Chats(runtime), "c")]).toEqual(["none", "none"]);
     // one goes on in another conversation, and the one before stays named for a while
     write("d", 4, "/shop", "Read the plan", long("The plan"), "Go on", "It is done.");
     panes["b"]!.said = ["Read the plan", long("The plan"), "Go on", "It is done."];

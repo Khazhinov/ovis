@@ -132,6 +132,29 @@ export function ringsOf(page: Page) {
 }
 
 export const WAYS: Ways = {
+  "answers, stops and model changes name the conversation on the screen": { async walk({ page, pc, open }) {
+    const sent = (action: string): Promise<string> => page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith(`/panes/pay/${action}`))
+      .then((r) => (r.postDataJSON() as { conversation: string }).conversation);
+    pc.chats.set("pay", talk({ type: "text", text: "The first conversation" }));
+    await open();
+    await see(page.getByText("The first conversation"));
+    const answer = sent("answer");
+    await tap(option(page, 1));
+    equal(await answer, "c0");
+    await gone(card(page));
+    pc.another("pay", talk({ type: "text", text: "A new conversation" }));
+    pc.change("pay", { status: "working" });
+    await see(page.getByText("A new conversation"));
+    const stop = sent("stop");
+    await page.getByRole("button", { name: "Stop" }).tap();
+    equal(await stop, "c1");
+    pc.change("pay", { status: "idle" });
+    await page.locator(".composer").getByText("Opus 5.6").click();
+    const model = sent("model");
+    await page.getByRole("radio", { name: "Sonnet 5.6" }).click();
+    equal(await model, "c1");
+  } },
+
   "from an alert to an answer": { async walk({ page, pc, open }) {
     await open();
     await tap(option(page, 1));

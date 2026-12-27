@@ -51,7 +51,7 @@ export function useModel(address: string, pane: Pane, reader: ChatReader, waits:
     const mine = ++latest.current;
     setFailed(null);
     setNow({ of: program, part: "model" in to ? "model" : "effort", waited: asked.current });
-    const receipt = await act(at, { request: uuid(), program, stop: await stopOf(`${address}|${pane.id}`), ...to }).catch(() => ({ result: "unclear" as const }));
+    const receipt = await act(at, { request: uuid(), program, conversation: reader.end().conversation ?? undefined, stop: await stopOf(`${address}|${pane.id}`), ...to }).catch(() => ({ result: "unclear" as const }));
     setNow((now) => now?.of === program ? { ...now, told: true } : now);
     // what it runs now is told with the chat
     if (receipt?.result === "delivered") await reader.read();

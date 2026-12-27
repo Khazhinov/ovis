@@ -122,7 +122,7 @@ export function Chat({ pc, pane, outbox, drafts, front, behind, covered, offer }
     if (!question) return;
     // of the keys pressed into one dialog only the last one is worth a word
     if (question.screen && answered) outbox.forget(answered.request);
-    void send({ kind: "answer", question, options, text });
+    void send({ kind: "answer", question, options, text, conversation: conversation ?? undefined });
   };
   return (
     <Reaches pc={pc} pane={pane}>
