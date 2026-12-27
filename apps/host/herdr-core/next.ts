@@ -12,7 +12,7 @@ import { holdFolderForLife, OwnerGuardBusy } from "../platform/owner-guard.ts";
 import { processStartIdentity } from "../platform/process-start.ts";
 import { stateSubfolder } from "../platform/state-folder.ts";
 import { stateDirNames } from "../platform/update-state.ts";
-import { heldBy } from "./held.ts";
+import { heldBy } from "../agents/held.ts";
 import { coreSocketPath, hcMachine, openingEnv, runtime } from "./runtime.ts";
 
 /** The new Ovis (next/) on the runtime this server runs on, or on the machine of this PC's core that it stands for (machine-entry.ts). `lost`: when this server heard last that the programs of the core's terminals ended all at once. */

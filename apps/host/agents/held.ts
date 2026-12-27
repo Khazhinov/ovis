@@ -2,22 +2,22 @@ import { basename, dirname, join } from "node:path";
 import type { Claim } from "../../../next/agents/agent.ts";
 import type { Running, Runtime } from "../../../next/server/runtime.ts";
 import { userHome } from "../../../packages/protocol/user-home.ts";
-import { claudeForegroundSession, defaultClaudeConfigDir, isClaudeProcess, ownedClaudeFile, processClaudeConfigDir, SESSION_ID } from "../agents/claude/claude-sessions.ts";
-import { claudeProjectDir, claudeTranscriptFile, processClaudeProjectName } from "../agents/claude/claude-store.ts";
-import { defaultCodexHome, paneProcessStore } from "../agents/codex/codex-home.ts";
-import { codexProcessesOf, ownServerRollout, readHeldRollouts } from "../agents/codex/codex-processes.ts";
-import { reportedRollout } from "../agents/codex/codex-thread-owners.ts";
-import { authorizedTranscript, unwrittenSession } from "../agents/common/transcript-store.ts";
-import { resolveGrokSession } from "../agents/grok/grok-store.ts";
-import { defaultHermesHome, hermesBreadcrumbSession, hermesDbPath, hermesTerminal, isHermesProcess, processHermesHome } from "../agents/hermes/hermes.ts";
-import { omoHeldRecord } from "../agents/omo/omo.ts";
-import { ompHeldOpen, ompPaneRoute, ompRouteOwns, ompRouteStore, ompRouteTranscript } from "../agents/omp/omp.ts";
-import { opencodeDatabasePath, opencodeSessionOnScreen } from "../agents/opencode/opencode.ts";
-import { piTranscriptPath } from "../agents/pi/pi.ts";
+import { claudeForegroundSession, defaultClaudeConfigDir, isClaudeProcess, ownedClaudeFile, processClaudeConfigDir, SESSION_ID } from "./claude/claude-sessions.ts";
+import { claudeProjectDir, claudeTranscriptFile, processClaudeProjectName } from "./claude/claude-store.ts";
+import { defaultCodexHome, paneProcessStore } from "./codex/codex-home.ts";
+import { codexProcessesOf, ownServerRollout, readHeldRollouts } from "./codex/codex-processes.ts";
+import { reportedRollout } from "./codex/codex-thread-owners.ts";
+import { authorizedTranscript, unwrittenSession } from "./common/transcript-store.ts";
+import { resolveGrokSession } from "./grok/grok-store.ts";
+import { defaultHermesHome, hermesBreadcrumbSession, hermesDbPath, hermesTerminal, isHermesProcess, processHermesHome } from "./hermes/hermes.ts";
+import { omoHeldRecord } from "./omo/omo.ts";
+import { ompHeldOpen, ompPaneRoute, ompRouteOwns, ompRouteStore, ompRouteTranscript } from "./omp/omp.ts";
+import { opencodeDatabasePath, opencodeSessionOnScreen } from "./opencode/opencode.ts";
+import { piTranscriptPath } from "./pi/pi.ts";
 import { viewerSelection } from "../approvals/codex-selection.ts";
 import { launchFolder } from "../approvals/codex-server-wire.ts";
 import { agentGet, type ProcessInfo } from "../herdr/client.ts";
-import { optionValue } from "./codex-executable.ts";
+import { optionValue } from "../herdr-core/codex-executable.ts";
 
 /**
  * Only this terminal's foreground processes. Never pass the PID of a shared app-server
