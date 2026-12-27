@@ -73,6 +73,35 @@ it("opens a socket once the connection is back, and closes one to a PC that is o
   expect(await later(new PhonePc({ server_id: "a".repeat(32) } as OtherPcCandidate, () => {}, () => async () => { throw new CarrierDownError(); }).openSocket("/v1/panes/p1/terminal"))).toBe("closed");
 });
 
+it("shares one open even with a reader called back by the relay, and ignores a past open after a restart", async () => {
+  const attempts: { fail: (error: Error) => void; away: (yes: boolean) => void }[] = [];
+  const again = Promise.withResolvers<OtherPcTransport>();
+  const transport = { route: "relay", server: { version: "0.6.0" }, fetch: async () => stream(), close() {} } as unknown as OtherPcTransport;
+  let looking: Promise<OtherPcTransport | null> | undefined;
+  const pc = new PhonePc({ server_id: "a".repeat(32) } as OtherPcCandidate, () => {}, (away) => async (_, __, fail) => {
+    attempts.push({ fail, away });
+    if (attempts.length === 1) {
+      away(true);
+      return await again.promise;
+    }
+    return transport;
+  }, () => { if (attempts.length === 1 && !looking) looking = pc.connected(); });
+  expect((await pc.fetch("/v1/events")).status).toBe(503);
+  expect(await looking).toBeNull();
+  expect(attempts.length).toBe(1);
+  again.resolve(transport);
+  await turn();
+  attempts[0]!.fail(new RelayPcOfflineError());
+  pc.again();
+  await Promise.all([pc.connected(), pc.connected()]);
+  attempts[0]!.away(true);
+  attempts[0]!.fail(new RelayUnreachableError(1006));
+  expect(pc.cause).toBeUndefined();
+  expect((await pc.fetch("/v1/events")).status).toBe(200);
+  expect(attempts.length).toBe(2);
+  pc.close();
+});
+
 it("says at once that the PC is off once the relay says so, and answers when it has come", async () => {
   const transport = Promise.withResolvers<OtherPcTransport>();
   const pc = new PhonePc({ server_id: "a".repeat(32) } as OtherPcCandidate, () => {}, (away) => async () => { away(true); return await transport.promise; });

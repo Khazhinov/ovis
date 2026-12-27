@@ -255,7 +255,7 @@ export class RelayTransport implements Transport {
       this.cancelRetry();
       this.cancelRetry = undefined;
       this.delay = RETRY_FIRST_MS;
-      void this.connect().catch((error: unknown) => this.failed(error));
+      this.reopen();
     }
   };
   private networkType: string | undefined;
@@ -312,13 +312,13 @@ export class RelayTransport implements Transport {
     if (this.place.waitsFor === "shown") { this.takePlace(); return; }
     this.cancelRetry?.();
     this.cancelRetry = undefined;
-    void this.connect().catch((error: unknown) => this.failed(error));
+    this.reopen();
   };
   /** The person asked for a window that lost its place at the PC: it takes one again, the oldest window's. */
   private takePlace(): void {
     this.place.asked();
     if (this.reach.unreached === "places") this.reach.unreachedNow(undefined);
-    void this.connect().catch((error: unknown) => this.failed(error));
+    this.reopen();
   }
   /**
    * The page came back whole from the browser's back/forward cache (pageshow, persisted): what it left open may have been
@@ -430,10 +430,7 @@ export class RelayTransport implements Transport {
         this.routeChanged();
         this.failWaitingHttp(new CarrierDownError());
         if (!switching) this.options.onClose?.(error);
-        if (switching) void this.connect().then(() => {
-          if (this.channel && this.via === undefined) this.probeBackoff = Math.min(this.probeBackoff * 2, 12);
-          else if (this.channel) this.probeBackoff = 1;
-        }).catch((failure: unknown) => this.failed(failure));
+        if (switching) this.reopen(true);
         else this.failed(error, true, chosen);
       },
     };
@@ -447,9 +444,9 @@ export class RelayTransport implements Transport {
       throw error;
     }
     const { channel, relay } = opened;
-    this.relay = relay;
     if (generation !== this.generation || this.stopped) { channel.close(); return; }
     if (!channel.mux.active) throw new TypeError("Relay carrier lost during admission");
+    this.relay = relay;
     this.channel = channel;
     this.measuredMs = undefined;
     this.slept = false;
@@ -1156,6 +1153,21 @@ export class RelayTransport implements Transport {
     return true;
   }
 
+  /** Only the open that is still current can schedule another retry or report a failed switch. */
+  private reopen(switching = false): void {
+    if (this.stopped || this.opening || this.channel) return;
+    const opened = this.connect();
+    const generation = this.generation;
+    void opened.then(() => {
+      if (switching && this.channel && generation === this.generation) {
+        this.probeBackoff = this.via === undefined ? Math.min(this.probeBackoff * 2, 12) : 1;
+      }
+    }, (error: unknown) => {
+      // A wake can replace the attempt inside this same open. It still owes the next retry.
+      if (!this.opening && !this.channel) this.failed(error);
+    });
+  }
+
   private retry(noImmediate = false): void {
     if (this.stopped || this.cancelRetry || this.standsDown()) return;
     // hidden during the attempt that was to take its place at the PC again: the next one waits until it is shown
@@ -1169,7 +1181,7 @@ export class RelayTransport implements Transport {
     this.cancelRetry = timers.setTimeout(() => {
       this.cancelRetry = undefined;
       if (this.standsDown()) return;
-      void this.connect().catch((error: unknown) => this.failed(error));
+      this.reopen();
     }, this.nextPause(steady));
   }
 
