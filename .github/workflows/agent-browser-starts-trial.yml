@@ -1,0 +1,41 @@
+name: Agent browser starts trial (temporary)
+# Does the agent's browser start on Windows and macOS, and with which browser. Not for main.
+on:
+  push:
+    branches: [trial/agent-browser-starts]
+permissions:
+  contents: read
+concurrency:
+  group: agent-browser-starts-trial
+  cancel-in-progress: true
+jobs:
+  start:
+    name: The agent's browser on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+          no-cache: true
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - name: As it is
+        run: bun trial/agent-browser-starts/start.ts
+      - name: Where Chrome is not installed for all users
+        if: always()
+        run: bun trial/agent-browser-starts/start.ts none
+      - name: The same in one program, as Ovis is given out
+        if: always()
+        run: |
+          bun build --compile trial/agent-browser-starts/start.ts --outfile "$RUNNER_TEMP/start"
+          "$RUNNER_TEMP/start" none
