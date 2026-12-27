@@ -39,8 +39,11 @@ const CLOSE_MS = 3_000;
  */
 export class Chats {
   #look = 0;
+  /** A briefly lost lock freezes the last confirmed page. Never reread a file
+   * someone else may now be writing, or let it confirm an outgoing message. */
+  #pages = new Map<string, Chat>();
   /** What agreed with a pane's terminal last and the runtime's mark at that time, and how the pane was at the last look. */
-  #known = new Map<string, { record: string | undefined; sure: boolean; order: number; agent: string; pid: number | undefined; mark: string; busy: boolean; at: number; /** When its program itself proved it last. */ proven?: number }>();
+  #known = new Map<string, { record: string | undefined; sure: boolean; begun?: string; order: number; agent: string; pid: number | undefined; mark: string; busy: boolean; at: number; /** When its program itself proved it last. */ proven?: number }>();
   /** By pane, how all that tells its record stood at the last look, since when, and what was found: only where that was certain. `shows`: what may change within a turn. */
   #still = new Map<string, { stands: string; from: number; shows: string; at: number; chat: NonNullable<Found["chat"]> }>();
   /** The lines a record is known by, as long as it has not changed. */
@@ -81,15 +84,14 @@ export class Chats {
     const proof = beside ? undefined : await ownerOf(agent, records, running, fresh).catch(() => null);
     const newest = (): boolean => (this.#known.get(pane)?.order ?? 0) < order;
     const now = { pid, agent: agent.id, mark, busy, at, order };
-    // A slower read must not authorize a write after a newer one saw a switch.
-    if (fresh && !newest()) return { ...here, disputed: true, chat: null };
     if (proof != null) {
-      const record = typeof proof === "string" ? proof : undefined;
+      const record = typeof proof === "string" ? proof : undefined, begun = typeof proof === "string" ? undefined : nameOf(proof.begun);
       if (newest()) {
+        if (!same || record !== known) this.#pages.delete(pane);
         this.#still.delete(pane);
-        this.#known.set(pane, { ...now, record, sure: !!record, proven: at });
+        this.#known.set(pane, { ...now, record, sure: !!record, proven: at, ...begun && { begun } });
       }
-      return { ...here, ...typeof proof === "object" && { begun: nameOf(proof.begun), ...!agent.fails?.(endOf(terminal)) && { unsaid: true as const } }, chat: record ? { conversation: nameOf(record), records, record, agrees: true, sure: true } : null };
+      return { ...here, ...begun && { begun, ...!agent.fails?.(endOf(terminal)) && { unsaid: true as const } }, chat: record ? { conversation: nameOf(record), records, record, agrees: true, sure: true } : null };
     }
     const disputed = (): Found => {
       // Keep the last choice as context for the next look, never the winning
@@ -98,7 +100,7 @@ export class Chats {
         this.#still.delete(pane);
         this.#known.set(pane, { ...now, record: known, sure: false, mark: "", ...same && last.proven !== undefined && { proven: last.proven } });
       }
-      return { ...here, disputed: true, ...!known && agent.unsaid?.(terminal) != null && { unsaid: true as const }, chat: known && (last?.proven === undefined || at - last.proven < STILL_MS) ? { conversation: nameOf(known), records, record: known, agrees: false, sure: false } : null };
+      return { ...here, disputed: true, ...!known && agent.unsaid?.(terminal) != null && { unsaid: true as const }, chat: known && (last?.proven === undefined || at - last.proven < CLOSE_MS) ? { conversation: nameOf(known), records, record: known, agrees: false, sure: false } : null };
     };
     // A hook or lock can disappear between closing one conversation and opening
     // the next one. The old text still visible then cannot renew the lost proof.
@@ -135,7 +137,7 @@ export class Chats {
     // Another pane can go on quoting for much longer than the interval between
     // two looks. Neither elapsed time nor which file was written last breaks a tie.
     const elsewhere = shown && shown !== known && [...this.#known].some(([other, one]) => other !== pane && one.record === shown && one.agent === agent.id);
-    if (found.conflict || elsewhere || (fresh && !newest())) return disputed();
+    if (found.conflict || elsewhere) return disputed();
     const sameTurn = inTurn && !awaits && status !== "unknown" && last?.mark === mark;
     const record = shown ?? (sameTurn || (inTurn && last?.busy && just) ? known : undefined);
     const agreed = shown !== undefined && !awaits && !found.ahead, sure = agreed || (sameTurn && record === known && last?.sure === true);
@@ -153,6 +155,13 @@ export class Chats {
   async read(pane: string, { conversation, before, after, once }: From = {}): Promise<Chat> {
     if (!once) this.#watch(pane);
     const { terminal, agent, unsaid, begun, chat: selected, ...found } = await this.find(pane), chat = found.disputed ? null : selected, end = endOf(terminal), later = this.later.get(pane);
+    if (found.disputed && selected) {
+      const prior = this.#pages.get(pane);
+      if (prior && prior.conversation === selected.conversation && this.#known.get(pane)?.proven !== undefined) {
+        if (conversation === prior.conversation && after !== undefined) return { ...prior, entries: [], before: null, after, fresh: false };
+        return prior;
+      }
+    }
     // nothing is said where a limit that it met since then lasts longer
     const waits = later && chat?.conversation === later.conversation && ((await limitOf(chat, later.entry))?.opens ?? Infinity) < later.at;
     const beside = {
@@ -162,7 +171,12 @@ export class Chats {
     if (unsaid) return { from: "record", conversation: begun ?? null, fresh: true, entries: [], before: null, after: null, ...ran(agent, terminal), ...beside };
     if (!chat) return { from: "screen", conversation: null, fresh: true, entries: [{ type: "text", id: "terminal", at: null, text: words(terminal) }], before: null, after: null, ...ran(agent, terminal), ...beside };
     const { runs, ...told } = await page(chat.records, chat.record, { conversation, before, after });
-    return { ...told, ...before === undefined || told.fresh ? ran(agent, terminal, runs, told.fresh) : {}, ...beside };
+    const result: Chat = { ...told, ...before === undefined || told.fresh ? ran(agent, terminal, runs, told.fresh) : {}, ...beside };
+    if (told.fresh && this.#known.get(pane)?.proven !== undefined && this.selection(pane) === told.conversation) {
+      if (this.#pages.size >= WATCHED && !this.#pages.has(pane)) this.#pages.delete(this.#pages.keys().next().value!);
+      this.#pages.set(pane, result);
+    }
+    return result;
   }
 
   #watch(pane: string): void { this.#watched = [pane, ...this.#watched.filter((other) => other !== pane)].slice(0, WATCHED); }
@@ -188,15 +202,23 @@ export class Chats {
     return ran(agent, terminal, chat?.sure ? (await chat.records.read(chat.record))!.runs : undefined).runs ?? {};
   }
 
-  /** Recheck outside all display caches. For a terminal-only action the
-   * question and the process are its target, but a disputed chat is never one. */
+  /** A reader overtaking this check matters only if it found something else.
+   * A terminal-only action names no record: its target is the pane's process. */
   async hasLeft(pane: string, conversation?: string | null, said = ""): Promise<boolean> {
     const before = this.#known.get(pane);
-    if (conversation === undefined && !before) return false;
-    const intended = conversation ?? this.selection(pane);
+    if (conversation === undefined && !before) return await this.runtime.state(pane) === null;
     const { agent, processes, chat, disputed, begun } = await this.find(pane, said, true);
-    if (!agent || disputed || (before && (agent.id !== before.agent || processes[0]?.pid !== before.pid))) return true;
-    return !!intended && (chat ? !chat.sure || chat.conversation !== intended : begun !== intended);
+    if (!agent) return true;
+    const current = this.#known.get(pane);
+    for (const at of [before, current]) if (at && (agent.id !== at.agent || processes[0]?.pid !== at.pid)) return true;
+    const selected = chat?.sure ? chat.conversation : begun;
+    if (!conversation) {
+      // A screen without a record is still its own terminal. Do not adopt a
+      // different selection that appeared while the action was in flight.
+      const prior = before?.begun ?? (before?.sure && before.record ? nameOf(before.record) : undefined);
+      return selected !== prior || (current !== undefined && (this.selection(pane) || undefined) !== selected);
+    }
+    return !!disputed || selected !== conversation || (current !== undefined && this.selection(pane) !== conversation);
   }
 
   /** The model that its record says it runs, and which conversation that is; null where it is not certain that this is its own. */
@@ -230,7 +252,9 @@ export class Chats {
    * is to go on by itself; and its record, where that is certain. `unsaid`: nobody has said anything there yet.
    */
   async closes(pane: string): Promise<{ goesOn: boolean | "unknown"; record: string | undefined; unsaid: boolean }> {
-    const { terminal, agent, processes, unsaid, chat } = await this.find(pane), end = endOf(terminal), told = chat && await chat.records.work?.(chat.record, true), since = chat ? await this.#startOf(pane, processes) : 0;
+    const { terminal, agent, processes, unsaid, chat, disputed } = await this.find(pane);
+    if (disputed) return { goesOn: "unknown", record: undefined, unsaid: false };
+    const end = endOf(terminal), told = chat && await chat.records.work?.(chat.record, true), since = chat ? await this.#startOf(pane, processes) : 0;
     const { background } = told?.goesOn(since) ?? {}, runs = told?.tasks(since).some(({ state }) => state === "runs");
     const goesOn = runs || background === true || told?.rings(since) || this.later.has(pane) || agent?.staysPut?.(end) || agent?.leaves?.(end) || agent?.background?.shown?.(terminal);
     // of an agent whose record says nothing of such work nobody can say that there is none
@@ -261,7 +285,7 @@ export class Chats {
 
   /** What its agent has beside its answer, by its record; with `pages` also those it put on the web, and with `steps` what its helpers do now. What ended a day ago nobody asks for. */
   async work(pane: string, { pages: wanted = false, steps = false } = {}): Promise<Work> {
-    const { processes, chat } = await this.find(pane), told = await chat?.records.work?.(chat.record, true), now = Date.now();
+    const { processes, chat } = await this.find(pane), told = chat?.sure && await chat.records.work?.(chat.record, true), now = Date.now();
     if (!chat || !told) return { tasks: [], plan: [] };
     const tasks = (await this.#tasksOf(pane, processes, chat)).filter(({ state, ended }) => state === "runs" || (ended ?? now) > now - RECENT_MS);
     const pages = wanted ? await chat.records.pages?.(chat.record) ?? [] : [];
@@ -324,15 +348,19 @@ export class Chats {
    * properties of one conversation, even where the runtime's mark stayed put. */
   selection(pane: string): string {
     const known = this.#known.get(pane);
-    return known?.sure && known.record ? nameOf(known.record) : "";
+    return known?.begun ?? (known?.sure && known.record ? nameOf(known.record) : "");
   }
 
   /** By pane, what changes with its chat, for those of `panes` whose chat was read last; what is known of others is dropped. */
   async marks(panes: readonly string[]): Promise<Map<string, string>> {
-    for (const known of [this.#known, this.#still, this.#ends, this.#starts]) for (const pane of known.keys()) if (!panes.includes(pane)) known.delete(pane);
+    for (const known of [this.#known, this.#still, this.#ends, this.#starts, this.#pages]) for (const pane of known.keys()) if (!panes.includes(pane)) known.delete(pane);
     const marks = await Promise.all(this.#watched.filter((pane) => panes.includes(pane)).map(async (pane) => {
       // a pane that ends just now has none
-      const mark = await this.find(pane).then(async ({ terminal, agent, program, begun, chat, disputed }) => chat && !disputed ? [chat.conversation, await chat.records.mark(chat.record), this.later.get(pane)?.at, agent?.staysPut?.(endOf(terminal)), agent?.readsNow?.(endOf(terminal), ["Bash"]), ...agent?.models ? [program, JSON.stringify(ran(agent, terminal))] : []].join(".") : [Bun.hash(terminal).toString(36), ...begun === undefined ? [] : [begun], ...agent?.models ? [program] : []].join(".")).catch(() => null);
+      const mark = await this.find(pane).then(async ({ terminal, agent, program, begun, chat, disputed }) => {
+        // Even a motionless terminal needs an update when the grace period ends.
+        if (disputed && chat && this.#pages.get(pane)?.conversation === chat.conversation) return `held.${chat.conversation}`;
+        return chat && !disputed ? [chat.conversation, await chat.records.mark(chat.record), this.later.get(pane)?.at, agent?.staysPut?.(endOf(terminal)), agent?.readsNow?.(endOf(terminal), ["Bash"]), ...agent?.models ? [program, JSON.stringify(ran(agent, terminal))] : []].join(".") : [Bun.hash(terminal).toString(36), ...begun === undefined ? [] : [begun], ...agent?.models ? [program] : []].join(".");
+      }).catch(() => null);
       return mark === null ? [] : [[pane, mark] as const];
     }));
     return new Map(marks.flat());
@@ -375,8 +403,11 @@ async function limitOf({ records, record }: Shown, since?: string): Promise<{ en
 /** Where a terminal has its line for messages, and what stands around that. In one that is higher than its chat is long, rows without anything part the two. */
 const endOf = (terminal: string): string => terminal.trimEnd().replace(/\n\s*\n/g, "\n\n").split("\n").slice(-END).join("\n");
 
+/** A new thread already has a store and an id. The date and segment of
+ * the rollout are only known after the first write, and can change again. */
+const ROLLOUT = /[/\\]sessions[/\\]\d{4}[/\\]\d\d[/\\]\d\d[/\\]rollout-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-([a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})(?:_[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})?\.jsonl$/i;
 /** What a conversation is called, by its record. Pi, and what is made from it, put the time of the first message before the id in its name, which nobody knows before that. */
-export const nameOf = (record: string): string => Bun.hash(record.replace(/(?<=[/\\])\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z_(?=[^/\\]+\.jsonl$)/, "")).toString(36);
+export const nameOf = (record: string): string => Bun.hash(record.replace(ROLLOUT, "#$1").replace(/(?<=[/\\])\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z_(?=[^/\\]+\.jsonl$)/, "")).toString(36);
 
 /** A host check and the program's own live selection are both stronger than
  * text. In particular, a launch argument and a session reported by a shared

@@ -1,4 +1,4 @@
-import { expect, it } from "bun:test";
+import { expect, it, setSystemTime } from "bun:test";
 import type { Agent, Claim, Records } from "../agents/agent.ts";
 import { AGENTS } from "../agents/index.ts";
 import type { Status } from "../protocol/v1.ts";
@@ -20,26 +20,31 @@ function trial(agent: Agent, count: number) {
   const all = Array.from({ length: count }, (_, i) => `${home}/order-${i}.jsonl`), [a, b] = all as [string, string];
   const shown = (file: string): string[] => file === a ? lines("alpha") : [`Work on ${file}`, ...paths(file)];
   const typed: [string, Input][] = [];
-  let terminal = shown(a), proof: Claim, status: Status = "idle", pid = 1, calls = 0;
+  let terminal = shown(a), draft = "", proof: Claim, status: Status = "idle", pid = 1, calls = 0;
   const files: Records = {
     ...agent.records!, of: async () => all, mark: async () => "0",
     own: async () => proof,
     read: async (file) => { calls++; return { shown: shown(file), entries: [{ type: "text", text: file, at: 1, id: "1" }], before: null, after: "2" }; },
     about: async (file) => ({ folder: home, resume: file, title: file, at: 1 }),
   };
+  delete files.work;
   const none = (): never => { throw new Error("Only reads and keys"); };
   const runtime: Runtime = {
     kind: "herdr-core", read: none, change: none, open: none, watched: none, seen: none,
     running: async () => ({ folder: home, session: null, processes: [{ pid, argv: [agent.id] }] }),
-    state: async () => ({ agent: agent.id, mark: "1", since: null, status }),
+    state: async () => ({ agent: agent.id, mark: String(typed.length), since: null, status }),
     screen: async () => terminal.join("\n"), history: async () => terminal.join("\n"),
-    type: async (pane, input) => { typed.push([pane, input]); throw new Error("A disputed conversation must receive no input"); },
+    type: async (pane, input) => {
+      typed.push([pane, input]);
+      draft = "text" in input ? input.text : "";
+      if (!draft) status = "idle";
+    },
   };
   const original = { ...agent };
   // Use the real record selection and delivery paths with deterministic controls.
   // The programs' individual escape sequences are tested with their recordings.
   Object.assign(agent, {
-    records: files, input: () => "empty", written: () => "", stop: () => "esc",
+    records: files, input: () => draft ? "draft" : "empty", written: () => draft, stop: () => "esc",
     question: () => status === "blocked" ? { text: "Proceed?", about: null, many: false, write: false, options: [{ id: "yes", label: "Yes", detail: null }] } : null,
     press: () => ({ at: "yes", key: "y", last: true }),
     models: { list: async () => [{ id: "small", name: "Small", usual: null, efforts: [] }], change: () => ({ words: "/model small", done: /Model: small/ }) },
@@ -96,7 +101,7 @@ for (const agent of agents) {
         const conversation = nameOf(t.a);
         t.state("idle");
         const request = () => crypto.randomUUID();
-        for (const target of [conversation, nameOf(t.b), null]) {
+        for (const target of [conversation, nameOf(t.b)]) {
           const out = await talk.message("p", { request: request(), text: "ship it", conversation: target, files: [] });
           expect(out.result).toBe("refused");
         }
@@ -111,6 +116,13 @@ for (const agent of agents) {
           expect((await talk.stop("p", { request: request(), conversation: target })).result).toBe("refused");
         }
         expect(t.typed).toEqual([]);
+        // With no record shown, the person is addressing this very terminal.
+        // It can be written to, without a receipt naming either record.
+        t.state("idle");
+        const sent = await talk.message("p", { request: request(), conversation: null, text: "ship it", files: [] });
+        expect(sent.result).toBe("delivered");
+        expect("place" in sent && sent.place).toBeFalsy();
+        expect(t.typed.splice(0)).toEqual([["p", { text: "ship it" }], ["p", { key: "enter" }]]);
       }
       t.restart();
       t.resume();
@@ -137,7 +149,7 @@ it("rejects the last write if the foreground program has gone or changed, even w
   } finally { t.restore(); }
 });
 
-it("a late proof cannot approve a write after a newer look saw another selection in the meantime", async () => {
+it.each([true, false])("a read overtaking the final check matters only for a different selection (same: %s)", async (same) => {
   const t = trial(agents[0]!, 2);
   try {
     const chats = new Chats(t.runtime);
@@ -146,16 +158,50 @@ it("a late proof cannot approve a write after a newer look saw another selection
     const entered = Promise.withResolvers<void>(), resume = Promise.withResolvers<string>();
     let first = true;
     agents[0]!.records!.own = async () => {
-      if (!first) return t.b;
+      if (!first) return same ? t.a : t.b;
       first = false;
       entered.resolve();
       return resume.promise;
     };
-    const left = chats.hasLeft("p", conversation!);
+    const left = chats.hasLeft("p", conversation);
     await entered.promise;
-    expect((await chats.find("p")).chat?.record).toBe(t.b);
+    await chats.read("p");
     resume.resolve(t.a);
-    expect(await left).toBe(true);
-    expect(chats.selection("p")).toBe(nameOf(t.b));
+    expect(await left).toBe(!same);
+    expect(chats.selection("p")).toBe(nameOf(same ? t.a : t.b));
   } finally { t.restore(); }
+});
+
+it("keeps the last confirmed page through a brief loss and lets the terminal alone take Stop and an answer", async () => {
+  const t = trial(agents[0]!, 2);
+  try {
+    const chats = new Chats(t.runtime), q = new Questions(t.runtime, chats);
+    const talk = new Talk(t.runtime, q, chats, new Receipts(null), new Turns());
+    t.prove(t.a);
+    const first = await chats.read("p");
+    t.prove();
+    expect(await chats.read("p")).toEqual(first);
+    expect(await chats.hasLeft("p", first.conversation)).toBe(true);
+    t.prove(t.a);
+    expect(await chats.read("p")).toEqual(first);
+    t.prove(null);
+    const waiting = (await chats.marks(["p"])).get("p");
+    setSystemTime(Date.now() + 4_000);
+    expect((await chats.marks(["p"])).get("p")).not.toBe(waiting);
+    expect((await chats.read("p")).from).toBe("screen");
+    t.state("working");
+    expect((await talk.stop("p", { request: crypto.randomUUID() })).result).toBe("delivered");
+    t.state("blocked");
+    const question = (await q.look("p"))!.question!.id;
+    q.shownFor = () => 1_000;
+    expect((await talk.answer("p", { request: crypto.randomUUID(), question, options: ["yes"], text: null })).result).toBe("delivered");
+    expect(t.typed).toEqual([["p", { key: "esc" }], ["p", { key: "y" }]]);
+  } finally { setSystemTime(); t.restore(); }
+});
+
+it("keeps a new Codex thread's name through its first write and later segments, within its own store", () => {
+  const id = crypto.randomUUID(), own = nameOf(`/store#${id}`), at = `/store/sessions/2026/12/28/rollout-2026-12-28T02-00-01-${id}`;
+  expect(nameOf(at + ".jsonl")).toBe(own);
+  expect(nameOf(`${at}_${crypto.randomUUID()}.jsonl`)).toBe(own);
+  expect(nameOf(at.replace("/store/", "/copy/") + ".jsonl")).not.toBe(own);
 });
