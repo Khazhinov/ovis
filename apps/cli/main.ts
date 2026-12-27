@@ -1,6 +1,6 @@
 import { ENTRIES, type EntryName, ROOT } from "../host/platform/entries.ts";
 
-type CliEntryName = EntryName | "sdk" | "mcp";
+type CliEntryName = EntryName | "sdk" | "mcp" | "own-probe";
 
 const RUN: Record<CliEntryName, () => Promise<unknown>> = {
   serve: () => import("../host/index.ts").then((entry) => entry.serve()),
@@ -8,6 +8,7 @@ const RUN: Record<CliEntryName, () => Promise<unknown>> = {
   supervisor: () => import("../host/supervisor.ts").then((entry) => entry.runSupervisor(process.env["OVIS_SOURCE_ROOT"] || ROOT)),
   "launch-plan": () => import("../host/launch-plan.ts").then((entry) => entry.runLaunchPlan()),
   machine: () => import("../host/machine-entry.ts"),
+  "own-probe": () => import("../../trial/own-browser/own-probe.ts"),
   plugin: () => import("./plugin-entry.ts").then((entry) => entry.runPluginEntry()),
   "windows-launch": () => import("../host/windows-launch.ts"),
   "approval-hook": () => import("../host/approvals/relay.ts").then((entry) => entry.runApprovalRelay()),

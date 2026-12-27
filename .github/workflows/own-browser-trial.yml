@@ -1,0 +1,107 @@
+name: Own browser trial (temporary)
+# trial/own-browser/README.md. Not for main.
+on:
+  push:
+    branches: [trial/own-browser]
+permissions:
+  contents: read
+concurrency:
+  group: own-browser-trial
+  cancel-in-progress: true
+jobs:
+  build:
+    name: Compile for each platform, as a release does
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+          no-cache: true
+      - run: bun install --frozen-lockfile
+      - run: bash trial/own-browser/playwright.sh
+      - run: |
+          for platform in linux-arm64 darwin-arm64 darwin-x64 windows-x64; do bun scripts/build-server.ts "$platform" "out/$platform"; done
+          ls -l out/*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: trial-servers
+          path: out
+          retention-days: 1
+          compression-level: 1
+  run:
+    name: Run on ${{ matrix.platform }}
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: linux-arm64, os: ubuntu-24.04-arm }
+          - { platform: darwin-arm64, os: macos-15 }
+          - { platform: darwin-x64, os: macos-15-intel }
+          - { platform: windows-x64, os: windows-2025 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+          no-cache: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: trial-servers
+          path: out
+      - name: Does it start, and does playwright-core load in it
+        run: |
+          server="$PWD/out/${{ matrix.platform }}/ovis-server"; [ "$RUNNER_OS" = Windows ] && server="$server.exe"
+          chmod +x "$server"; for _ in 1 2 3; do "$server" own-probe import; done
+      - name: Chrome and Edge take the extension from the store (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          foreach ($browser in 'Google\Chrome', 'Microsoft\Edge') {
+            $key = "HKLM:\SOFTWARE\Policies\$browser"
+            New-Item -Path "$key\ExtensionInstallForcelist" -Force | Out-Null
+            New-ItemProperty -Path "$key\ExtensionInstallForcelist" -Name 1 -Value 'mmlmfjhmonkocbjadbfplnigmagldckm;https://clients2.google.com/service/update2/crx' -PropertyType String -Force | Out-Null
+            New-ItemProperty -Path $key -Name DeveloperToolsAvailability -Value 1 -PropertyType DWord -Force | Out-Null
+          }
+      - name: Chrome and Edge take the extension from the store (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          sudo mkdir -p "/Library/Managed Preferences"
+          for browser in com.google.Chrome com.microsoft.Edge; do
+            sudo defaults write "/Library/Managed Preferences/$browser" ExtensionInstallForcelist -array 'mmlmfjhmonkocbjadbfplnigmagldckm;https://clients2.google.com/service/update2/crx'
+            sudo defaults write "/Library/Managed Preferences/$browser" DeveloperToolsAvailability -int 1
+          done
+          sudo killall cfprefsd || true
+      - name: Windows
+        if: runner.os == 'Windows'
+        run: |
+          for browser in 'C:\Program Files\Google\Chrome\Application\chrome.exe' 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'; do
+            bun trial/own-browser/box.ts "$PWD/out/windows-x64/ovis-server.exe" "$browser" store connect direct || true
+          done
+      - name: macOS
+        if: runner.os == 'macOS'
+        run: |
+          for browser in '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge'; do
+            bun trial/own-browser/box.ts "$PWD/out/${{ matrix.platform }}/ovis-server" "$browser" store connect direct direct-socket || true
+          done
+      - name: Linux on ARM, in the Chromium of Playwright, with the extension from a folder
+        if: runner.os == 'Linux'
+        run: |
+          bun install --frozen-lockfile --ignore-scripts
+          bunx playwright-core install --with-deps chromium
+          curl -fsSL 'https://clients2.google.com/service/update2/crx?response=redirect&prodversion=159.0&acceptformat=crx3&x=id%3Dmmlmfjhmonkocbjadbfplnigmagldckm%26uc' -o "$RUNNER_TEMP/it.crx"
+          mkdir "$RUNNER_TEMP/extension"; unzip -q "$RUNNER_TEMP/it.crx" -d "$RUNNER_TEMP/extension" || [ -f "$RUNNER_TEMP/extension/manifest.json" ]
+          real=$(find "$HOME/.cache/ms-playwright" -type f -name chrome | head -1)
+          printf '#!/bin/bash\nexec "%s" --no-sandbox "$@"\n' "$real" > "$RUNNER_TEMP/browser"; chmod +x "$RUNNER_TEMP/browser"
+          xvfb-run -a bun trial/own-browser/box.ts "$PWD/out/linux-arm64/ovis-server" "$RUNNER_TEMP/browser" "$RUNNER_TEMP/extension" connect direct direct-socket
