@@ -1,4 +1,4 @@
-import { join, normalize, resolve } from "node:path";
+import { join, normalize } from "node:path";
 import { FIRST } from "../protocol/first.ts";
 import { pickSharedSettings, preferencesConflict, projectNextSettings, UPDATE_HEADER } from "../protocol/preferences.ts";
 import { statuslineRefusal, type AgentCatalogResponse, type AgentModelsResponse, type AgentSkillsChange, type AgentSkillsResponse, type AgentTabStarted, type IntegrationsResponse, type RuntimeHealth, type RuntimeName, type StatuslineState } from "../protocol/settings-agents.ts";
@@ -11,6 +11,16 @@ import { Again, type Agents, type AgentUpdate, type AgentUpdates, type AlertKey,
 import { type Browsing, ScriptedBrowser } from "./browser.ts";
 import { ScriptedTerminal, type Viewing } from "./terminal.ts";
 import { accessOf, createDevicesState, handleDevicesApi } from "./server-devices.ts";
+
+/** A path on a scripted PC, including when the PC itself runs in a browser. */
+function fileAt(folder: string, path: string): string {
+  const parts: string[] = [];
+  for (const name of (path.startsWith("/") ? path : `${folder}/${path}`).split("/")) {
+    if (name === "..") parts.pop();
+    else if (name && name !== ".") parts.push(name);
+  }
+  return "/" + parts.join("/");
+}
 
 const without = (shape: Shape, pane: string): Shape | null => {
   if ("pane" in shape) return shape.pane === pane ? null : shape;
@@ -53,6 +63,15 @@ export class ScriptedPc {
   changing: Promise<void> = Promise.resolve();
   /** By whole path, the texts on its disk. A path that begins nowhere is from the folder of its pane. */
   readonly files = new Map<string, string>();
+  /** A different tag whenever the contents change. */
+  readonly #versions = new Map<string, { text: string; tag: number }>();
+  #version(path: string, text: string): number {
+    const last = this.#versions.get(path);
+    if (last?.text === text) return last.tag;
+    const tag = (last?.tag ?? 0) + 1;
+    this.#versions.set(path, { text, tag });
+    return tag;
+  }
   /** By whole path, a page with what stands beside it put into it. */
   readonly drawn = new Map<string, string>();
   /** The addresses it was asked for, whoever did. */
@@ -172,10 +191,11 @@ export class ScriptedPc {
   /** What a page went on without. */
   readonly late: Late[] = [];
   /** What is there of each file that comes in pieces, and whose turn it is to send it. `takes`: whether the piece that begins there arrives. */
-  readonly #pieces = new Map<string, { bytes: Buffer<ArrayBuffer>; by: string; until: number }>();
+  readonly #pieces = new Map<string, { bytes: Uint8Array<ArrayBuffer>; by: string; until: number }>();
   takes?: (at: number) => Promise<boolean>;
   /** The last of them. */
-  uploaded = Buffer.alloc(0);
+  #uploaded = new Uint8Array();
+  get uploaded(): Buffer { return Buffer.from(this.#uploaded); }
   /** How often it was told that somebody looked at a pane. */
   looked = 0;
   /** What was asked of it that a device which may only watch is refused. */
@@ -394,7 +414,7 @@ export class ScriptedPc {
   async fetch(request: Request, path: string, query: URLSearchParams, behind: ReadonlyMap<string, ScriptedPc>): Promise<Response> {
     if (this.off) return new Response(null, { status: 502 });
     if (this.hung || (this.silent && path === "/v1/events")) return new Promise(() => {});
-    if (path === "/v1/events") return this.events(query, behind);
+    if (path === "/v1/events") return this.events(query, behind, request.signal);
     if (path === "/v1/look") {
       const { reader, panes } = Look.parse(await request.json());
       this.seen = panes.map(({ pc = "", pane }) => `${pc}|${pane}`);
@@ -436,7 +456,7 @@ export class ScriptedPc {
     if (path === "/v1/pin") {
       const { pin, on, before } = PinChange.parse(await request.json()), now = this.entities.get("pc") as Pc, are = (a: Pin, b: Pin): boolean => a.pc === b.pc && a.kind === b.kind && a.id === b.id, others = now.pins!.filter((one) => !are(one, pin)), at = before ? others.findIndex((one) => are(one, before)) : others.length;
       if (on && before !== undefined && (at < 0 || others.length === now.pins!.length)) return Response.json({ error: { code: "failed", message: "This is not pinned any more" } }, { status: 500 });
-      this.put({ ...now, pins: on ? others.toSpliced(at, 0, pin) : others });
+      this.put({ ...now, pins: on ? [...others.slice(0, at), pin, ...others.slice(at)] : others });
       return before === undefined ? new Response(null, { status: 204 }) : Response.json({ placed: true });
     }
     if (path === "/v1/mute") {
@@ -452,14 +472,14 @@ export class ScriptedPc {
     if (path === "/v1/stopped") {
       const asked = Again.parse(await request.json()), stopped = (this.entities.get("pc") as Pc).stopped!;
       this.typed.push(`${asked.do} ${asked.panes.join(" ")}`);
-      if (this.delayMs) await Bun.sleep(this.delayMs);
+      if (this.delayMs) await new Promise((done) => setTimeout(done, this.delayMs));
       const all = asked.panes.map((pane) => asked.do === "leave" ? { pane, result: "left" as const } : this.busy.has(pane) ? { pane, result: "refused" as const, why: "Something runs in the pane now: nothing was started." } : { pane, result: "started" as const });
       for (const { pane, result } of all) if (result === "started") this.change(pane, { agent: stopped.panes.find((one) => one.pane === pane)!.agent, status: "idle" });
       this.put({ ...this.entities.get("pc") as Pc, stopped: { ...stopped, panes: stopped.panes.filter(({ pane }) => all.some((one) => one.pane === pane && one.result === "refused") || !asked.panes.includes(pane)) } });
       return Response.json({ panes: all } satisfies Begun);
     }
     if (path === "/v1/layout") {
-      if (this.delayMs) await Bun.sleep(this.delayMs);
+      if (this.delayMs) await new Promise((done) => setTimeout(done, this.delayMs));
       await this.part(path);
       const change = Change.parse(await request.json());
       this.layouts.push(change);
@@ -474,12 +494,12 @@ export class ScriptedPc {
     const [, id, what, entry] = /^\/v1\/panes\/([^/]+)\/(answer|message|stop|now|files|(?:browser\/)?pieces|chat|commands|aside|seen|changes|model|later|find|work|lines|view)(?:\/(.+))?$/.exec(path) ?? [];
     if (!what) return new Response(null, { status: 404 });
     const pane = decodeURIComponent(id!);
-    if (this.delayMs) await Bun.sleep(this.delayMs);
+    if (this.delayMs) await new Promise((done) => setTimeout(done, this.delayMs));
     const picture = entry && /^.+\/(\d+)$/.exec(entry) && this.pictures.get(entry);
-    if (picture) return new Response(Buffer.from(picture, "base64"), { headers: { "content-type": "image/png" } });
+    if (picture) return new Response(Uint8Array.from(atob(picture), (c) => c.charCodeAt(0)), { headers: { "content-type": "image/png" } });
     if (what === "chat" && entry === "search") {
       const all = this.chats.get(pane) ?? [], words = query.get("words")!, end = Number(query.get("before") ?? all.length), start = Math.max(0, end - this.page);
-      const finds = all.slice(start, end).toReversed().flatMap((entry): Finds["finds"] => {
+      const finds = all.slice(start, end).reverse().flatMap((entry): Finds["finds"] => {
         // as a PC does: also over the end of a line and where a word is bold, but not in what an agent said on its way
         const text = isSaid(entry) && !(entry.type === "text" && entry.update) ? entry.text.replaceAll("**", "").replace(/\s+/g, " ") : "", at = text.toLowerCase().indexOf(words.toLowerCase());
         return at < 0 ? [] : [{ entry: entry.id, end: query.get("before"), mine: entry.type === "user", at: entry.at, lead: text.slice(0, at), words: text.slice(at, at + words.length), rest: text.slice(at + words.length) }];
@@ -528,19 +548,24 @@ export class ScriptedPc {
       return new Response(null, { status: 204 });
     }
     if (what.endsWith("pieces")) {
-      const [name, of, by, at, size] = ["name", "of", "by", "at", "size"].map((key) => query.get(key)!) as [string, string, string, string | null, string], known = this.#pieces.get(of) ?? { bytes: Buffer.alloc(0), by, until: 0 }, wait = known.until - Date.now();
+      const [name, of, by, at, size] = ["name", "of", "by", "at", "size"].map((key) => query.get(key)!) as [string, string, string, string | null, string], known = this.#pieces.get(of) ?? { bytes: new Uint8Array(), by, until: 0 }, wait = known.until - Date.now();
       if (known.by !== by && wait > 0) return Response.json({ there: known.bytes.length, waits: Math.min(wait, 200) } satisfies Piece);
       this.#pieces.set(of, Object.assign(known, { by, until: Infinity }));
       const ends = (): void => { known.until = Date.now() + 500; };
       request.signal.addEventListener("abort", ends);
-      const bytes = Buffer.from(await request.arrayBuffer()), arrives = at === null || await this.takes?.(Number(at)) !== false;
+      const bytes = new Uint8Array(await request.arrayBuffer()), arrives = at === null || await this.takes?.(Number(at)) !== false;
       ends();
       // a piece that is lost on its way is sent again
       if (!arrives) return new Response(null, { status: 503 });
-      if (known.bytes.length === Number(at)) known.bytes = Buffer.concat([known.bytes, bytes]);
+      if (known.bytes.length === Number(at)) {
+        const all = new Uint8Array(known.bytes.length + bytes.length);
+        all.set(known.bytes);
+        all.set(bytes, known.bytes.length);
+        known.bytes = all;
+      }
       const there = known.bytes.length;
       if (at === null || there < Number(size)) return Response.json({ there } satisfies Piece);
-      this.uploaded = known.bytes;
+      this.#uploaded = known.bytes;
       this.uploads.push({ name, size: there });
       return Response.json({ there, path: `${what === "pieces" ? "/shop/.ovis" : "/lent"}/${name}` } satisfies Piece);
     }
@@ -600,7 +625,7 @@ export class ScriptedPc {
 
   async #file(request: Request, query: URLSearchParams): Promise<Response> {
     if (this.unanswered?.(query)) return Response.json({ error: { code: "machine_unavailable", message: "The connection to the PC was interrupted" } }, { status: 503 });
-    const folder = (this.entities.get(`pane:${query.get("pane")}`) as Pane | undefined)?.folder ?? "/", path = resolve(folder, query.get("path")!), text = (query.has("page") ? this.drawn.get(path) : undefined) ?? this.files.get(path);
+    const folder = (this.entities.get(`pane:${query.get("pane")}`) as Pane | undefined)?.folder ?? "/", path = fileAt(folder, query.get("path")!), text = (query.has("page") ? this.drawn.get(path) : undefined) ?? this.files.get(path);
     const none = (status: number, code: string): Response => Response.json({ error: { code, message: code } }, { status });
     // as a PC: no browser keeps it, and what was packed on its way has a weak tag
     const strong = (tag: string | null | undefined): string | undefined => tag?.replace(/^W\//, "");
@@ -616,7 +641,7 @@ export class ScriptedPc {
       if ([...this.files.keys()].some((file) => file === path || file.startsWith(`${path}/`) || path.startsWith(`${file}/`))) return none(409, "exists");
       // a folder stands here by what is in it, and this is hidden
       this.files.set(query.has("folder") ? `${path}/.made` : path, "");
-      return new Response(null, { status: 201, headers: { etag: `"${Bun.hash("")}"` } });
+      return new Response(null, { status: 201, headers: { etag: `"${this.#version(path, "")}"` } });
     }
     if (text === undefined) {
       const named = query.get("named"), all = [...this.files.keys()], letters = all.filter((file) => file.normalize("NFC") === path.normalize("NFC"));
@@ -624,11 +649,11 @@ export class ScriptedPc {
         : all.filter((file) => file.startsWith(`${folder}/`) && file.normalize("NFC").endsWith(`/${named.normalize("NFC")}`));
       const below = [...this.files.keys()].filter((file) => file.startsWith(`${path}/`)).map((file) => file.slice(path.length + 1));
       const names = [...new Set(below.map((file) => file.split("/")[0]!))], entries = names.map((name) => ({ name, folder: !below.includes(name), size: 1, changed: 0 }));
-      return names.length > 0 ? send({ "content-type": "application/json", allow: this.locked.has(path) ? "GET" : "GET, PUT", etag: `W/"${Bun.hash(names.join("/"))}"` }, JSON.stringify({ path, cut: false, entries: entries.sort((a, b) => Number(b.folder) - Number(a.folder)) } satisfies Folder))
+      return names.length > 0 ? send({ "content-type": "application/json", allow: this.locked.has(path) ? "GET" : "GET, PUT", etag: `W/"${this.#version(path, names.join("/"))}"` }, JSON.stringify({ path, cut: false, entries: entries.sort((a, b) => Number(b.folder) - Number(a.folder)) } satisfies Folder))
         : files.length === 1 && query.has("meant") ? await this.#file(request, new URLSearchParams({ pane: query.get("pane") ?? "", path: files[0]! }))
         : Response.json({ error: { code: "not_found", message: "not_found", files: files.slice(0, 10), ...files.length > 10 && { more: true } } } satisfies Failure, { status: 404 });
     }
-    const tag = (text: string): string => `"${Bun.hash(text)}"`;
+    const tag = (text: string): string => `"${this.#version(path, text)}"`;
     if (request.method === "PUT") {
       if (strong(request.headers.get("if-match")) !== tag(text)) return none(412, "changed");
       this.files.set(path, await request.text());
@@ -749,7 +774,7 @@ export class ScriptedPc {
   }
 
   /** What it tells, and what each PC `behind` it does. */
-  events(query: URLSearchParams, all: ReadonlyMap<string, ScriptedPc>): Response {
+  events(query: URLSearchParams, all: ReadonlyMap<string, ScriptedPc>, signal?: AbortSignal): Response {
     const behind = query.has("others") ? all : new Map<string, ScriptedPc>(), page = query.get("reader") ?? "";
     const encoder = new TextEncoder(), ends: (() => void)[] = [], since = performance.now();
     let end = (): void => {};
@@ -765,7 +790,9 @@ export class ScriptedPc {
         ends.push(() => { look([]); if (this.#pages.get(page) === look) this.#pages.delete(page); });
         const pulse = setInterval(() => { if (!this.hung) stream.enqueue(encoder.encode(":\n\n")); }, 1_000);
         end = () => { clearInterval(pulse); for (const leave of ends) leave(); };
-        ends.push(this.#listen({ tell, end: () => { end(); stream.close(); } }));
+        const close = (): void => { end(); stream.close(); };
+        signal?.addEventListener("abort", close);
+        ends.push(() => signal?.removeEventListener("abort", close), this.#listen({ tell, end: close }));
         for (const [id, pc] of behind) if (pc !== this) {
           let away: "" | "on" | "off" | "update" = "", leave = (): void => {};
           const look = (): void => {
@@ -794,6 +821,13 @@ export class ScriptedPc {
   #tell(event: Event): void { for (const reader of this.#readers) reader.tell(event); }
 }
 
+/** Where a /v1 request goes, whether it comes in over a connection or from the demo page itself. */
+export function destination(pathname: string) {
+  const [, other, path] = /^(?:\/pc\/([^/]+))?(\/v1\/.*)$/.exec(pathname) ?? [];
+  const [, looksAt, what] = /^\/v1\/panes\/([^/]+)\/(terminal|browser)$/.exec(path ?? "") ?? [];
+  return { other, path, looksAt, what };
+}
+
 const ENTRY = /(<script type="module"[^>]* src=")([^"]+)"/, BEFORE = "/next/assets/before.js";
 /** The built client and the scripted PCs behind one address, as an Ovis serves them: the first is the PC itself, the others are at /pc/:id. */
 export function serve(pcs: () => ReadonlyMap<string, ScriptedPc>, dist: string, port = 0, first = false): ReturnType<typeof Bun.serve> {
@@ -810,10 +844,10 @@ export function serve(pcs: () => ReadonlyMap<string, ScriptedPc>, dist: string, 
     async fetch(request, server) {
       const { pathname, search, searchParams } = new URL(request.url);
       pcs().get("")!.came.push(pathname + search);
-      const [, other, path] = /^(?:\/pc\/([^/]+))?(\/v1\/.*)$/.exec(pathname) ?? [];
+      const { other, path, looksAt, what } = destination(pathname);
       // whoever is out gets in to none of the PCs behind this one either, by no way
       if (path && pcs().get("")!.dev.signedOut && !pcs().get("")!.off) return Response.json({ error: { code: "token_required", message: "Sign in to use this PC" } }, { status: 401 });
-      const [, looksAt, what] = /^\/v1\/panes\/([^/]+)\/(terminal|browser)$/.exec(path ?? "") ?? [], pc = looksAt && pcs().get(other ?? ""), pane = decodeURIComponent(looksAt ?? "");
+      const pc = looksAt && pcs().get(other ?? ""), pane = decodeURIComponent(looksAt ?? "");
       if (pc) return !pc.off && server.upgrade(request, { data: { ...what === "browser" ? { browser: pc.browser(pane) } : { terminal: pc.terminal(pane) }, query: searchParams } }) ? undefined : new Response(null, { status: 502 });
       // an Ovis from before these screens answers with its page whatever it does not know
       if (pathname === "/" && pcs().get("")!.old) return new Response("<!doctype html><title>Ovis</title>The earlier screens", { headers: { "content-type": "text/html" } });

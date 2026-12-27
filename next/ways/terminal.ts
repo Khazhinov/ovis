@@ -23,6 +23,7 @@ export class ScriptedTerminal {
   opened = 0;
   /** What was typed, all in one. Backspace and the like are in it too. */
   typed = "";
+  onType?: (input: string) => void;
   /** The size it has, which somebody on a PC gave it. */
   grid = { columns: 100, rows: 30 };
   /** Another program holds it, and gives it its size. */
@@ -117,7 +118,9 @@ export class ScriptedTerminal {
     } else if (!this.types) this.refused++;
     else if (!this.deaf) {
       now.typed += message.length;
-      this.typed += new TextDecoder().decode(message);
+      const input = new TextDecoder().decode(message);
+      this.typed += input;
+      this.onType?.(input);
       if (!this.quiet) wire.send(JSON.stringify({ type: "typed", bytes: now.typed } satisfies TerminalWord));
     }
   }
