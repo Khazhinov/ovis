@@ -9,7 +9,7 @@ export function socket(terminal: ScriptedTerminal, query: URLSearchParams): WebS
     send(message: string | Uint8Array) {
       queueMicrotask(() => { if (client.readyState === 1) terminal.message(wire, message); });
     },
-    close() { client.readyState = 3; terminal.close(wire); },
+    close: () => { client.readyState = 3; terminal.close(wire); },
   };
   const wire = {
     data: { terminal, query }, close: client.close, terminate: client.close,

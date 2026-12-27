@@ -33,9 +33,10 @@ const patch = `diff --git a/order.ts b/order.ts
 function shell(terminal: ScriptedTerminal): void {
   const prompt = "\x1b[36mmarket\x1b[0m $ ";
   terminal.print(`${w.demo} · ${w.hint}\r\n\r\n${prompt}`);
+  const escape = "\x1b", control = new RegExp(escape + "\\[[0-9;?]*[a-zA-Z~]", "g");
   let line = "";
   terminal.onType = (input) => {
-    for (const key of input.replace(/\x1b\[[\d;?]*[a-zA-Z~]/g, "")) {
+    for (const key of input.replace(control, "")) {
       if (key === "\r" || key === "\n") {
         const command = line.trim();
         const answer = command === "ls" ? "README.md  order.ts" : command === "pwd" ? folder
@@ -44,7 +45,7 @@ function shell(terminal: ScriptedTerminal): void {
         terminal.print("\r\n" + (answer ? answer.replaceAll("\n", "\r\n") + "\r\n" : "") + prompt);
         line = "";
       } else if (key === "\x7f" || key === "\b") {
-        if (line) { terminal.print("\b \b"); line = [...line].slice(0, -1).join(""); }
+        if (line) { terminal.print("\b \b"); line = line.replace(/.$/u, ""); }
       } else if (key === "\x03") { terminal.print("^C\r\n" + prompt); line = ""; }
       else if (key >= " " && line.length < 1024) { line += key; terminal.print(key); }
     }
