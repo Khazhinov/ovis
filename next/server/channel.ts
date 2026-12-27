@@ -94,7 +94,7 @@ const Kept = z.object({
   /** Its process, and when that began. */
   began: z.optional(z.object({ pid: z.number(), born: z.number() })),
   /** What was known at a place in what it says: whoever starts anew reads on from there. */
-  from: z.optional(z.object({ file: z.number(), at: z.number(), /** In the middle of a line that is let go. */ skips: z.optional(z.boolean()), works: z.boolean(), asks: z.array(Asked), message: z.optional(Message), words: z.nullable(z.object({ part: z.number(), text: z.string(), over: z.exactOptional(z.boolean()) })) })),
+  from: z.optional(z.object({ file: z.number(), at: z.number(), /** In the middle of a line that is let go. */ skips: z.optional(z.boolean()), works: z.boolean(), asks: z.array(Asked), /** As `#uses`. */ uses: z.optional(z.record(z.string(), z.string())), message: z.optional(Message), words: z.nullable(z.object({ part: z.number(), text: z.string(), over: z.exactOptional(z.boolean()) })) })),
   /** The requests that were answered since, and what was said so far to one that asks several things. */
   answered: z.optional(z.array(z.string())),
   /** Answers that were never finished, as their program ended. `place`: how long the record was then. `text`: what the record has not. `line`: where the last line there has it after all, but no end, without which nobody reads it: Claude ends that line once it goes on. `stopped`: somebody wanted it so. */
@@ -197,6 +197,7 @@ export class Channel {
       this.#whole = { file: from.file, at: from.at };
       if (from.skips) this.#long = MOST_LINE + 1;
       this.#asks = from.asks.filter(({ id }) => !answered?.includes(id));
+      for (const [id, use] of Object.entries(from.uses ?? {})) this.#uses.set(id, use);
     }
     this.#read();
     if (this.#lives() && !this.#isBroken) {
@@ -708,7 +709,7 @@ sh -c 'echo $$ > "$D/pid"; exec claude "$@"' claude -p --input-format stream-jso
   /** Writes down how far all was read, and takes away the files that are needed no more; what does not go now is tried again. */
   #tidy(): void {
     if (this.#isUnsaved) this.#keep({});
-    if (this.#gone < this.#whole.file && this.#keep({ from: { ...this.#whole, ...this.#long > MOST_LINE && { skips: true }, works: this.#works, asks: [...this.#asks], message: this.#message, words: this.words }, answered: [] })) this.#gone = this.#whole.file;
+    if (this.#gone < this.#whole.file && this.#keep({ from: { ...this.#whole, ...this.#long > MOST_LINE && { skips: true }, works: this.#works, asks: [...this.#asks], ...this.#uses.size > 0 && { uses: Object.fromEntries(this.#uses) }, message: this.#message, words: this.words }, answered: [] })) this.#gone = this.#whole.file;
     if (this.#gone === 0) return;
     try { for (const name of readdirSync(this.#run)) if (/^\d+$/.test(name) && Number(name) < this.#gone) try { rmSync(this.#said(Number(name)), { force: true }); } catch { /* the next time */ } } catch { /* it has ended, and its folder with it */ }
   }

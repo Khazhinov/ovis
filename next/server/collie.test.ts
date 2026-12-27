@@ -272,6 +272,28 @@ runs("takes a yes back with the request or the turn that it was said to", async 
   expect(begun).toEqual([]);
 }, 10_000);
 
+runs("knows after a restart which request a yes was said to: what is taken back begins nothing, and what is called for begins", async () => {
+  const { program, collie, talk, first } = there(), begun: string[] = [], work = (name: string) => ({ name, agent: "codex", work: "Mend it" });
+  const call = (id: string) => ({ type: "control_request", request_id: `call-${id}`, request: { subtype: "mcp_message", server_name: "ovis", message: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "hand_on", arguments: work(id), _meta: { "claudecode/toolUseId": `use-${id}` } } } } });
+  for (const id of ["a", "b"]) {
+    program.says(program.asks(id, "mcp__ovis__hand_on", work(id)));
+    await talk.answer(COLLIE, { request: `yes-${id}`, question: (await first()).id, options: ["yes"], text: null });
+    await program.hears(1);
+  }
+  // from here on the next one reads
+  program.turns();
+  program.says({ type: "system", subtype: "status" });
+  await until(() => JSON.parse(readFileSync(join(program.folder, "session.json"), "utf8")).from?.file > 0);
+  await collie.stop();
+  const next = new Collie(runtimeOf([program.called(), program.home]), program.place);
+  open.push(() => next.stop());
+  next.hands(async ({ name }) => { begun.push(name); return "w9:p1"; });
+  program.says({ type: "control_cancel_request", request_id: "a" }, call("a"), call("b"));
+  const said = await program.hears(2);
+  expect(said.find(({ response }) => response.request_id === "call-a")).toMatchObject({ response: { response: { mcp_response: { result: { isError: true } } } } });
+  expect(begun).toEqual(["b"]);
+}, 10_000);
+
 runs("still asks before it hands anything on where the person says something in the middle of the news, and no more once that is over", async () => {
   const { program, collie } = there();
   await collie.stop();
