@@ -1,0 +1,16 @@
+<style>
+  body { --bar: calc(38px + env(safe-area-inset-top, 0px)); }
+  body #root { --top: 0px; height: calc(var(--height, 100vh) - var(--bar)); }
+  #demo { display: flex; gap: 12px; align-items: center; height: var(--bar); padding: env(safe-area-inset-top, 0px) max(14px, env(safe-area-inset-right)) 0 max(14px, env(safe-area-inset-left)); background: #201c16; color: #eee6d8; font-size: 13px; white-space: nowrap; }
+  #demo b, #demo a, #demo button { color: #ffbe60; font-weight: 600; }
+  #demo select { margin-left: auto; cursor: pointer; }
+  #demo option { color: #201c16; background: white; }
+  #demo small { display: none; font-size: inherit; }
+  @media (max-width: 800px) { #demo span { display: none; } #demo small { display: block; } }
+  @media (max-width: 375px) { #demo { gap: 6px; font-size: 12px; } }
+</style>
+<div id="demo" role="banner">
+  <b></b><span></span><small></small>
+  <select><option value="en">English</option><option value="ko">한국어</option><option value="ja">日本語</option><option value="zh">简体中文</option></select>
+  <a href="https://ovis.sh/" hidden></a><button type="button" hidden></button>
+</div>
