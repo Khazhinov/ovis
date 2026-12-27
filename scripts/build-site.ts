@@ -22,12 +22,7 @@ for (const [from, to] of copies) {
 }
 writeFileSync(join(out, ".nojekyll"), "");
 
-const demo = join(out, "demo");
-buildDemo(demo);
-// The earlier iframe was also linked directly. Keep its bookmarks without a second copy of the assets.
-mkdirSync(join(demo, "app"), { recursive: true });
-writeFileSync(join(demo, "app", "index.html"), `<!doctype html><meta charset="utf-8"><meta name="robots" content="noindex">
-<title>Ovis demo</title><script>location.replace("../" + location.search + location.hash)</script><a href="../">Ovis demo</a>`);
+buildDemo(join(out, "demo"), true);
 
 const files = new Bun.Glob("**/*").scanSync({ cwd: out, dot: true });
 let bytes = 0;

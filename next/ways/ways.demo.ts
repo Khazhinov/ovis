@@ -9,14 +9,14 @@ export const DEMO_WAYS: Ways = {
   "the public demo takes answers and keys without a PC and forgets them on reload": { async walk({ page }) {
     const dir = mkdtempSync(join(tmpdir(), "ovis-demo-")), origin = "https://demo.invalid", outside: string[] = [];
     try {
-      const build = Bun.spawn([process.execPath, "next/demo/build.ts", dir], { stdout: "inherit", stderr: "inherit" });
+      const build = Bun.spawn([process.execPath, "next/demo/build.ts", dir, "--site"], { stdout: "inherit", stderr: "inherit" });
       equal(await build.exited, 0);
       page.on("websocket", (socket) => outside.push(socket.url()));
       await page.route("**/*", async (route) => {
         const request = route.request(), { origin: host, pathname, search } = new URL(request.url());
-        const name = pathname.slice("/demo/".length) || "index.html", path = join(dir, name);
+        const name = pathname.slice("/demo/".length) + (pathname.endsWith("/") ? "index.html" : ""), path = join(dir, name);
         if (host === origin && pathname.startsWith("/demo/") && request.method() === "GET" &&
-            (!search || name === "index.html") && await Bun.file(path).exists()) return route.fulfill({ path });
+            (!search || name.endsWith("index.html")) && await Bun.file(path).exists()) return route.fulfill({ path });
         outside.push(request.url());
         return route.abort();
       });
@@ -35,10 +35,13 @@ export const DEMO_WAYS: Ways = {
       await order.tap();
       const yes = page.locator(".option").first();
       await tap(yes);
-      await see(page.getByText(/Pushed .*for review/));
+      await yes.waitFor({ state: "hidden" });
       await box(page).fill("Please continue");
-      await page.getByRole("button", { name: "Send", exact: true }).tap();
+      await box(page).press("Control+Enter");
+      await see(page.getByText(/Pushed .*for review/));
       await see(page.getByText(/This is a scripted reply/));
+      await box(page).fill("see @ord");
+      await see(page.getByRole("option").filter({ hasText: "order.ts" }));
       await page.reload();
       await see(yes);
       equal(await page.getByText("Please continue").count(), 0);
@@ -54,8 +57,36 @@ export const DEMO_WAYS: Ways = {
       await page.keyboard.type("pwd");
       await page.keyboard.press("Enter");
       await printed("/home/demo/market");
+      await page.getByRole("button", { name: "New tab", exact: true }).click();
+      await page.waitForURL(/pane\/new\d+\/terminal$/);
+      await printed("market $");
+      await page.locator("section.terminal textarea").first().focus();
+      await page.keyboard.type("bun test");
+      await page.keyboard.press("Enter");
+      await printed("12 pass");
+      await page.locator('a[href$="#/settings"]').first().click();
+      const settings = page.getByRole("dialog", { name: "Settings", exact: true });
+      const dark = settings.getByRole("radiogroup", { name: "Theme", exact: true }).getByRole("radio", { name: "Dark" });
+      await dark.click();
+      await Bun.sleep(900); // past the shared settings write
+      equal(await dark.getAttribute("aria-checked"), "true");
+      equal(await settings.getByRole("alert").count(), 0);
+      await settings.getByRole("combobox", { name: "Language" }).click();
+      await page.getByRole("listbox").getByRole("option", { name: "日本語" }).click();
+      await settings.getByRole("button", { name: "Reload app" }).click();
+      await see(page.locator('html[lang="ja"]'));
       deepEqual(await saved(), before);
-      for (const [lang, title] of [["ko", "주문 중복 막기"], ["zh", "防止重复下单"], ["ja", "二重注文を防ぐ"]] as const) {
+      for (const width of [1280, 390]) {
+        await page.setViewportSize({ width, height: 844 });
+        await page.goto(origin + "/demo/app/?lang=ko&other=ignored");
+        if (width === 390) await order.tap();
+        await see(yes);
+        equal(page.url(), origin + "/demo/?lang=ko#/pane/order");
+        await page.reload();
+        await see(yes);
+        equal((await yes.innerText()).includes("예"), true);
+      }
+      for (const [lang, title] of [["zh", "防止重复下单"], ["ja", "二重注文を防ぐ"]] as const) {
         await page.goto(origin + "/demo/?lang=" + lang);
         await see(page.getByText(title, { exact: true }));
         equal(await page.locator("#demo select").inputValue(), lang);
