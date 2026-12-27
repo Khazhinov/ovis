@@ -227,7 +227,7 @@ export interface Picture { type: string; data: string }
 
 /** One file or database row, an identified but unwritten conversation, a
  * conflict (null), or no evidence (undefined). */
-export type Claim = string | { begun: string } | null | undefined;
+export type Claim = string | { path: string; as: string } | { begun: string } | null | undefined;
 
 export interface Records {
   /** Records that may be the pane's, likeliest first. Which one it is, the screen decides: `read` it and compare. */

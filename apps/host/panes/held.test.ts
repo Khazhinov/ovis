@@ -2,7 +2,7 @@ import { expect, it } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { heldBy } from "./held.ts";
+import { heldBy } from "./next-held.ts";
 
 /** The two stores belong only to the child. No terminal or server of the developer is used. */
 const linux = it.skipIf(process.platform !== "linux");

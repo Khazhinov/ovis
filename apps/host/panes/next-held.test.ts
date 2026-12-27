@@ -12,7 +12,7 @@ import { Turns } from "../../../next/server/turns.ts";
 import { withTempDir } from "../../../packages/protocol/fs-test-helpers.ts";
 import { omoSessionFolder } from "../agents/omo/omo.ts";
 import { holdSession } from "../agents/omo/session.fixture.ts";
-import { proving } from "./next.ts";
+import { proving } from "./next-held.ts";
 
 /** A home of its own for a test, in which OmO's records are looked for too: where they lie is settled as their code is loaded. */
 const inHome = (test: (folder: string) => Promise<void>) => () => withTempDir("next-omo-", async (folder) => {

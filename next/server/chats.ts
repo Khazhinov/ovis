@@ -43,7 +43,7 @@ export class Chats {
    * someone else may now be writing, or let it confirm an outgoing message. */
   #pages = new Map<string, Chat>();
   /** What agreed with a pane's terminal last and the runtime's mark at that time, and how the pane was at the last look. */
-  #known = new Map<string, { record: string | undefined; sure: boolean; begun?: string; order: number; agent: string; pid: number | undefined; mark: string; busy: boolean; at: number; /** When its program itself proved it last. */ proven?: number }>();
+  #known = new Map<string, { record: string | undefined; sure: boolean; begun?: string; as?: string; order: number; agent: string; pid: number | undefined; mark: string; busy: boolean; at: number; /** When its program itself proved it last. */ proven?: number }>();
   /** By pane, how all that tells its record stood at the last look, since when, and what was found: only where that was certain. `shows`: what may change within a turn. */
   #still = new Map<string, { stands: string; from: number; shows: string; at: number; chat: NonNullable<Found["chat"]> }>();
   /** The lines a record is known by, as long as it has not changed. */
@@ -85,13 +85,15 @@ export class Chats {
     const newest = (): boolean => (this.#known.get(pane)?.order ?? 0) < order;
     const now = { pid, agent: agent.id, mark, busy, at, order };
     if (proof != null) {
-      const record = typeof proof === "string" ? proof : undefined, begun = typeof proof === "string" ? undefined : nameOf(proof.begun);
+      const record = typeof proof === "string" ? proof : "path" in proof ? proof.path : undefined;
+      const as = typeof proof === "object" && "as" in proof ? nameOf(proof.as) : undefined;
+      const begun = typeof proof === "object" && "begun" in proof ? nameOf(proof.begun) : undefined;
       if (newest()) {
-        if (!same || record !== known) this.#pages.delete(pane);
+        if (!same || record !== known || last.as !== as) this.#pages.delete(pane);
         this.#still.delete(pane);
-        this.#known.set(pane, { ...now, record, sure: !!record, proven: at, ...begun && { begun } });
+        this.#known.set(pane, { ...now, record, sure: !!record, proven: at, ...begun && { begun }, ...as && { as } });
       }
-      return { ...here, ...begun && { begun, ...!agent.fails?.(endOf(terminal)) && { unsaid: true as const } }, chat: record ? { conversation: nameOf(record), records, record, agrees: true, sure: true } : null };
+      return { ...here, ...begun && { begun, ...!agent.fails?.(endOf(terminal)) && { unsaid: true as const } }, chat: record ? { conversation: as ?? nameOf(record), records, record, agrees: true, sure: true } : null };
     }
     const disputed = (): Found => {
       // Keep a proven page still for a moment, never read from it again.
@@ -101,12 +103,12 @@ export class Chats {
       if (!beside && newest()) {
         this.#still.delete(pane);
         if (!record) this.#pages.delete(pane);
-        this.#known.set(pane, { ...now, record, sure: false, mark: "", ...proven !== undefined && { proven } });
+        this.#known.set(pane, { ...now, record, sure: false, mark: "", ...proven !== undefined && { proven }, ...same && last.as && { as: last.as } });
       }
       return {
         ...here, disputed: true,
         ...!record && agent.unsaid?.(terminal) != null && { unsaid: true as const },
-        ...record && proven !== undefined && { held: nameOf(record) },
+        ...record && proven !== undefined && { held: last?.as ?? nameOf(record) },
         chat: record && proven === undefined ? { conversation: nameOf(record), records, record, agrees: false, sure: false } : null,
       };
     };
@@ -180,7 +182,7 @@ export class Chats {
     };
     if (unsaid) return { from: "record", conversation: begun ?? null, fresh: true, entries: [], before: null, after: null, ...ran(agent, terminal), ...beside };
     if (!chat) return { from: "screen", conversation: begun ?? null, fresh: true, entries: [{ type: "text", id: "terminal", at: null, text: words(terminal) }], before: null, after: null, ...ran(agent, terminal), ...beside };
-    const { runs, ...told } = await page(chat.records, chat.record, { conversation, before, after });
+    const { runs, ...told } = await page(chat.records, chat.record, chat.conversation, { conversation, before, after });
     const result: Chat = { ...told, ...before === undefined || told.fresh ? ran(agent, terminal, runs, told.fresh) : {}, ...beside };
     if (told.fresh && this.#known.get(pane)?.proven !== undefined && this.selection(pane) === told.conversation) {
       if (this.#pages.size >= WATCHED && !this.#pages.has(pane)) this.#pages.delete(this.#pages.keys().next().value!);
@@ -196,7 +198,7 @@ export class Chats {
     this.#watch(pane);
     const { processes, chat } = await this.find(pane), record = chat?.sure && await chat.records.helper?.(chat.record, id);
     if (!chat || !record) return null;
-    const { runs: _runs, ...told } = await page(chat.records, record, from), task = (await this.#tasksOf(pane, processes, chat)).find((task) => task.id === id);
+    const { runs: _runs, ...told } = await page(chat.records, record, nameOf(record), from), task = (await this.#tasksOf(pane, processes, chat)).find((task) => task.id === id);
     return { ...told, helper: id, ...task && { task } };
   }
 
@@ -226,7 +228,7 @@ export class Chats {
       if (held && !check.stopping) return true;
       // A screen without a record is still its own terminal. Do not adopt a
       // different selection that appeared while the action was in flight.
-      const prior = before?.begun ?? (before?.sure && before.record ? nameOf(before.record) : undefined);
+      const prior = before?.begun ?? (before?.sure && before.record ? before.as ?? nameOf(before.record) : undefined);
       return (conversation === null && selected !== undefined) || selected !== prior ||
         (current !== undefined && (this.selection(pane) || undefined) !== selected);
     }
@@ -338,7 +340,7 @@ export class Chats {
   /** The conversation of the pane, or of a helper of its agent, as long as it is the one that is shown; null once it is another. */
   async #shown(pane: string, conversation: string, helper: string | undefined): Promise<Shown | null> {
     const { chat } = await this.find(pane), record = helper === undefined ? chat?.record : await chat?.records.helper?.(chat.record, helper);
-    return chat?.sure && record && nameOf(record) === conversation ? { records: chat.records, record } : null;
+    return chat?.sure && record && (helper === undefined ? chat.conversation : nameOf(record)) === conversation ? { records: chat.records, record } : null;
   }
 
   /** All of one entry; null where the pane is in another conversation by now. */
@@ -364,7 +366,7 @@ export class Chats {
    * properties of one conversation, even where the runtime's mark stayed put. */
   selection(pane: string): string {
     const known = this.#known.get(pane);
-    return known?.begun ?? (known?.sure && known.record ? nameOf(known.record) : "");
+    return known?.begun ?? (known?.sure && known.record ? known.as ?? nameOf(known.record) : "");
   }
 
   /** By pane, what changes with its chat, for those of `panes` whose chat was read last; what is known of others is dropped. */
@@ -441,8 +443,8 @@ async function ownerOf(agent: Agent, records: Records, running: Running, fresh: 
 }
 
 /** A page of a record, as somebody who has `conversation` asks for it. */
-async function page(records: Records, record: string, { conversation, before, after }: From): Promise<Omit<Chat, "runs"> & { runs: Runs | undefined }> {
-  const name = nameOf(record), from = name !== conversation ? null : after !== undefined ? { after } : before !== undefined ? { before } : null;
+async function page(records: Records, record: string, name: string, { conversation, before, after }: From): Promise<Omit<Chat, "runs"> & { runs: Runs | undefined }> {
+  const from = name !== conversation ? null : after !== undefined ? { after } : before !== undefined ? { before } : null;
   const more = from && await records.read(record, { ...from, files: true });
   const { entries, runs, ...ends } = more ?? (await records.read(record, { files: true }))!;
   return { from: "record", conversation: name, fresh: !more, entries, before: ends.before, after: more && from && "before" in from ? null : ends.after, runs };

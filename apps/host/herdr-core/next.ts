@@ -4,7 +4,6 @@ import { core } from "../../../next/server/core.ts";
 import { herdr } from "../../../next/server/herdr.ts";
 import { createNext, type Host, type Next } from "../../../next/server/index.ts";
 import type { Runtime } from "../../../next/server/runtime.ts";
-import { omoCrowded } from "../agents/omo/omo.ts";
 import { herdrSocketPath } from "../herdr/client.ts";
 import { leaveOut } from "../herdr/left-out.ts";
 import { dialAddress } from "../herdr/runtime-select.ts";
@@ -12,11 +11,10 @@ import { holdFolderForLife, OwnerGuardBusy } from "../platform/owner-guard.ts";
 import { processStartIdentity } from "../platform/process-start.ts";
 import { stateSubfolder } from "../platform/state-folder.ts";
 import { stateDirNames } from "../platform/update-state.ts";
-import { heldBy } from "../agents/held.ts";
 import { coreSocketPath, hcMachine, openingEnv, runtime } from "./runtime.ts";
 
 /** The new Ovis (next/) on the runtime this server runs on, or on the machine of this PC's core that it stands for (machine-entry.ts). `lost`: when this server heard last that the programs of the core's terminals ended all at once. */
-export function nextOvis(stateDir: string, { lost, ...given }: Omit<Host, "kept"> & { lost?: () => number }): Next {
+export function nextOvis(stateDir: string, { lost, proving = (own) => own, ...given }: Omit<Host, "kept"> & { lost?: () => number; proving?: (own: Runtime) => Runtime }): Next {
   // an install may have a second folder, under the name before this one
   const machine = hcMachine(), host: Host = { ...given, kept: Object.values(stateDirNames(process.env)) };
   // the accounts signed in to here are not that machine's
@@ -28,19 +26,6 @@ export function nextOvis(stateDir: string, { lost, ...given }: Omit<Host, "kept"
   if (collie) leaveOut(collie.runsIn);
   return createNext(collie?.runtime ?? own, stateDir, { ...host, muted: (pane, pc) => (pc === undefined && collie?.isQuiet(pane)) || host.muted(pc === undefined ? now(pane) : pane, pc), finish: (pane) => host.finish(now(pane)), typed: (pane) => host.typed(now(pane)), seen: (pane) => host.seen(now(pane)), ...host.starter && { starter: (pane) => { const by = host.starter?.(now(pane)); return by === undefined || !own.told ? by : own.told(by); } }, ...host.context && { context: (pane) => host.context?.(now(pane)) }, ...host.plan && { plan: (pane) => host.plan?.(now(pane)) }, ...host.page && { page: (pane) => host.page?.(now(pane)) }, ...host.handed && { handed: (pane) => host.handed?.(now(pane)) }, ...host.pages && { pages: pagesAs(host.pages, own) }, ...counts && { counts: { ...counts, answering: (pane) => counts.answering(now(pane)) } }, ...stopped && { stopped: stoppedAs(stopped, own) } }, collie?.chats, collie?.questions, undefined, collie);
 }
-
-/** Make the host's process and store checks available to the reader of this pane only. */
-export const proving = (own: Runtime): Runtime => ({
-  ...own,
-  async running(pane) {
-    const running = await own.running(pane);
-    return {
-      ...running,
-      held: (agent = "omo", fresh = false) => heldBy(agent, own.own?.(pane) ?? pane, running, own.kind, fresh),
-      crowded: () => omoCrowded(running.folder, running.processes),
-    };
-  },
-});
 
 /**
  * Collie, where it is wanted. It works beside the state folder and not in it: that one is closed to it. It needs a named pipe,
