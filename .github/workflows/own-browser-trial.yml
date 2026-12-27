@@ -39,7 +39,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { platform: darwin-arm64, os: macos-15 }
           - { platform: darwin-x64, os: macos-15-intel }
           - { platform: windows-x64, os: windows-2025 }
     runs-on: ${{ matrix.os }}
@@ -68,7 +67,9 @@ jobs:
         run: |
           mkdir pw && cd pw && echo '{}' > package.json && bun add playwright-core@1.65.2 && bunx playwright-core install chromium
           curl -fsSL 'https://clients2.google.com/service/update2/crx?response=redirect&prodversion=159.0&acceptformat=crx3&x=id%3Dmmlmfjhmonkocbjadbfplnigmagldckm%26uc' -o it.crx
-          mkdir ../extension; unzip -q it.crx -d ../extension || [ -f ../extension/manifest.json ]
+          # a crx is a zip behind a header of its own; Git's bash on Windows has no unzip, Windows' tar reads one
+          bun -e 'const all = require("fs").readFileSync("it.crx"); require("fs").writeFileSync("it.zip", all.subarray(12 + all.readUInt32LE(8)));'
+          mkdir ../extension; if [ "$RUNNER_OS" = Windows ]; then "$(cygpath "$SYSTEMROOT")/System32/tar.exe" -xf it.zip -C ../extension; else unzip -q it.zip -d ../extension; fi
           sed -n 's/^  "version": /the extension is /p' ../extension/manifest.json
       - name: Windows
         if: runner.os == 'Windows'
