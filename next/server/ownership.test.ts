@@ -24,7 +24,7 @@ function trial(agent: Agent, count: number) {
   const files: Records = {
     ...agent.records!, of: async () => all, mark: async () => "0",
     own: async () => proof,
-    read: async (file) => { calls++; return { shown: shown(file), entries: [{ type: "text", text: file, at: 1, id: "1" }], before: null, after: "2" }; },
+    read: async (file) => { calls++; return { runs: { model: { id: "old", name: "Old" }, effort: "high" }, shown: shown(file), entries: [{ type: "text", text: file, at: 1, id: "1" }], before: null, after: "2" }; },
     about: async (file) => ({ folder: home, resume: file, title: file, at: 1 }),
   };
   delete files.work;
@@ -181,7 +181,12 @@ it("keeps the last confirmed page through a brief loss and lets the terminal alo
     const first = await chats.read("p");
     t.prove();
     expect(await chats.read("p")).toEqual(first);
+    const next = await chats.read("p", { conversation: first.conversation!, after: "3" });
+    expect(next).toEqual({ from: "record", conversation: first.conversation, entries: [], before: null, after: "3", fresh: false, program: first.program });
     expect(await chats.hasLeft("p", first.conversation)).toBe(true);
+    t.state("working");
+    expect((await talk.stop("p", { request: crypto.randomUUID(), conversation: first.conversation! })).result).toBe("delivered");
+    expect(t.typed.splice(0)).toEqual([["p", { key: "esc" }]]);
     t.prove(t.a);
     expect(await chats.read("p")).toEqual(first);
     t.prove(null);

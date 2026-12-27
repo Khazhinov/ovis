@@ -158,7 +158,9 @@ export class Chats {
     if (found.disputed && selected) {
       const prior = this.#pages.get(pane);
       if (prior && prior.conversation === selected.conversation && this.#known.get(pane)?.proven !== undefined) {
-        if (conversation === prior.conversation && after !== undefined) return { ...prior, entries: [], before: null, after, fresh: false };
+        // The page has seen later model and queue changes. A no-op must
+        // not overwrite them with what stood here when it first opened.
+        if (conversation === prior.conversation && after !== undefined) return { from: "record", conversation, entries: [], before: null, after, fresh: false, ...agent?.models && found.program && { program: found.program } };
         return prior;
       }
     }
@@ -204,7 +206,7 @@ export class Chats {
 
   /** A reader overtaking this check matters only if it found something else.
    * A terminal-only action names no record: its target is the pane's process. */
-  async hasLeft(pane: string, conversation?: string | null, said = ""): Promise<boolean> {
+  async hasLeft(pane: string, conversation?: string | null, said = "", stopping = false): Promise<boolean> {
     const before = this.#known.get(pane);
     if (conversation == null && !before) return !(await this.runtime.state(pane))?.agent;
     const { agent, processes, chat, disputed, begun } = await this.find(pane, said, true);
@@ -219,6 +221,10 @@ export class Chats {
       return (conversation === null && selected !== undefined) || selected !== prior ||
         (current !== undefined && (this.selection(pane) || undefined) !== selected);
     }
+    // Stop alone can interrupt the work visible on the frozen page. It has
+    // no text to deliver and still requires the very same foreground process.
+    if (stopping && disputed && before?.pid !== undefined && current?.proven !== undefined &&
+      current.record === before.record && chat?.conversation === conversation && !current.sure && !current.begun) return false;
     return !!disputed || selected !== conversation || (current !== undefined && this.selection(pane) !== conversation);
   }
 

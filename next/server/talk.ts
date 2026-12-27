@@ -554,7 +554,7 @@ export class Talk {
       const held = line(look);
       const key = keys(look);
       if (!key) return { result: "refused", why: "failed" };
-      if (await this.chats.hasLeft(pane, conversation)) return { result: "refused", why: "conversation" };
+      if (await this.chats.hasLeft(pane, conversation, "", true)) return { result: "refused", why: "conversation" };
       access?.throwIfAborted();
       typed = true;
       this.writes(pane);
@@ -588,7 +588,7 @@ export class Talk {
     let last = screen, isNext = false;
     for (let more = agent?.turn ? MORE : 0; ; more--) {
       access?.throwIfAborted();
-      if (more < MORE && agent?.turn && await this.chats.hasLeft(pane, conversation)) return false;
+      if (more < MORE && agent?.turn && await this.chats.hasLeft(pane, conversation, "", true)) return false;
       this.#stopped.set(pane, Date.now());
       await this.#press(pane, key, access);
       // on a PC that is slow for a moment both a key and a look can take long
