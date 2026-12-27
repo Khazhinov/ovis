@@ -16,7 +16,7 @@ import { proving } from "./next.ts";
 
 /** A home of its own for a test, in which OmO's records are looked for too: where they lie is settled as their code is loaded. */
 const inHome = (test: (folder: string) => Promise<void>) => () => withTempDir("next-omo-", async (folder) => {
-  const before = process.env["HOME"], home = process.env["HOME"] = realpathSync(folder), of = spyOn(agentOf("omo")!.records!, "of").mockImplementation(piRecords(".omo", undefined, join(home, ".omo", "agent", "sessions")).of);
+  const before = process.env["HOME"], home = process.env["HOME"] = realpathSync(folder), of = spyOn(agentOf("omo")!.records!, "of").mockImplementation((running) => piRecords(".omo", undefined, join(home, ".omo", "agent", "sessions")).of(running));
   try { await test(home); } finally { of.mockRestore(); if (before === undefined) delete process.env["HOME"]; else process.env["HOME"] = before; }
 });
 
@@ -172,4 +172,31 @@ it("types neither a message nor a change of the model where it goes to another c
     expect(await talk.message("p", message(conversation))).toMatchObject({ result: "refused", why: "conversation" });
     expect(typed).toEqual([]);
   } finally { list.mockRestore(); }
+}));
+
+it("knows two conversations apart in which nobody has said anything yet, and keeps their names once somebody has", inHome(async (home) => {
+  let looks = 0, leaves = Infinity;
+  const to = (id: string): void => { rmSync(join(dir, "session-holders"), { recursive: true }); holdSession(dir, id, process.pid, process.cwd()); };
+  const { dir, typed, chats, talk } = await quoted(home, () => false, () => { if (++looks === leaves) to("begun-b"); });
+  to("begun-a");
+  const first = await chats.read("p");
+  expect(first).toMatchObject({ from: "record", entries: [] });
+  // its files are on their way for a while, and the pane goes to another one meanwhile
+  to("begun-b");
+  expect((await chats.read("p")).conversation).not.toBe(first.conversation);
+  expect(await talk.message("p", message(first.conversation))).toMatchObject({ result: "refused", why: "conversation" });
+  // or it goes there during the last look, also of who knows no conversation yet
+  for (const conversation of [first.conversation, null]) {
+    to("begun-a");
+    [looks, leaves] = [0, 2];
+    expect(await talk.message("p", message(conversation))).toMatchObject({ result: "refused", why: "conversation" });
+  }
+  expect(typed).toEqual([]);
+  // the end of a time in a person's own name for a file is no time
+  expect(new Set(["eastZ_notes", "westZ_notes", "2026-12-28T00-00-00-000Z_notes"].map((name) => nameOf(join(dir, `${name}.jsonl`)))).size).toBe(3);
+  to("begun-a");
+  expect(await talk.message("p", message(first.conversation))).toMatchObject({ result: "delivered" });
+  writeFileSync(join(dir, "2026-12-28T00-00-00-000Z_begun-a.jsonl"), [{ type: "session", id: "begun-a", cwd: process.cwd(), timestamp: "2026-12-28T00:00:00.000Z" }, { type: "message", id: "a0", parentId: null, message: { role: "user", content: "Only in one" } }].map((line) => `${JSON.stringify(line)}\n`).join(""));
+  leaves = Infinity;
+  expect(await chats.read("p")).toMatchObject({ conversation: first.conversation, entries: [{ text: "Only in one" }] });
 }));
