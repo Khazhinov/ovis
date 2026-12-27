@@ -3,7 +3,7 @@ import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, use
 import { COLLIE, type Pane, type Status, type Workspace } from "../../protocol/v1-first.ts";
 import { Edge, useSize } from "../edge.tsx";
 import { go } from "../go.ts";
-import { useKey, written } from "../keys.ts";
+import { composes, useKey, written } from "../keys.ts";
 import { later } from "../later.ts";
 import type { ScreenProps } from "../main.tsx";
 import { type Choice, More } from "../more.tsx";
@@ -19,7 +19,7 @@ import { Restarted } from "../restarted.tsx";
 import { saved, touch } from "../settings.ts";
 import sheep from "../sheep.svg?no-inline";
 import { use, used } from "../used.ts";
-import { choosePc, devicesAt, FIRST_HERE, HOME, isOwn, PAGE, today } from "../way.ts";
+import { choosePc, devicesAt, FIRST_HERE, HOME, isOwn, leaveFor, PAGE, SERVED, today } from "../way.ts";
 import { useAway } from "../why.tsx";
 import { t } from "../words.ts";
 import { type Branch, branchNote, nameOf, onOf, pinnedFirst, treeOf, viewed } from "../workspaces.ts";
@@ -117,7 +117,9 @@ export function List({ pcs: all, outbox, drafts, read, chosen, covered, hide }: 
     // that a message did not arrive is no sign of how one stands, and the list of the agents may have that one folded away
     const first = silent ? those.find((each) => troubleIn(sent, each)) ?? those.find((each) => openIn(sent, each)) : those[0];
     const lit = !twig?.here && own.some((each) => keyOf(each) === chosen), sign = `flex-none ${lit ? "text-strong" : "text-dim"}`;
-    const ofRow = menuOf("workspace", pc, workspace.id), asks = menu !== null && ofRow !== undefined;
+    const ofRow = menuOf("workspace", pc, workspace.id);
+    // for terminals that are in no workspace its menu may have nothing
+    const asks = menu !== null && ofRow !== undefined && (!workspace.loose || pinnedOn(pc).includes(workspace.id) || !!tree && own.some(({ pane }) => pane.agent));
     /** Words at its end, or nothing, in place of the small sign that "…" stands before. */
     const words = silent && !first || first !== undefined && (troubleIn(sent, first) || openIn(sent, first) || herdr && !first.pane.failed && statusOf(first) === "blocked");
     if (writes?.at === `${pc.address}|${workspace.id}`) return <div className={`${ROW} ${place === "under" ? "min-h-6.5 pl-8" : "min-h-7"}`}><span className={place === "under" ? "w-3.5 flex-none" : SIGN} /><Naming {...writes} /></div>;
@@ -130,7 +132,7 @@ export function List({ pcs: all, outbox, drafts, read, chosen, covered, hide }: 
       {more > 0 && <small className={`flex-none tabular-nums ${SMALL} ${lit ? "text-dim" : "text-faint"}`}>+{more}</small>}
       <Behind lit={lit}>{workspace.detached ? t.detached : branchNote(workspace)}</Behind>
       {pinnedOn(pc).includes(workspace.id) && <Pin size={12} className="flex-none text-faint" role="img" aria-label={t.pinned} />}
-      {workspace.pulls && <PullMark pulls={workspace.pulls} small />}
+      {workspace.pulls && <PullMark pulls={workspace.pulls} of={pc.watch ? undefined : `${pc.address}|${workspace.id}`} small />}
       {/* a mark that a pointer rests on does not go from under it, nor as the menu comes */}
       {ofRow !== undefined && !words && (asks || workspace.pulls) && <span className={`w-4 flex-none touch:hidden ${workspace.pulls ? "" : "hidden group-hover/row:block group-has-focus-visible/row:block"}`} />}
       {/* its place is kept, so that what stands before it stands in one line */}
@@ -185,7 +187,7 @@ export function List({ pcs: all, outbox, drafts, read, chosen, covered, hide }: 
           <input ref={field} type="search" data-sought={wanted === null ? undefined : ""} className={`h-full min-w-0 flex-1 bg-transparent text-text outline-none placeholder:text-faint touch:text-field ${SEARCH}`} value={wanted ?? ""} placeholder={t.searchOvis} aria-label={t.search} title={written("search", t.search)}
             onFocus={({ relatedTarget }) => { if (relatedTarget) before.current = relatedTarget as HTMLElement; setWanted(wanted ?? ""); }} onBlur={() => { if (wanted === "") setWanted(null); }} onChange={({ target: { value } }) => { if (!wanted && value !== "") used("sidebar_filter"); setWanted(value); }}
             onKeyDown={({ key, nativeEvent, currentTarget }) => {
-              if (nativeEvent.isComposing || nativeEvent.keyCode === 229) return;
+              if (composes(nativeEvent)) return;
               const found = everyone[0] ?? places[0], opens = key === "Enter" && word !== "" && found;
               if (opens) go(linkTo(found.pc, found.pane.id));
               if (opens || key === "Escape") setWanted(null);
@@ -248,6 +250,8 @@ export function List({ pcs: all, outbox, drafts, read, chosen, covered, hide }: 
       <footer className="flex-none border-t border-line pb-safe">
         <div className="relative flex h-9.5 items-center pr-2 pl-1.75 touch:h-14 touch:pl-1">
           <SettingsLink size={16} on={all.some(({ connection }) => connection === "live")} />
+          {/* A first start has no pane menu, and the notice for an upgrade is shown only once. */}
+          {SERVED && FIRST_HERE && (covered || !chosen || isCollies) && <a className={`${TOOL} text-dim`} aria-label={t.toEarlier} title={t.toEarlier} href={today()} onClick={(event) => { event.preventDefault(); leaveFor(event.currentTarget.href); }}><Undo2 size={16} /></a>}
           <PcButton {...{ all, pcs, on, own }} backAt={(pc) => lastOf(workspacesOf(pc).flatMap((workspace) => allOf(pc, workspace)))} />
           <div className="relative flex h-full min-w-0 flex-1 items-center justify-end">{why && <why.Connection pc={own} />}{usage && <usage.Usage pcs={all.filter(({ twin }) => !twin)} />}</div>
         </div>

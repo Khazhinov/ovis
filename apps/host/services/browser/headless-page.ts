@@ -9,12 +9,17 @@
  * for a fresh profile instead: its page then opens in a browser context of its own (`Target.createBrowserContext`),
  * empty, kept in memory and gone with the control. The browser runs while a control has a page in it, and is asked to
  * close over that pipe (`Browser.close`, so it writes its profile out and takes its lock off it) once the last one
- * ends. An agent's own DevTools Protocol connection (agent-cdp.ts) gets sessions of its own on its page (PageWire),
- * beside the one the server draws the panel's frames on.
+ * ends. The next one is given again what sites had given that one until it closes, as many do with a sign-in: Chrome
+ * forgets it then, and nobody but this server closed that browser. It is kept in this server's memory alone. An agent's
+ * own DevTools Protocol connection (agent-cdp.ts) gets sessions of its own on its page (PageWire), beside the one the
+ * server draws the panel's frames on.
  *
  * A page may open windows, as one does for a sign-in. Each stays in this browser and is the page's: the newest that is open
  * stands in front, which is the one that is shown and driven, and then the one before it. They know each other as in any
  * browser (`opener`, `postMessage`, `close`), and end with the page. Chrome itself opens none that nobody pressed for.
+ *
+ * While a dialog of one of them is open (page-dialogs.ts) nothing is asked of any that only the page could answer: that fails
+ * at once then (DialogOpen), and what it had been given before counts as taken.
  *
  * A page is CONTROL_VIEWPORT large, or as large and as sharp as it is shown to a person (`view`), and so is a window of it.
  * For that each page has a headless screen of its own in Chrome, which is made as sharp as theirs.
@@ -27,16 +32,19 @@ import { chmodSync, existsSync, mkdirSync, readlinkSync, rmdirSync, rmSync } fro
 import { hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
 import type { Readable, Writable } from "node:stream";
-import { CONTROL_VIEWPORT, type ControlFrame } from "../../../../packages/protocol/browser-control.ts";
+import { CONTROL_VIEWPORT, type ControlFrame, type PageDialog, type PageFile } from "../../../../packages/protocol/browser-control.ts";
+import { AGENT_CALL_WAIT_MS, CALL_WAIT_MS, type CdpEvent, type CdpReply, inTime, Pipe } from "./chrome-pipe.ts";
+import { DialogOpen, dialogOf, Dialogs } from "./page-dialogs.ts";
+import { Downloads, downloadsFolder, type Saves } from "./page-downloads.ts";
+import { openField, type OpenField } from "./page-fields.ts";
+import { PageFiles } from "./page-files.ts";
+import { Frames } from "./page-frames.ts";
+import { Notes, type PageNote } from "./page-notes.ts";
 
-/** A message of the DevTools Protocol that answers nothing: an event of the browser, or with `sessionId` of a session. */
-export interface CdpEvent { readonly method: string; readonly params: Record<string, unknown>; readonly sessionId?: string }
 /** A window's size in CSS pixels, and how many dots of its screen are one of them across. */
 export interface PageView { readonly width: number; readonly height: number; readonly sharpness: number }
 /** Input as the DevTools Protocol takes it, its points in the page's CSS pixels. */
 export type InputCall = readonly [method: `Input.${string}`, params: Record<string, unknown>];
-/** Chrome's answer to a call, as it gave it. */
-export type CdpReply = { readonly result: Record<string, unknown> } | { readonly error: { readonly code: number; readonly message: string; readonly data?: unknown } };
 
 /**
  * The DevTools Protocol of a page, or of a window of it, for an agent's own connection (agent-cdp.ts, which decides what
@@ -66,17 +74,21 @@ export interface PageWire {
 export interface PageWindow {
   readonly targetId: string;
   readonly wire: PageWire;
+  /** Has a window that has just come stand still until that is over too, but for SETS_UP_MS at most, and says whether it does: one that runs does not. */
+  waitsFor(ready: Promise<unknown>): boolean;
   url(): string;
   title(): string;
+  /** a name of the document in it: another one once another page has come there, or the same one anew */
+  document(): string;
   /** whether it is on its way, and whether the page has others before it and after it to go to */
   way(): { readonly loading: boolean; readonly back: boolean; readonly forward: boolean };
   /** its size now, in CSS pixels */
   size(): { readonly width: number; readonly height: number };
   /**
    * Input to it, all sent at once and in this order: nothing comes between, and it waits for nothing, not for a page on its
-   * way either. Over once Chrome has handed it to the page, or once another page has come or this one is closed: Chrome says
-   * nothing of some that was under way then. It fails after `waitMs`, though the page may still take it; without, it is
-   * waited for however long that takes.
+   * way either. Over once Chrome has handed it to the page, or once another page has come, a dialog has opened or this one is
+   * closed: Chrome says nothing of some that was under way then. It fails after `waitMs`, though the page may still take it;
+   * without, it is waited for however long that takes.
    */
   input(calls: readonly InputCall[], waitMs?: number): Promise<void>;
   /** has it go where a person wants it; over as `input` is, and not only once that page is there in whole */
@@ -88,6 +100,8 @@ export interface PageWindow {
   evaluate(script: string): Promise<unknown>;
   /** the viewport as a PNG of one pixel to each of its CSS pixels, base64, and its size in it */
   screenshot(): Promise<{ readonly data: string; readonly width: number; readonly height: number }>;
+  /** the field there whose list or picker has just opened, which no picture shows and which is closed again: whoever opened it chooses elsewhere */
+  opened(): Promise<OpenField | null>;
   close(): void;
 }
 
@@ -97,6 +111,24 @@ export interface ControlledPage extends PageWindow {
   windows(): readonly PageWindow[];
   /** the one that is shown and driven: the newest of those, else the page itself */
   front(): PageWindow;
+  /** the dialog that is open in one of them, the first of several */
+  dialog(): PageDialog | undefined;
+  /** Answers it, and says whether it was open still. It fails where Chrome says nothing for CALL_WAIT_MS: it may take the answer yet, and no other is given. */
+  answer(dialog: string, accept: boolean, text?: string): Promise<boolean>;
+  /** the file that a field in one of them asks for, the first of several. Other input to that one than to give it leaves the field without */
+  file(): PageFile | undefined;
+  /**
+   * Gives the field that asked for it these files of this PC, or none, whatever stands in front by now, and says whether it asked for
+   * them still and has them. Over once it has, however long that takes: while a dialog is open Chrome gives it none. `gone` is told once
+   * the page has no more use for them.
+   */
+  gives(file: string, paths: readonly string[], gone: () => void): Promise<boolean>;
+  /** whether a file that one of them saves is on its way */
+  isSaving(): boolean;
+  /** the last thing that one of them did and no picture shows, until somebody has read it */
+  note(): PageNote | undefined;
+  /** Somebody has read that `note`. Without its name: a person goes on there, who has read what has stood for a while. */
+  reads(note?: string): void;
   /** gives the one in front the size of what shows it, or with null its own again; over as `input` is */
   view(view: PageView | null): Promise<void>;
 }
@@ -104,9 +136,9 @@ export interface ControlledPage extends PageWindow {
 export interface PageEvents {
   /** each frame the browser draws of the one in front, and the address that this had then, or null where it has drawn none yet, as its page takes long to come */
   readonly onFrame: (frame: ControlFrame | null, at?: string) => void;
-  /** its address, its title or its way changed, or another one stands in front */
+  /** its address, its title or its way changed, another one stands in front, a dialog has opened or closed, a field asks for a file or does no more, or there is another note */
   readonly onChange?: (() => void) | undefined;
-  /** the page opened a window */
+  /** The page opened a window. Whoever is to see it begin has it wait for that at once (waitsFor). */
   readonly onWindow?: ((window: PageWindow) => void) | undefined;
   /** the page or its browser ended without being closed */
   readonly onExit: () => void;
@@ -142,6 +174,8 @@ const MOST_REST_MS = 8 * REST_MS;
 const MOST_WINDOWS = 5;
 /** So long a window that names no opener is waited for, once a page has asked for one (a busy PC: 32 ms). */
 const ASKED_MS = 2_000;
+/** So long a window stands still at most for a tool that is to see it begin, and with it the page that opened it if they know each other. */
+const SETS_UP_MS = 5_000;
 /** So many dots a frame has at most, for which a very large window is less sharp: a device's connection takes no message over 3 MiB. */
 const MOST_DOTS = 4_000_000;
 /** How long after a page has shown something new the browser is asked for its title and its way: they may be others with it. */
@@ -150,9 +184,6 @@ const ASK_MS = 200;
 const LATE_MS = 500;
 /** How long the page has to say where it is scrolled to (a very busy one: 120 ms), before its last frame is taken at its word. */
 const SAYS_MS = 200;
-const CALL_WAIT_MS = 30_000;
-/** How long an agent's own call waits (agent-cdp.ts): its tool sets its own waits, which may be longer than this server's. */
-const AGENT_CALL_WAIT_MS = 10 * 60_000;
 /** How long a browser asked to close has to write its profile out before it is killed. */
 const CLOSE_WAIT_MS = 5_000;
 /** How long the last words of a browser that ended as it started are waited for: they say why it did. */
@@ -223,141 +254,17 @@ function sizeOf(data: string): [number, number] | null {
 /** The page's own size and sharpness, while no window gives it another. */
 const OWN_VIEW: PageView = { ...CONTROL_VIEWPORT, sharpness: 1 };
 
-interface Message { id?: number; method?: string; params?: Record<string, unknown>; result?: Record<string, unknown>; error?: { code?: number; message: string; data?: unknown }; sessionId?: string }
-type Listener = (params: Record<string, unknown>) => void;
-
-/** The DevTools Protocol over Chrome's pipe: messages are JSON, each ended by a NUL byte; an event is heard by its session. */
-class Pipe {
-  private next = 0;
-  private buffer = "";
-  private readonly waiting = new Map<number, { answer(message: Message): void; timer: ReturnType<typeof setTimeout> | undefined; sessionId: string | undefined }>();
-  private readonly listeners = new Map<string, Set<Listener>>();
-  /** what hears every event, whatever its session (PageWire.listen) */
-  private readonly taps = new Set<(event: CdpEvent) => void>();
-  private ended: Error | null = null;
-
-  constructor(private readonly output: Writable, input: Readable) {
-    // a write to a browser that is already gone fails. Its end, heard next, is what refuses the calls: the failed write
-    // is no error of the host's own
-    output.on("error", () => undefined);
-    input.setEncoding("utf8");
-    input.on("data", (chunk: string) => {
-      this.buffer += chunk;
-      for (let at = this.buffer.indexOf("\0"); at >= 0; at = this.buffer.indexOf("\0")) {
-        const text = this.buffer.slice(0, at);
-        this.buffer = this.buffer.slice(at + 1);
-        let message: Message;
-        // Chrome is trusted, but one bad message must not take the host down: it is left out
-        try { message = JSON.parse(text) as Message; } catch { continue; }
-        this.receive(message);
-      }
-    });
-  }
-
-  private receive(message: Message): void {
-    if (message.id !== undefined) {
-      const call = this.waiting.get(message.id);
-      if (call === undefined) return;
-      this.waiting.delete(message.id);
-      clearTimeout(call.timer);
-      call.answer(message);
-      return;
-    }
-    if (message.method === undefined) return;
-    const params = message.params ?? {};
-    if (this.taps.size > 0) {
-      const event: CdpEvent = message.sessionId === undefined ? { method: message.method, params } : { method: message.method, params, sessionId: message.sessionId };
-      for (const tap of [...this.taps]) tap(event);
-    }
-    for (const listener of [...this.listeners.get(`${message.sessionId ?? ""}\n${message.method}`) ?? []]) listener(params);
-  }
-
-  /** Sends a call; `answer` hears its answer, or the error that stands for one, as soon as it comes, or after `waitMs`, which may be Infinity. Its number, or null. */
-  private send(method: string, params: Record<string, unknown>, sessionId: string | undefined, waitMs: number, answer: (message: Message) => void): number | null {
-    if (this.ended) {
-      answer({ error: { message: this.ended.message } });
-      return null;
-    }
-    const id = ++this.next;
-    const timer = waitMs === Infinity ? undefined : setTimeout(() => {
-      this.waiting.delete(id);
-      answer({ error: { message: `${method} got no answer` } });
-    }, waitMs);
-    this.waiting.set(id, { answer, timer, sessionId });
-    this.output.write(`${JSON.stringify({ id, method, params, ...(sessionId === undefined ? {} : { sessionId }) })}\0`);
-    return id;
-  }
-
-  /** A call to the browser, or with `sessionId` to that page. */
-  call(method: string, params: Record<string, unknown> = {}, sessionId?: string): Promise<Record<string, unknown>> {
-    return new Promise((resolve, reject) => this.send(method, params, sessionId, CALL_WAIT_MS, (message) => {
-      if (message.error) reject(new Error(message.error.message));
-      else resolve(message.result ?? {});
-    }));
-  }
-
-  /**
-   * An agent's own call (PageWire.forward), or one that is to last until it is answered: Chrome's answer as it gave it,
-   * heard before the events that follow it, as a client of Chrome's own would hear them. The function returned drops the
-   * call, its wait with it.
-   */
-  forward(method: string, params: Record<string, unknown>, sessionId: string | undefined, answer: (reply: CdpReply) => void, waitMs = AGENT_CALL_WAIT_MS): () => void {
-    const id = this.send(method, params, sessionId, waitMs, ({ error, result }) => answer(error
-      ? { error: { code: error.code ?? -32000, message: error.message, ...(error.data === undefined ? {} : { data: error.data }) } }
-      : { result: result ?? {} }));
-    return () => {
-      const call = id === null ? undefined : this.waiting.get(id);
-      if (id === null || call === undefined) return;
-      clearTimeout(call.timer);
-      this.waiting.delete(id);
-    };
-  }
-
-  /** Every event, whatever its session. */
-  tap(listener: (event: CdpEvent) => void): () => void {
-    this.taps.add(listener);
-    return () => this.taps.delete(listener);
-  }
-
-  /** The browser's events, or with `sessionId` that page's. */
-  on(method: string, listener: Listener, sessionId?: string): () => void {
-    const key = `${sessionId ?? ""}\n${method}`;
-    const set = this.listeners.get(key) ?? new Set();
-    set.add(listener);
-    this.listeners.set(key, set);
-    return () => { if (set.delete(listener) && set.size === 0) this.listeners.delete(key); };
-  }
-
-  /** What waits for an answer has none to wait for: all of it, or what a session was asked that is over. */
-  private drop({ message }: Error, sessionId?: string): void {
-    for (const [id, call] of this.waiting) {
-      if (sessionId !== undefined && call.sessionId !== sessionId) continue;
-      clearTimeout(call.timer);
-      this.waiting.delete(id);
-      call.answer({ error: { message } });
-    }
-  }
-
-  /** The session is over: Chrome says nothing of what it was asked last. */
-  leave(sessionId: string): void { this.drop(new Error("the window closed"), sessionId); }
-
-  end(error: Error): void {
-    this.ended ??= error;
-    this.drop(error);
-  }
-}
-
 /** A page of the browser with a session of this server on it. It stands still until that has it run, and with it the page that opens it. */
-interface Came { readonly targetId: string; readonly sessionId: string; readonly openerId?: string | undefined }
+interface Came { readonly targetId: string; readonly sessionId: string; readonly openerId?: string | undefined; /** it cannot reach that one, as one that a link opens */ readonly apart?: boolean | undefined }
 
-/** A window that nobody is to have. Closed before it runs, it would leave the page that opens it standing still for good. */
-function refuse(pipe: Pipe, { targetId, sessionId }: Came): void {
+/** Closes a page, which runs first: closed before that, a window would leave the page that opens it standing still for good. */
+function shut(pipe: Pipe, { targetId, sessionId }: Came): Promise<unknown> {
   void pipe.call("Runtime.runIfWaitingForDebugger", {}, sessionId).catch(() => undefined);
-  void pipe.call("Target.closeTarget", { targetId }).catch(() => undefined);
+  return pipe.call("Target.closeTarget", { targetId }).catch(() => undefined);
 }
 
-/** The page of a control as the browser's own windows are given to it. */
-interface Tab {
+/** The page of a control as the browser's own windows are given to it, and what it saves. */
+interface Tab extends Saves {
   /** the page, and each window that it ever had */
   readonly known: ReadonlySet<string>;
   /** when it asked last for a window that names no opener, as a link does that is pressed with Ctrl or the middle button */
@@ -386,11 +293,15 @@ interface Running {
   /** the spots beside its own screen where a page's is, or null where it has none for them */
   readonly spots: Set<number> | null;
   readonly tabs: Set<Tab>;
+  readonly downloads: Downloads;
   /** makes a page */
   make(params: Record<string, unknown>): Promise<Came>;
+  /** the cookies that it forgets as it closes */
+  passing(): Promise<Cookie[]>;
   /** asks it to close, and kills it if it has not within CLOSE_WAIT_MS */
   close(): void;
 }
+interface Cookie { readonly session: boolean }
 
 /** Where a link in the profile points, or null where there is none by that name. */
 function linkIn(profile: string, name: string): string | null {
@@ -426,7 +337,17 @@ function clearLock(profile: string, pid: number): void {
   try { rmdirSync(folder); } catch { /* it stays */ }
 }
 
-async function startBrowser(profile: string): Promise<Running> {
+/**
+ * What the browser is started with. Chrome on Linux takes files by the locale that it runs in: in one without UTF-8, as a service
+ * has that was told none, it leaves out each whose name is not all ASCII, and says nothing of it.
+ */
+function surroundings(): NodeJS.ProcessEnv {
+  const { LC_ALL, LC_CTYPE, LANG } = process.env;
+  return process.platform !== "linux" || /utf-?8/i.test(LC_ALL || LC_CTYPE || LANG || "") ? process.env : { ...process.env, LC_ALL: "", LC_CTYPE: "C.UTF-8" };
+}
+
+/** The browser on that profile, with those `cookies` in it. Its pages save into the folder `saves`, and `holds` keeps it for as long as one is under way there. */
+async function startBrowser(profile: string, saves: string, holds: () => () => void, cookies: readonly Cookie[]): Promise<Running> {
   const chrome = findChrome();
   if (chrome === null) throw new Error("no Chrome, Chromium, Edge or Brave found (set OVIS_CHROME_PATH)");
   // the profile holds the agent's sign-ins: this user's alone, a folder made by an earlier release or by hand included
@@ -447,7 +368,7 @@ async function startBrowser(profile: string): Promise<Running> {
     ...(process.env["OVIS_BROWSER_NO_SANDBOX"] === "1" ? ["--no-sandbox"] : []),
     "about:blank",
   ];
-  const child: ChildProcess = spawn(chrome, args, { stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"] });
+  const child: ChildProcess = spawn(chrome, args, { env: surroundings(), stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"] });
   // a process that could not be started reports `error` and may never report `exit`
   let failed: (Error & { code?: string }) | undefined;
   let code: number | null | undefined;
@@ -464,7 +385,7 @@ async function startBrowser(profile: string): Promise<Running> {
   const pipe = new Pipe(output as Writable, input as Readable);
   const exits = new Set<() => void>();
   let spots: Set<number> | null = new Set();
-  const tabs = new Set<Tab>();
+  const tabs = new Set<Tab>(), downloads = new Downloads(pipe, saves, holds);
   /** the pages that came and nobody has yet, and those that are being made here: only the answer to that says which they are */
   const came = new Map<string, Came>(), making = new Set<Promise<Came>>();
   const make = (params: Record<string, unknown>): Promise<Came> => {
@@ -482,13 +403,14 @@ async function startBrowser(profile: string): Promise<Running> {
     if (!came.delete(page.targetId)) return;
     const { openerId } = page, [whose, another] = [...tabs].filter((tab) => openerId === undefined ? Date.now() - tab.asked < ASKED_MS : tab.known.has(openerId));
     if (whose && !another) whose.takes(page);
-    else refuse(pipe, page);
+    else void shut(pipe, page);
   };
   let closing = false;
   let ended = false;
   void gone.then(() => {
     ended = true;
     pipe.end(new Error("the browser ended"));
+    downloads.drops();
     if (child.pid !== undefined) clearLock(profile, child.pid);
     if (!closing) for (const exit of [...exits]) exit();
   });
@@ -519,16 +441,25 @@ async function startBrowser(profile: string): Promise<Running> {
       const theirs = code === PROFILE_IN_USE ? linkIn(profile, PROFILE_LOCK) : null;
       throw new Error(theirs === null ? "the browser ended as it started" : `another browser has the agent profile (its lock ${join(profile, PROFILE_LOCK)} reads ${theirs})`);
     }
+    // each by itself: one that it does not take keeps out no other
+    await Promise.all(cookies.map((cookie) => pipe.call("Storage.setCookies", { cookies: [cookie] }).catch(() => undefined)));
     await pipe.call("Target.setDiscoverTargets", { discover: true });
+    /** the pages that were there before */
+    const old: { targetId: string; url: string }[] = [];
     // each page waits as it comes until it has a session here: one whose first script asks something (`alert`) would never answer to it
     pipe.on("Target.attachedToTarget", ({ sessionId, targetInfo, waitingForDebugger }) => {
-      if (waitingForDebugger !== true) return;
-      const { targetId, openerId } = targetInfo as { targetId: string; openerId?: string }, page = { targetId, sessionId: sessionId as string, openerId };
+      const { targetId, url, openerId, canAccessOpener } = targetInfo as { targetId: string; url: string; openerId?: string; canAccessOpener?: boolean }, page = { targetId, sessionId: sessionId as string, openerId, apart: !canAccessOpener };
+      if (waitingForDebugger !== true) return void old.push({ targetId, url });
       came.set(targetId, page);
       if (openerId !== undefined || making.size === 0) comes(page);
       else void Promise.allSettled([...making]).then(() => comes(page));
     });
     await pipe.call("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: "page" }] });
+    // some browsers (Brave) bring back what was open in them last, more with each start, and nobody asked for that: one empty page stays
+    const [, ...back] = old.sort((a, b) => Number(b.url === "about:blank") - Number(a.url === "about:blank"));
+    for (const { targetId } of back) void pipe.call("Target.closeTarget", { targetId }).catch(() => undefined);
+    pipe.on("Browser.downloadWillBegin", (params) => downloads.begins(params, [...tabs].find(({ known }) => known.has(params["frameId"] as string))));
+    await downloads.takes().catch(() => undefined);
     // a headless shell leaves an agent's picture of a page unanswered that is on another screen than its first
     if (String((await pipe.call("Browser.getVersion"))["product"]).startsWith("Headless")) spots = null;
   } catch (error) {
@@ -536,54 +467,77 @@ async function startBrowser(profile: string): Promise<Running> {
     await gone;
     throw error;
   }
-  return { pipe, gone, exits, spots, tabs, make, close };
+  const passing = (): Promise<Cookie[]> => pipe.call("Storage.getCookies", {}, undefined, CLOSE_WAIT_MS).then(({ cookies: all }) => (all as Cookie[]).filter(({ session }) => session)).catch(() => []);
+  return { pipe, gone, exits, spots, tabs, downloads, make, passing, close };
 }
 
-/** What the windows of a page have in common: the screen that they are on, how sharp it is now, and whether it can be sharper than one dot to a pixel: from Chrome 147 on. */
-interface Screen { readonly id: string | undefined; ratio: number; sharp: boolean }
+/** What the windows of a page have in common: the screen that they are on, how sharp it is now, whether it can be sharper than one dot to a pixel (from Chrome 147 on), and their dialogs. */
+interface Common { readonly screen: string | undefined; ratio: number; sharp: boolean; readonly dialogs: Dialogs }
 
-/** A window as its page has it. */
-interface Driven extends PageWindow {
-  /** over once it runs */
-  readonly runs: Promise<unknown>;
+/** A window as its page has it, and what a field in it asks for. */
+interface Driven extends PageWindow, Pick<ControlledPage, "file" | "gives"> {
+  /** has it run, once all is over that it waits for; over once it does */
+  runs(): Promise<void>;
   view(view: PageView): Promise<void>;
   /** It comes in front, and has that size there. */
   shows(view: PageView): void;
   /** Another one stands in front of it. */
   hides(): void;
-  /** It is closed. */
-  ends(): void;
+  /** A dialog has opened, for which it stands still, or the last one has closed. */
+  stands(still: boolean): void;
+  /** It is closed, whoever began that; over once Chrome has heard of it. */
+  ends(): Promise<unknown>;
 }
 
 /** What a page hears of its windows. */
 interface Hears extends Pick<PageEvents, "onFrame" | "onChange"> {
   /** it asks for a window that will name no opener */
   readonly onAsk: () => void;
+  /** it, or a frame in it, begins to save a file, by Chrome's `Page.downloadWillBegin` */
+  readonly onDownload: (params: Record<string, unknown>) => void;
+  /** somebody does something there: a press, a key, another address */
+  readonly onAct: () => void;
   readonly onClose: () => void;
 }
 
+/** An address that leads to a file: that is saved, and the page stays what it was. */
+export class IsFile extends Error {}
+
 /** Lets a page that came run, in front and in the size `first`, and does there what is asked. It tells what it looks like and where it is for as long as it stands in front. */
-function drive(pipe: Pipe, { targetId, sessionId }: Came, screen: Screen, first: PageView, mac: boolean, { onFrame, onChange, onAsk, onClose }: Hears): Driven {
-  const offs: (() => void)[] = [];
-  const call = (method: string, params: Record<string, unknown> = {}): Promise<Record<string, unknown>> => pipe.call(method, params, sessionId);
+function drive(pipe: Pipe, came: Came, common: Common, first: PageView, mac: boolean, { onFrame, onChange, onAsk, onDownload, onAct, onClose }: Hears): Driven {
+  const { targetId, sessionId, apart } = came, { dialogs } = common;
+  const gone = new AbortController();
+  /** Chrome for it and its frames: a call fails at once where it has closed, as Chrome does not answer what comes as it closes. */
+  const chrome = { on: pipe.on.bind(pipe), call: async (...given: Parameters<Pipe["call"]>) => { gone.signal.throwIfAborted(); return pipe.call(...given); } };
+  const files = new PageFiles(chrome, targetId, (params, on) => does("DOM.setFileInputFiles", params, Infinity, on), () => onChange?.());
+  const frames = new Frames(chrome, targetId, sessionId, (on) => [...files.hears(on), pipe.on("Page.downloadWillBegin", onDownload, on)]);
+  const offs: (() => void)[] = [() => frames.ends(), () => files.ends()];
+  const call = (method: string, params?: Record<string, unknown>, waitMs?: number): Promise<Record<string, unknown>> => chrome.call(method, params, sessionId, waitMs);
   /** a call whose answer nobody waits for */
   const ask = (method: string, params?: Record<string, unknown>): void => { void call(method, params).catch(() => undefined); };
   let front = true;
   const changed = (): void => { if (front) onChange?.(); };
-  const gone = new AbortController();
-  /** what the page was asked and has not answered yet: Chrome says nothing of some that is under way as another page comes, or as this one is closed */
-  const under = new Set<() => void>();
+  /** what the page was asked and has not answered yet: Chrome says nothing of some that is under way as another page comes, or as this one is closed, nor while a `dialog` is open */
+  const under = new Set<(dialog: boolean) => void>();
   /** what a person asks for, or a window: over once Chrome has taken it, however long that takes, unless it is to fail after `waitMs` */
-  const does = (method: string, params: Record<string, unknown> = {}, waitMs = Infinity): Promise<void> => {
-    const { promise, resolve, reject } = Promise.withResolvers<void>();
-    const drop = pipe.forward(method, params, sessionId, (reply) => { if ("error" in reply) reject(new Error(reply.error.message)); else resolve(); }, waitMs);
-    under.add(resolve);
-    return promise.finally(() => { under.delete(resolve); drop(); });
+  const does = async (method: string, params: Record<string, unknown> = {}, waitMs = Infinity, on = sessionId): Promise<void> => {
+    gone.signal.throwIfAborted();
+    const { promise, resolve, reject } = Promise.withResolvers<void>(), over = (): void => resolve();
+    const drop = pipe.forward(method, params, on, (reply) => { if ("error" in reply) reject(new Error(reply.error.message)); else resolve(); }, waitMs);
+    under.add(over);
+    return promise.finally(() => { under.delete(over); drop(); });
+  };
+  /** what only the page itself can say or draw */
+  const said = async <T>(ask: () => Promise<T>): Promise<T> => {
+    if (dialogs.first()) throw new DialogOpen();
+    const { promise, reject } = Promise.withResolvers<never>(), over = (dialog: boolean): void => { if (dialog) reject(new DialogOpen()); };
+    under.add(over);
+    try { return await Promise.race([ask(), promise]); } finally { under.delete(over); }
   };
   /** a picture, or undefined where there is none LATE_MS after another page has come */
   const answered = <T>(given: Promise<T>): Promise<T | undefined> => {
     const { promise, resolve, reject } = Promise.withResolvers<T | undefined>();
-    const over = (): void => { setTimeout(() => resolve(undefined), LATE_MS); };
+    const over = (dialog: boolean): void => { if (!dialog) setTimeout(() => resolve(undefined), LATE_MS); };
     under.add(over);
     void given.then(resolve, reject).finally(() => under.delete(over));
     return promise;
@@ -601,36 +555,41 @@ function drive(pipe: Pipe, { targetId, sessionId }: Came, screen: Screen, first:
   /** how the page is drawn by now, and how it is to be once all before that have had their turn */
   let view = first, wanted = first;
   const plain = (): void => {
-    screen.sharp = false;
+    common.sharp = false;
     void inTurn(setView);
   };
   /** Takes effect at once: no turn waits until it is `done`, which Chrome says with the next page where one is on its way. */
   const setView = (next = view): { done: Promise<unknown> } => {
-    view = screen.sharp || next.sharpness <= 1 ? next : { ...next, sharpness: 1 };
-    const { width, height, sharpness } = view, before = screen.ratio;
+    view = common.sharp || next.sharpness <= 1 ? next : { ...next, sharpness: 1 };
+    const { width, height, sharpness } = view, before = common.ratio;
     // The screen is as sharp, or on a Mac, where that is a whole number, sharper, and the page shown smaller on it. Shown
     // larger than it is, on a screen less sharp, it is as sharp too, but Chrome takes the mouse to be further down then
     // while words are marked, and scrolls there by itself
-    const ratio = screen.ratio = mac ? Math.ceil(sharpness) : Math.max(1, sharpness);
+    const ratio = common.ratio = mac ? Math.ceil(sharpness) : Math.max(1, sharpness);
     const scale = sharpness / ratio, metrics = { width, height, deviceScaleFactor: sharpness, mobile: false };
-    if (ratio !== before) void pipe.call("Emulation.updateScreen", { screenId: screen.id, width: Math.round(CONTROL_VIEWPORT.width * ratio), height: Math.round(CONTROL_VIEWPORT.height * ratio), devicePixelRatio: ratio }).catch(() => { screen.ratio = 1; if (view.sharpness > 1) plain(); });
+    if (ratio !== before) void pipe.call("Emulation.updateScreen", { screenId: common.screen, width: Math.round(CONTROL_VIEWPORT.width * ratio), height: Math.round(CONTROL_VIEWPORT.height * ratio), devicePixelRatio: ratio }).catch(() => { common.ratio = 1; if (view.sharpness > 1) plain(); });
     return { done: Promise.all([
       does("Emulation.setDeviceMetricsOverride", scale === 1 ? metrics : { ...metrics, scale, dontSetVisibleSize: true }),
       ...(scale === 1 ? [] : [does("Emulation.setVisibleSize", { width: Math.round(width * scale), height: Math.round(height * scale) })]),
     ]).catch(() => undefined) };
   };
   /** the dots of its screen that Chrome counts for one of the page, where it takes a point */
-  const dots = (): number => view.sharpness / screen.ratio;
-  /** a picture as `asked` would have it by its turn, and how large the page is in it */
-  const taken = (asked: () => Record<string, unknown> | Promise<Record<string, unknown>>) => inTurn(async () => {
-    const { width, height } = view, picture = await answered(call("Page.captureScreenshot", await asked()));
-    if (picture) return { data: picture["data"] as string, width, height };
-    // Chrome does not set the page back then either
-    setView();
-    throw new Error("another page came");
-  });
+  const dots = (): number => view.sharpness / common.ratio;
+  /** a picture as `asked` would have it by its turn, and how large the page is in it. One that a dialog comes in the way of ends with that: its turn lasts so long. One that `waits` comes once the dialog is closed, as Chrome has it */
+  const taken = (asked: () => Record<string, unknown> | Promise<Record<string, unknown>>, waits = false) => {
+    const takes = () => inTurn(async () => {
+      if (dialogs.first() && !waits) throw new DialogOpen();
+      const { width, height } = view, params = await asked(), picture = await answered(call("Page.captureScreenshot", params, dialogs.first() && AGENT_CALL_WAIT_MS));
+      if (picture) return { data: picture["data"] as string, width, height };
+      // Chrome does not set the page back then either
+      setView();
+      throw new Error("another page came");
+    });
+    return waits ? takes() : said(takes);
+  };
   let url = "about:blank";
   let title = "";
+  let document = "";
   let loading = false;
   let past: { currentIndex: number; entries: readonly { id: number; url: string }[] } = { currentIndex: 0, entries: [] };
   const beside = (step: -1 | 1): number | undefined => {
@@ -640,7 +599,12 @@ function drive(pipe: Pipe, { targetId, sessionId }: Came, screen: Screen, first:
   };
   const way = () => ({ loading, back: beside(-1) !== undefined, forward: beside(1) !== undefined });
   const look = async (): Promise<void> => {
-    const answer = await call("Runtime.evaluate", { expression: "[location.href, document.title]", returnByValue: true });
+    const answer = await said(async () => {
+      const said = await call("Runtime.evaluate", { expression: "[location.href, document.title]", returnByValue: true });
+      // a file that it asks for since what was done there last is known then, too
+      await files.known();
+      return said;
+    });
     [url, title] = (answer["result"] as { value: [string, string] }).value;
   };
   const is = ({ targetInfo }: Record<string, unknown>): void => {
@@ -672,12 +636,30 @@ function drive(pipe: Pipe, { targetId, sessionId }: Came, screen: Screen, first:
     if (frameId !== targetId) return;
     loading = now;
     changed();
-    if (!now) asks();
+    if (now) return;
+    asks();
+    // Chrome may lose the only frame of a page that is there at once
+    if (document && !scrolled) {
+      scrolled = { x: 0, y: 0 };
+      crowded = true;
+      rests();
+    }
   };
   offs.push(
     pipe.on("Page.frameNavigated", ({ frame }) => {
-      if ((frame as { id: string }).id === targetId) for (const over of under) over();
+      const { id, loaderId } = frame as { id: string; loaderId: string };
+      if (id !== targetId) return;
+      for (const over of under) over(false);
+      document = loaderId;
+      files.comes(document);
+      changed();
     }, sessionId),
+    pipe.on("Page.javascriptDialogOpening", (params) => {
+      const dialog = dialogOf(params);
+      // Of what the page wrote into the field of a prompt only so much is told. All of it goes back where nobody changed it; Chrome would give nothing
+      dialogs.opens(targetId, dialog, (accept, text = dialog.value) => call("Page.handleJavaScriptDialog", { accept, ...(text !== undefined && { promptText: text === dialog.value ? params["defaultPrompt"] : text }) }, Infinity));
+    }, sessionId),
+    pipe.on("Page.javascriptDialogClosed", () => dialogs.closes(targetId), sessionId),
     pipe.on("Page.frameStartedLoading", loads(true), sessionId), pipe.on("Page.frameStoppedLoading", loads(false), sessionId),
     pipe.on("Page.navigatedWithinDocument", ({ frameId }) => { if (frameId === targetId) soon(); }, sessionId),
     pipe.on("Page.frameRequestedNavigation", ({ disposition }) => { if (disposition === "newTab" || disposition === "newWindow") onAsk(); }, sessionId),
@@ -709,7 +691,7 @@ function drive(pipe: Pipe, { targetId, sessionId }: Came, screen: Screen, first:
   /** the acknowledgements of those that came while another one stood in front: without them Chrome draws no fourth */
   const owed: (() => void)[] = [];
   let rest: ReturnType<typeof setTimeout> | undefined;
-  /** where the page was scrolled to in its last frame: before the first one its page has not come, and it answers nothing */
+  /** where the page was scrolled to in its last frame: before the first one, or all of its page, that has not come, and it answers nothing */
   let scrolled: { x: number; y: number } | undefined;
   /**
    * What Chrome dropped of a page that rests by now never comes by itself: shows the page as it is, unless a frame comes
@@ -761,12 +743,12 @@ function drive(pipe: Pipe, { targetId, sessionId }: Came, screen: Screen, first:
     new Promise<{ x: number; y: number }>((resolve) => { setTimeout(() => resolve(scrolled ?? { x: 0, y: 0 }), SAYS_MS); }),
   ]);
   /** A picture as an agent asks for it, of one pixel to each of the page's where a window has it sharper: what it sees there is where it clicks. */
-  const seen = (params: Record<string, unknown>) => taken(async () => {
+  const seen = (params: Record<string, unknown>, waits?: boolean) => taken(async () => {
     const { width, height, sharpness } = view;
     if (sharpness === 1) return params;
     const clip = params["clip"] as Record<string, unknown> | undefined ?? { ...await place(), width, height };
     return { ...params, clip: { ...clip, scale: (typeof clip["scale"] === "number" ? clip["scale"] : 1) / sharpness } };
-  });
+  }, waits);
   const wire: PageWire = {
     targetId,
     attach: (begins) => new Promise((resolve, reject) => {
@@ -784,21 +766,28 @@ function drive(pipe: Pipe, { targetId, sessionId }: Came, screen: Screen, first:
       void inTurn(setView);
     },
     forward: (method, params, session, answer) => {
+      if (files.passes(method, params) || method === "Page.navigate") onAct();
       // while a window shows the page it has that one's size, whatever a tool sets
       if (wanted !== OWN_VIEW && (method === "Emulation.setDeviceMetricsOverride" || method === "Emulation.clearDeviceMetricsOverride")) {
         answer({ result: {} });
         return () => undefined;
       }
-      if (method !== "Page.captureScreenshot" || !tools.has(session)) return pipe.forward(method, inDots(method, params, dots()), session, answer);
+      const answers = method === "Page.handleJavaScriptDialog";
+      if (!answers && (method !== "Page.captureScreenshot" || !tools.has(session))) return pipe.forward(method, inDots(method, params, dots()), session, answer);
       // heard to its end though nobody waits for it any more
       let waits = true;
       const hear = (reply: CdpReply): void => { if (waits) answer(reply); };
+      if (answers) {
+        const over = dialogs.answering(targetId);
+        if (over) pipe.forward(method, params, session, (reply) => { over("result" in reply); hear(reply); }, Infinity);
+        // in Chrome's own words
+        else hear({ error: { code: -32602, message: "No dialog is showing" } });
       // one on the tool's own session leaves the page no size but Chrome's own, one on this server's leaves it the window's
-      if (wanted === OWN_VIEW) pipe.forward(method, params, session, (reply) => {
+      } else if (wanted === OWN_VIEW) pipe.forward(method, params, session, (reply) => {
         hear(reply);
         if (view !== OWN_VIEW) void inTurn(setView);
       });
-      else void seen(params).then(({ data }) => hear({ result: { data } }), ({ message }: Error) => hear({ error: { code: -32000, message } }));
+      else void seen(params, true).then(({ data }) => hear({ result: { data } }), ({ message }: Error) => hear({ error: { code: -32000, message } }));
       return () => { waits = false; };
     },
     stopLoading: () => ask("Page.stopLoading"),
@@ -816,16 +805,40 @@ function drive(pipe: Pipe, { targetId, sessionId }: Came, screen: Screen, first:
     const { done } = await inTurn(() => setView(next));
     await done;
   };
-  // all of it at once: whoever opened it stands still until it runs, and it has its size and is heard from its first script on
-  const begins = [call("Page.enable"), call("Emulation.setFocusEmulationEnabled", { enabled: true })];
+  // all of it before it runs, for which whoever opened it stands still: it has its size and is heard from its first script on
+  const begins = [call("Emulation.setFocusEmulationEnabled", { enabled: true })];
   setView();
-  begins.push(call("Page.startScreencast", FRAME), call("Runtime.runIfWaitingForDebugger"));
+  begins.push(call("Page.startScreencast", FRAME));
+  // it may be closed before it runs
+  for (const one of begins) one.catch(() => undefined);
+  /** what is to be over before it runs */
+  const waits: Promise<unknown>[] = [];
+  let begun = false;
   return {
     targetId,
     wire,
-    runs: Promise.all(begins),
+    waitsFor(ready) {
+      if (!begun) waits.push(ready);
+      return !begun;
+    },
+    async runs() {
+      const run = (): Promise<unknown> => call("Runtime.runIfWaitingForDebugger");
+      if (waits.length > 0) {
+        // Chrome answers nobody in a window apart before its page has come, which may ask something at once: it goes there, and stands still before its first script
+        if (apart) {
+          const comes = run();
+          ask("Page.waitForDebugger");
+          await comes.catch(() => undefined);
+        }
+        // each tool adds to these as it gets its session there
+        await inTime((async () => { for (const ready of waits) await ready; })(), SETS_UP_MS).catch(() => undefined);
+      }
+      begun = true;
+      await Promise.all([...begins, run()]);
+    },
     url: () => url,
     title: () => title,
+    document: () => document,
     way,
     size: () => ({ width: view.width, height: view.height }),
     view: sized,
@@ -845,16 +858,31 @@ function drive(pipe: Pipe, { targetId, sessionId }: Came, screen: Screen, first:
       clearTimeout(rest);
       clearTimeout(late);
     },
+    stands(still) {
+      if (still) for (const over of under) over(true);
+      else {
+        // what it had drawn before may not have been shown
+        crowded = true;
+        patience = REST_MS;
+        rests();
+      }
+    },
     ends() {
       for (const off of offs) off();
-      for (const over of under) over();
-      gone.abort();
+      for (const over of under) over(false);
+      dialogs.closes(targetId);
+      gone.abort(new Error("the window closed"));
+      const over = shut(pipe, came);
       pipe.leave(sessionId);
+      return over;
     },
     async input(calls, waitMs) {
+      if (dialogs.first()) throw new DialogOpen();
+      for (const given of calls) if (files.passes(...given)) onAct();
       await Promise.all(calls.map(([method, params]) => does(method, inDots(method, params, dots()), waitMs)));
     },
     async go(to) {
+      onAct();
       if (typeof to === "object") return does("Page.navigate", { url: to.url });
       if (to === "reload") return does("Page.reload");
       const entryId = beside(to === "back" ? -1 : 1);
@@ -862,6 +890,7 @@ function drive(pipe: Pipe, { targetId, sessionId }: Came, screen: Screen, first:
     },
     look,
     async navigate(to, given) {
+      onAct();
       const signal = given ? AbortSignal.any([given, gone.signal]) : gone.signal, load = loaded(pipe, sessionId, signal);
       // the person took the page: the load is stopped, and its answer (a slow server's headers) is not waited for
       const stopped = new Promise<never>((_, reject) => {
@@ -870,25 +899,26 @@ function drive(pipe: Pipe, { targetId, sessionId }: Came, screen: Screen, first:
         else signal.addEventListener("abort", stop, { once: true });
       });
       stopped.catch(() => undefined);
-      const asked = call("Page.navigate", { url: to });
-      asked.catch(() => undefined);
-      const answer = await Promise.race([asked, stopped]).catch((error: unknown) => { load.stop(); throw error; });
-      if (typeof answer["errorText"] === "string" && answer["errorText"] !== "") {
-        load.stop();
-        await look().catch(() => undefined);
-        throw new Error(answer["errorText"]);
-      }
-      // a change of the address within the same document fires no load
-      if (answer["loaderId"] === undefined) load.stop();
-      else await load.promise;
-      await look();
+      await said(async () => {
+        const answer = await Promise.race([call("Page.navigate", { url: to }), stopped]);
+        if (typeof answer["errorText"] === "string" && answer["errorText"] !== "") {
+          await look().catch(() => undefined);
+          throw answer["isDownload"] === true ? new IsFile() : new Error(answer["errorText"]);
+        }
+        // a change of the address within the same document fires no load
+        if (answer["loaderId"] !== undefined) await load.promise;
+        await look();
+      }).finally(() => load.stop());
     },
     async evaluate(script) {
-      const answer = await call("Runtime.evaluate", { expression: script, returnByValue: true, awaitPromise: true });
+      const answer = await said(() => call("Runtime.evaluate", { expression: script, returnByValue: true, awaitPromise: true }));
       if (answer["exceptionDetails"] !== undefined) throw new Error("the page's script failed");
       return (answer["result"] as { value?: unknown }).value;
     },
     screenshot: () => seen({ format: "png" }),
+    opened: () => said(() => openField(frames, view)),
+    file: () => files.asked(),
+    gives: (id, paths, gone) => files.gives(id, paths, document, gone),
     close: onClose,
   };
 }
@@ -910,9 +940,8 @@ async function openTab(running: Running, { onFrame, onChange, onWindow, onExit }
     closed = true;
     running.exits.delete(exit);
     for (const off of offs) off();
-    for (const page of pages.values()) page.ends();
     const ends = (method: string, params: Record<string, unknown>) => pipe.call(method, params).catch(() => undefined);
-    const windows = [...pages.keys()].reverse().map((targetId) => ends("Target.closeTarget", { targetId }));
+    const windows = [...pages.values()].reverse().map((page) => page.ends());
     if (context !== undefined) windows.push(ends("Target.disposeBrowserContext", { browserContextId: context }));
     void Promise.all(windows).then(() => screenId === undefined ? undefined : ends("Emulation.removeScreen", { screenId })).then(() => running.spots?.delete(spot));
   };
@@ -922,28 +951,46 @@ async function openTab(running: Running, { onFrame, onChange, onWindow, onExit }
     released();
   };
   try {
-    if (fresh) context = (await pipe.call("Target.createBrowserContext"))["browserContextId"] as string;
+    if (fresh) {
+      context = (await pipe.call("Target.createBrowserContext"))["browserContextId"] as string;
+      await running.downloads.takes(context).catch(() => undefined);
+    }
     // one without a screen of its own, as before Chrome 141, is a tab
     const at = { left: spot * CONTROL_VIEWPORT.width, top: 0, ...CONTROL_VIEWPORT };
     screenId = running.spots === null ? undefined : await pipe.call("Emulation.addScreen", at).then(({ screenInfo }) => (screenInfo as { id: string }).id, () => undefined);
     const came = await running.make({ url: "about:blank", ...(screenId === undefined ? {} : { newWindow: true, ...at }), ...(context === undefined ? {} : { browserContextId: context }) });
-    const screen: Screen = { id: screenId, ratio: 1, sharp: screenId !== undefined };
+    const dialogs = new Dialogs((open) => {
+      if (closed) return;
+      for (const window of pages.values()) window.stands(open);
+      onChange?.();
+    });
+    const common: Common = { screen: screenId, ratio: 1, sharp: screenId !== undefined, dialogs };
     /** how large the one in front is to be */
     let view = OWN_VIEW;
+    /** the files that it began to save since somebody did something there */
+    let saves = 0;
+    const notes = new Notes(() => onChange?.());
     const tab: Tab = {
-      known, asked: -Infinity,
+      known, asked: -Infinity, context,
+      begins: () => ++saves,
+      notes: (note) => notes.tells(note),
       takes(window) {
-        if (pages.size > MOST_WINDOWS) return refuse(pipe, window);
+        if (pages.size > MOST_WINDOWS) {
+          notes.tells({ kind: "windows", most: MOST_WINDOWS });
+          return void shut(pipe, window);
+        }
         const opened = keeps(window, () => goes(window.targetId));
-        // it may be closed before it runs
-        opened.runs.catch(() => undefined);
-        turns();
         onWindow?.(opened);
+        // before it comes in front, for which Chrome takes some milliseconds: one that was opened with Ctrl is on its way already. It may be closed before it runs
+        opened.runs().catch(() => undefined);
+        turns();
       },
     };
     const keeps = (page: Came, onClose: () => void): Driven => {
       known.add(page.targetId);
-      const driven = drive(pipe, page, screen, view, mac, { onFrame, onChange, onAsk: () => { tab.asked = Date.now(); }, onClose });
+      const driven = drive(pipe, page, common, view, mac, {
+        onFrame, onChange, onClose, onAsk: () => { tab.asked = Date.now(); }, onDownload: (params) => running.downloads.begins(params, tab), onAct: () => { saves = 0; notes.acts(); },
+      });
       pages.set(page.targetId, driven);
       return driven;
     };
@@ -965,22 +1012,29 @@ async function openTab(running: Running, { onFrame, onChange, onWindow, onExit }
       // there is no page left to drive
       if (window === main) return exit();
       pages.delete(targetId);
-      window.ends();
+      void window.ends();
       // what it opened last may still come
       setTimeout(() => known.delete(targetId), ASKED_MS);
-      void pipe.call("Target.closeTarget", { targetId }).catch(() => undefined);
       turns();
     };
     const ended = ({ targetId }: Record<string, unknown>): void => goes(targetId as string);
     offs.push(pipe.on("Target.targetDestroyed", ended), pipe.on("Target.targetCrashed", ended));
     running.tabs.add(tab);
     offs.push(() => running.tabs.delete(tab));
-    await main.runs;
+    await main.runs();
     running.exits.add(exit);
     const page: ControlledPage = {
       ...main,
       windows: () => [...pages.values()].slice(1),
       front: () => shown === main ? page : shown,
+      dialog: () => dialogs.first(),
+      answer: (...given) => inTime(dialogs.answer(...given), CALL_WAIT_MS),
+      // the name of each begins with the next number
+      file: () => [...pages.values()].flatMap((one) => one.file() ?? []).sort((one, other) => parseInt(one.id) - parseInt(other.id))[0],
+      gives: async (file, ...what) => await [...pages.values()].find((one) => one.file()?.id === file)?.gives(file, ...what) ?? false,
+      isSaving: () => running.downloads.saves(tab),
+      note: () => notes.last(),
+      reads: (note) => notes.reads(note),
       view(given) {
         view = given === null ? OWN_VIEW : { ...given, sharpness: Math.min(given.sharpness, Math.sqrt(MOST_DOTS / (given.width * given.height))) };
         return shown.view(view);
@@ -1003,13 +1057,23 @@ export class AgentBrowser {
   private previous: Promise<void> = Promise.resolve();
   /** the pages open or being opened, in whichever browser */
   private pages = 0;
+  /** what the one before forgot as it closed, for the next one */
+  private forgotten: Cookie[] = [];
 
-  constructor(private readonly profile: string, /** whose Chrome has screens of a whole number of dots to a pixel alone */ private readonly mac = process.platform === "darwin") {}
+  constructor(
+    private readonly profile: string,
+    /** whose Chrome has screens of a whole number of dots to a pixel alone */
+    private readonly mac = process.platform === "darwin",
+    /** the folder that its pages save into */
+    private readonly saves = downloadsFolder(),
+  ) {}
 
   private running(): Promise<Running> {
     if (this.current === null) {
-      const starting = this.previous.then(() => startBrowser(this.profile));
+      const starting = this.previous.then(() => startBrowser(this.profile, this.saves, () => { this.pages += 1; return () => this.release(); }, this.forgotten));
       this.current = starting;
+      // from here on it knows better: a sign-in that ended there does not come back, though it crashes
+      void starting.then(() => { this.forgotten = []; }, () => undefined);
       // a browser that ended on its own, or never started, is not asked again
       void starting.then((running) => running.gone, () => undefined).then(() => { if (this.current === starting) this.current = null; });
     }
@@ -1021,7 +1085,11 @@ export class AgentBrowser {
     if (this.pages > 0 || this.current === null) return;
     const closing = this.current;
     this.current = null;
-    this.previous = closing.then((running) => { running.close(); return running.gone; }, () => undefined);
+    this.previous = closing.then(async (running) => {
+      this.forgotten = await running.passing();
+      running.close();
+      await running.gone;
+    }, () => undefined);
   }
 
   readonly openPage: OpenPage = async (events, options) => {

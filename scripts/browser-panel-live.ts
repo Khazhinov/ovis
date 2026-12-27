@@ -2,15 +2,17 @@
 // pages, and another one that shows the built client. An agent opens a page and works in it; the person sees it, takes
 // it over, writes Korean in it with an input method, copies and pastes, and gives it back. It hands the page to them with
 // a reason and waits, wherever they are and also once its turn is over, until they have done it: they also sign in there with
-// another site (sign-in-sites.ts), in the window that this opens, end a word where they began it as another one comes, and paste
-// a password over one that has closed as their connection was lost. They open a site themselves, and find a page again that they
-// had when its terminal was closed. browser-page-live.ts has the line between the two.
+// another site (sign-in-sites.ts), in the window that this opens, end a word where they began it as another one comes, paste a
+// password over one that has closed as their connection was lost, answer what a form asks, give it their files, also where a
+// window comes in front of the field that wants them, and save one of its own (form-site.ts). They open a site themselves,
+// and find a page again that they had when its terminal was closed. browser-page-live.ts has the line between the two.
 // Then it times what they feel: from a key to the picture that shows it.
 //
 //   bun scripts/check.ts run --build bun scripts/browser-panel-live.ts
 //
 // Prints one JSON report; exits 1 when a check fails. UI_EVIDENCE_DIR keeps pictures of the screen.
 import assert from "node:assert/strict";
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Locator, Page } from "playwright-core";
 import { createOvisClient } from "../packages/sdk/index.ts";
@@ -19,6 +21,7 @@ import { withLiveStack } from "./bench/live-stack.ts";
 import { summarize } from "./bench/stats.ts";
 import { ensureEvidenceDir, saveEvidence, withBrowser } from "./browser-page.ts";
 import { chromePath } from "./chrome-path.ts";
+import { formSite } from "./form-site.ts";
 import { signInSites } from "./sign-in-sites.ts";
 
 interface Check { name: string; ok: boolean; detail?: string }
@@ -155,6 +158,8 @@ function follows(origin: string, panel: string): { ended(): boolean; says: Promi
 const report = await withBrowser(undefined, (browser) => withLiveStack("panel", async (hub) => {
   const context = await appContext(browser, { ...SCREEN, permissions: ["clipboard-read", "clipboard-write"] }), page = await context.newPage(), faults: string[] = [];
   page.on("pageerror", (error) => faults.push(String(error)));
+  // from the first listener on its browser leaves the picking of a file to this script, some time after: a key pressed at once was too early
+  page.on("filechooser", () => undefined);
   const paneOf = async (label: string): Promise<string> => (await hub.post<{ pane_id: string }>("/api/workspace/create", { cwd: hub.home, label, agent: null })).pane_id;
   const pane = await paneOf("apply"), other = await paneOf("other"), screenOf = (pane: string): string => `${hub.origin}/next/pane/${encodeURIComponent(pane)}/web/-`;
   const sdk = createOvisClient({ url: hub.origin });
@@ -423,6 +428,262 @@ const report = await withBrowser(undefined, (browser) => withLiveStack("panel", 
     await button(page, "넘겨받기").waitFor();
     await driver.navigate(at("/"));
   });
+  const form = formSite(), asks = page.getByRole("alertdialog"), said = async (): Promise<string> => /^(?:Nothing yet|Paid|Not paid|For .*)$/m.exec((await driver.read()).text)?.[0] ?? "";
+  await check("what a form asks is told to its agent with the press, shows as the page's words, and is answered by the person who takes it over", async () => {
+    await driver.navigate(form.url);
+    const pressed = await driver.click("#pays");
+    assert.ok(pressed.kind === "done" && pressed.dialog?.kind === "confirm" && pressed.dialog.says.startsWith("30,000원을 결제할까요?"), JSON.stringify(pressed));
+    await assert.rejects(driver.read(), { code: "browser_dialog_open" });
+    await asks.getByText(`${new URL(form.url).host}의 메시지`).waitFor();
+    assert.equal(await asks.getByRole("button").count(), 0);
+    await button(page, "넘겨받기").click();
+    await button(page, "확인").waitFor();
+    await until("a picture of its size", () => sharp(page));
+    await saveEvidence(page, evidence, "live-confirm.png");
+    await page.keyboard.press("Enter");
+    await asks.waitFor({ state: "detached" });
+    // the keyboard is the page's again, and a prompt takes it with the press
+    await page.mouse.click(...await on(page, 100, 180));
+    await page.getByRole("textbox", { name: "답" }).waitFor();
+    await page.keyboard.type("Lee");
+    await saveEvidence(page, evidence, "live-prompt.png");
+    await page.keyboard.press("Enter");
+    await asks.waitFor({ state: "detached" });
+    await button(page, "돌려주기").click();
+    await button(page, "넘겨받기").waitFor();
+    assert.equal(await said(), "For Lee");
+    const again = await driver.click("#pays");
+    assert.ok(again.kind === "done" && again.dialog);
+    await driver.answerDialog(again.dialog.id, false);
+    assert.equal(await said(), "Not paid");
+  });
+  await check("a form with something written in it asks whether it may be left, and one that asks without end is left by its address", async () => {
+    await button(page, "넘겨받기").click();
+    await page.getByText("내가 쓰고 있어요").waitFor();
+    await page.mouse.click(...await on(page, 100, 280));
+    await page.keyboard.type("ring twice");
+    const address = page.getByRole("textbox", { name: "주소", exact: true }), goes = async (url: string): Promise<void> => { await address.fill(url); await page.keyboard.press("Enter"); };
+    await goes(at("/second"));
+    await asks.getByText("이 페이지에서 나갈까요?").waitFor();
+    await saveEvidence(page, evidence, "live-leave.png");
+    await button(page, "머무르기").click();
+    await asks.waitFor({ state: "detached" });
+    await until("it stays", async () => await address.inputValue() === form.url.replace(/^http:\/\/|\/$/g, ""));
+    const before = form.loads;
+    await goes(form.url);
+    await button(page, "나가기").click();
+    await asks.waitFor({ state: "detached" });
+    // Chrome closes an alert by itself that opens before the page is there whole
+    await until("it is empty again", async () => form.loads > before && (await page.getByRole("heading", { name: "Order" }).count()) === 1 && await sharp(page));
+    await page.mouse.click(...await on(page, 100, 230));
+    for (const n of [1, 2, 3]) {
+      await asks.getByText(`Hello ${n}`, { exact: true }).waitFor();
+      await button(page, "확인").click();
+    }
+    // another site: one of the same runs beside this one, and would wait for it
+    await goes(`http://localhost:${site.port}/second`);
+    await page.getByRole("heading", { name: "Second" }).waitFor();
+    assert.equal(await asks.count(), 0);
+    await button(page, "돌려주기").click();
+    await button(page, "넘겨받기").waitFor();
+    await driver.navigate(at("/"));
+  });
+  await check("what a list, a date and a colour open stands over their place in the page, and it gets what the person chooses there, by keys and by the mouse", async () => {
+    await driver.navigate(form.url);
+    await button(page, "넘겨받기").click();
+    await page.getByText("내가 쓰고 있어요").waitFor();
+    await until("a picture of its size", () => sharp(page));
+    const list = page.getByRole("listbox", { name: "고르기" }), option = (name: string): Locator => list.getByRole("option", { name, exact: true }), field = page.locator("input[aria-label=고르기]"), before = form.said.length;
+    const says = async (...all: string[]): Promise<void> => { await until(all.join(), () => form.said.length >= before + all.length).catch(() => undefined); assert.deepEqual(form.said.slice(before), all); };
+    const from = performance.now();
+    await page.mouse.click(...await on(page, 100, 330));
+    await list.waitFor();
+    const took = Math.round(performance.now() - from), under = async (bottom: number): Promise<void> => {
+      const [left, top] = await on(page, 20, bottom), [right] = await on(page, 340, bottom), { x, y, width } = (await list.boundingBox())!;
+      assert.ok([x - left, y - top, width - (right - left)].every((off) => Math.abs(off) < 2), `right under its field, and as wide: ${JSON.stringify([x, y, width, left, top, right])}`);
+    };
+    await under(350);
+    assert.deepEqual(await list.getByRole("option").allTextContents(), ["받을 곳", "서울", "인천", "수원", "대전", "부산", "제주"]);
+    for (const key of ["ArrowDown", "ArrowDown"]) await page.keyboard.press(key);
+    await saveEvidence(page, evidence, "live-list.png");
+    await page.keyboard.press("Enter");
+    await says("where 인천");
+    await list.waitFor({ state: "detached" });
+    // the keyboard is the page's again, whose field has it still
+    await page.keyboard.press("Space");
+    await option("인천").and(page.locator("[aria-selected=true]")).waitFor();
+    // one that cannot be had stays where it is
+    await option("제주").click({ force: true });
+    await option("부산").click();
+    await says("where 인천", "where 부산");
+    await page.mouse.click(...await on(page, 100, 330));
+    await list.waitFor();
+    await page.keyboard.press("Escape");
+    await list.waitFor({ state: "detached" });
+    // its sign alone opens the calendar of a date, as in any browser
+    await page.mouse.click(...await on(page, 320, 380));
+    await field.waitFor();
+    assert.deepEqual(await field.evaluate((one) => { const { type, value, min } = one as unknown as Record<"type" | "value" | "min", string>; return [type, value, min]; }), ["date", "2026-12-27", "2026-12-01"]);
+    await saveEvidence(page, evidence, "live-date.png");
+    await field.fill("2026-12-31");
+    await page.keyboard.press("Enter");
+    await field.waitFor({ state: "detached" });
+    await page.mouse.click(...await on(page, 100, 430));
+    await field.fill("#2f6f4e");
+    await page.mouse.click(...await on(page, 100, 90));
+    await field.waitFor({ state: "detached" });
+    await page.mouse.click(...await on(page, 100, 480));
+    await list.waitFor();
+    await under(500);
+    await option("오후").click();
+    await says("where 인천", "where 부산", "day 2026-12-31", "tint #2f6f4e", "beside 오후");
+    await until("it shows them", () => sharp(page));
+    await saveEvidence(page, evidence, "live-chosen.png");
+    await button(page, "돌려주기").click();
+    await button(page, "넘겨받기").waitFor();
+    await driver.navigate(at("/"));
+    return `the list was there ${took} ms after the press`;
+  });
+  await check("a list of which they can choose several is in the picture as Chrome draws it, whether it opens or stands open, and they use it there: none of ours comes over it", async () => {
+    await driver.navigate(form.url);
+    await button(page, "넘겨받기").click();
+    await page.getByText("내가 쓰고 있어요").waitFor();
+    await until("a picture of its size", () => sharp(page));
+    const before = form.said.length, all: string[] = [], says = async (what: string): Promise<void> => {
+      all.push(what);
+      await until(what, () => form.said.length >= before + all.length).catch(() => undefined);
+      assert.deepEqual([form.said.slice(before), await page.getByRole("listbox", { name: "고르기" }).count()], [all, 0]);
+    };
+    /** a press on that row of the list whose first one begins there */
+    const row = async (top: number, nth: number): Promise<void> => page.mouse.click(...await on(page, 420, top + (nth + 0.5) * 24)), DAYS = 21, EXTRAS = 151;
+    await row(DAYS, 0);
+    await says("days 월요일");
+    await page.keyboard.down("Control");
+    await row(DAYS, 2);
+    await says("days 월요일 수요일");
+    await row(DAYS, 0);
+    await page.keyboard.up("Control");
+    await says("days 수요일");
+    // this one opens with what is chosen by now, and stays until it is closed
+    await page.mouse.click(...await on(page, 420, 130));
+    await row(EXTRAS, 1);
+    await says("extras 포장 카드 리본");
+    await saveEvidence(page, evidence, "live-several.png");
+    await row(EXTRAS, 0);
+    await says("extras 카드 리본");
+    // by keys as well, from there on; one that cannot be had stays as it is
+    for (const key of ["ArrowDown", "ArrowDown", "Space"]) await page.keyboard.press(key);
+    await says("extras 카드");
+    await row(EXTRAS, 3);
+    await page.keyboard.press("Escape");
+    await row(DAYS, 1);
+    await says("days 화요일");
+    await button(page, "돌려주기").click();
+    await button(page, "넘겨받기").waitFor();
+    await driver.navigate(at("/"));
+  });
+  const lent = (): string[] => { const folder = join(hub.stateDir, "next-page-files"); return existsSync(folder) ? readdirSync(folder).flatMap((server) => readdirSync(join(folder, server))) : []; };
+  await check("a file that a form wants is picked by the person whom its agent asks for that, on their device or of the PC, and the page reads it", async () => {
+    const card = (site: string): Locator => page.getByRole("dialog", { name: new URL(site).host }), wants = card(form.url), before = form.said.length, row = (card: Locator): Locator => card.getByRole("option", { name: /이력서\.pdf/ });
+    const says = async (...all: string[]): Promise<void> => { await until(all.join(), () => form.said.length >= before + all.length).catch(() => undefined); assert.deepEqual(form.said.slice(before), all); };
+    await Bun.write(join(hub.home, "서류", "이력서.pdf"), "on the PC");
+    await driver.navigate(form.url);
+    const pressed = await driver.click("#cv");
+    assert.ok(pressed.kind === "done" && pressed.file?.takes === ".pdf" && pressed.file.many, JSON.stringify(pressed));
+    await driver.handOver("이력서를 골라 주세요");
+    await button(page, "이 기기에서…").waitFor();
+    await until("a picture of its size", () => sharp(page));
+    await saveEvidence(page, evidence, "live-file.png");
+    // the keyboard is there, as it was in the page
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.keyboard.press("Enter")]);
+    assert.equal(chooser.isMultiple(), true);
+    await chooser.setFiles(["이력서 (최종).pdf", "표.pdf"].map((name) => ({ name, mimeType: "application/pdf", buffer: Buffer.from("on my laptop") })));
+    await says("cv 이력서 (최종).pdf says on my laptop, 표.pdf says on my laptop");
+    await wants.waitFor({ state: "detached" });
+    assert.equal(lent().length, 2);
+    const given = ["cv 이력서 (최종).pdf says on my laptop, 표.pdf says on my laptop", "cv 이력서.pdf says on the PC", "no cv", "beside 이력서.pdf says on the PC"];
+    await page.mouse.click(...await on(page, 60, 580));
+    await wants.getByRole("combobox").fill("이력서");
+    await row(wants).waitFor();
+    await saveEvidence(page, evidence, "live-file-pc.png");
+    await page.keyboard.press("Enter");
+    await says(...given.slice(0, 2));
+    await wants.waitFor({ state: "detached" });
+    await page.mouse.click(...await on(page, 60, 580));
+    await wants.waitFor();
+    await page.keyboard.press("Escape");
+    await says(...given.slice(0, 3));
+    // in a frame of another site, whose name it has
+    const framed = card(form.url.replace("127.0.0.1", "localhost"));
+    await page.mouse.click(...await on(page, 60, 530));
+    await framed.getByRole("combobox").fill("이력서");
+    await row(framed).click();
+    await says(...given);
+    await framed.waitFor({ state: "detached" });
+    await button(page, "다 했어요").click();
+    await button(page, "넘겨받기").waitFor();
+    assert.match((await driver.read({ selector: "#says" })).text, /beside 이력서\.pdf/);
+    await driver.navigate(at("/"));
+    await until("nothing waits there any more", async () => await page.locator(".agents h3", { hasText: /^응답 필요/ }).count() === 0);
+  });
+  await check("a file on its way gets to the field that they chose it for, though a window comes in front meanwhile and asks something", async () => {
+    const card = page.getByRole("dialog", { name: new URL(form.url).host }), before = form.said.length, held = Promise.withResolvers<void>(), pieces = "**/browser/pieces?*";
+    await driver.navigate(`${form.url}#hurries`);
+    await button(page, "넘겨받기").click();
+    await page.getByText("내가 쓰고 있어요").waitFor();
+    await until("a picture of its size", () => sharp(page));
+    await page.route(pieces, async (route) => { await held.promise; await route.continue(); });
+    await page.mouse.click(...await on(page, 60, 580));
+    await card.locator("input[type=file]").setInputFiles({ name: "이력서.pdf", mimeType: "application/pdf", buffer: Buffer.from("on my laptop") });
+    await card.getByText("올리는 중").waitFor();
+    // one thing at a time: the question first
+    await asks.getByText("약관에 동의할까요?").waitFor();
+    assert.deepEqual([await windows(), await card.count()], [1, 0]);
+    const given = page.waitForRequest((request) => request.url().includes("/browser/pieces?") && request.url().includes("at="));
+    held.resolve();
+    await (await (await given).response())!.finished();
+    await button(page, "확인").click();
+    await until("the page has read it", () => form.said.length > before);
+    assert.deepEqual(form.said.slice(before), ["cv 이력서.pdf says on my laptop"]);
+    await card.waitFor({ state: "detached" });
+    await page.unroute(pieces);
+    await page.getByRole("heading", { name: "Terms" }).waitFor();
+    await button(page, "창 닫기").click();
+    await page.getByRole("heading", { name: "Order" }).waitFor();
+    await button(page, "돌려주기").click();
+    await button(page, "넘겨받기").waitFor();
+    await driver.navigate(at("/"));
+  });
+  await check("a file that the page saves lands in the PC's folder for downloads, under its own name and beside those that are there, and the person is told so in one line", async () => {
+    const folder = join(hub.home, "Downloads"), address = page.getByRole("textbox", { name: "주소", exact: true }), read = page.locator(".box").getByRole("button", { name: "닫기", exact: true }).last();
+    const saved = async (name: string): Promise<void> => {
+      await page.getByText(new RegExp(`^${RegExp.escape(name)} 파일을 .+의 ~/Downloads에 저장했어요$`)).waitFor();
+      assert.equal(await Bun.file(join(folder, name)).text(), "30,000원");
+    };
+    await driver.navigate(form.url);
+    // the agent hears where to look, and the person what came of it
+    await assert.rejects(driver.navigate(`${form.url}receipt`), { code: "browser_leads_to_file" });
+    await saved("영수증 12_27.pdf");
+    assert.ok((await driver.read()).url.startsWith(form.url));
+    await button(page, "넘겨받기").click();
+    await page.getByText("내가 쓰고 있어요").waitFor();
+    await until("a picture of its size", () => sharp(page));
+    // the window that this opens is gone again by itself
+    await page.mouse.click(...await on(page, 60, 625));
+    await saved("영수증 12_27 (1).pdf");
+    await saveEvidence(page, evidence, "live-saved.png");
+    assert.equal(await windows(), 0);
+    await read.click();
+    await page.getByText(/저장했어요$/).waitFor({ state: "detached" });
+    await address.fill(`${form.url}receipt`);
+    await page.keyboard.press("Enter");
+    await saved("영수증 12_27 (2).pdf");
+    await until("the page is where it was", async () => await address.inputValue() === form.url.replace(/^http:\/\/|\/$/g, ""));
+    assert.deepEqual(readdirSync(folder).sort(), ["영수증 12_27 (1).pdf", "영수증 12_27 (2).pdf", "영수증 12_27.pdf"]);
+    await button(page, "돌려주기").click();
+    await button(page, "넘겨받기").waitFor();
+    await driver.navigate(at("/"));
+  });
   await check("the person opens a site themselves, goes back and on, and it ends with its box", async () => {
     await page.goto(screenOf(other));
     await page.getByText("아직 열린 페이지가 없어요").waitFor();
@@ -462,10 +723,12 @@ const report = await withBrowser(undefined, (browser) => withLiveStack("panel", 
     await second.getByText("닫힌 페이지예요.").waitFor();
     assert.deepEqual(await sdk.browser.list(), []);
     await second.context().close();
+    // nor is anything of their own device kept here for it
+    await until("their files are gone with it", () => lent().length === 0);
   });
   await check("no script of the client failed", async () => assert.deepEqual(faults, []));
   await context.close();
-  await sites.stop();
+  await Promise.all([sites.stop(), form.stop()]);
   return { checks, key_to_drawn_ms: echo.length > 0 ? summarize(echo) : null };
 }));
 await site.stop(true);
