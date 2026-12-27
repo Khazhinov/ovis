@@ -3,7 +3,7 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpa
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Chats } from "./chats.ts";
-import { type Handed, Hands } from "./hands.ts";
+import { type Handed, Hands, newsIn } from "./hands.ts";
 import type { Runtime } from "./runtime.ts";
 
 const open: string[] = [];
@@ -190,4 +190,17 @@ it("says that an agent has ended where only its terminal is left, and gives its 
   await looks(5);
   expect(said).toEqual([expect.stringContaining("its agent ended")]);
   expect(handed()[0]).toMatchObject({ gone: true, works: false });
+});
+
+it("knows its own news again in a record, and takes nothing that somebody wrote for it", async () => {
+  const { hands, panes, said, now } = there();
+  now.says = "Two drafts\n\nare there.";
+  await hands.take(work());
+  await hands.take(work({ name: "가게 is done" }));
+  panes.get("w1")!.status = "done";
+  for (let look = 0; look < 2; look += 1) await hands.look();
+  panes.delete("w2");
+  for (let look = 0; look < 2; look += 1) await hands.look();
+  expect(said.map(newsIn)).toEqual([{ name: "Homepage", text: "Two drafts\n\nare there.", isDone: true }, { name: "가게 is done", text: "", isDone: false }]);
+  expect(["[Ovis] is done, in time", "Homepage is done, in /shop.", "[Ovis 0a0a0a0a] hello"].map(newsIn)).toEqual([null, null, null]);
 });

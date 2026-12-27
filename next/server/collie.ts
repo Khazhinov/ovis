@@ -3,11 +3,11 @@ import { basename } from "node:path";
 import * as z from "zod/mini";
 import type { Agent, Records } from "../agents/agent.ts";
 import { agentOf } from "../agents/index.ts";
-import { type AllowsChange, type Answer, COLLIE, type ConversationChange, type Message, type Question, type Receipt, type Stop } from "../protocol/v1.ts";
+import { type AllowsChange, type Answer, COLLIE, type ConversationChange, type Entry, type Message, type Question, type Receipt, type Stop } from "../protocol/v1.ts";
 import { type Ask, Channel, NAME, type Place, type Reply, type Went } from "./channel.ts";
 import { Chats, type Found, nameOf } from "./chats.ts";
 import type { Begins } from "./counts.ts";
-import { HAND_ON, Hands, type Starts } from "./hands.ts";
+import { HAND_ON, Hands, newsIn, type Starts } from "./hands.ts";
 import { type Look, Questions } from "./questions.ts";
 import type { Receipts, Result } from "./receipts.ts";
 import type { Runtime } from "./runtime.ts";
@@ -48,7 +48,10 @@ const withHalves = (records: Records, channel: Channel): Records => ({
     const stretch = await records.read(record, from);
     if (!stretch) return null;
     // where it was cut stands in one page alone, and whoever has read on from there has it
-    const entries = [...stretch.entries], since = "after" in from ? Number(from.after) - 1 : Number(stretch.before ?? -1), until = "before" in from && from.before !== undefined ? Number(from.before) : Infinity;
+    const entries = stretch.entries.map((entry): Entry => {
+      const news = entry.type === "user" ? newsIn(entry.text) : null;
+      return news ? { type: "note", id: entry.id, at: entry.at, of: "task", title: news.name, text: news.text, ...!news.isDone && { ended: "failed" } } : entry;
+    }), since = "after" in from ? Number(from.after) - 1 : Number(stretch.before ?? -1), until = "before" in from && from.before !== undefined ? Number(from.before) : Infinity;
     for (const { run, session, at, place, text, line, stopped } of channel.halves) {
       if (session !== basename(record, ".jsonl") || place <= since || place > until) continue;
       // called as its line in the record will be, whose words take its place once that has an end
@@ -88,7 +91,7 @@ export class Collie {
         const all = await own.read(), out = all.workspaces.filter(({ name, panes }) => channel.owns(name, panes)), panes = new Set(out.flatMap(({ panes }) => panes)), tabs = new Set(out.flatMap(({ tabs }) => tabs));
         return {
           ...all, workspaces: all.workspaces.filter((workspace) => !out.includes(workspace)), tabs: all.tabs.filter(({ id }) => !tabs.has(id)),
-          panes: [...all.panes.filter(({ id }) => !panes.has(id)), { kind: "pane", id: COLLIE, agent: { id: COLLIE, name: NAME }, status: channel.status, folder: channel.home, given: NAME, titled: null, terminal: `collie.${channel.session}`, allows: { now: channel.allows, turn: channel.turn }, earlier: channel.earlier }],
+          panes: [...all.panes.filter(({ id }) => !panes.has(id)), { kind: "pane", id: COLLIE, agent: { id: COLLIE, name: NAME }, status: channel.status, folder: channel.home, given: NAME, titled: null, terminal: `collie.${channel.session}`, allows: { now: channel.allows, turn: channel.turn }, earlier: channel.earlier, hands: channel.handed.filter(({ works, conversation }) => works && conversation === channel.session).map(({ id, name, agent, pane }) => ({ id, name, agent, pane })) }],
           marks: new Map([...all.marks, [COLLIE, channel.mark]]),
         };
       },

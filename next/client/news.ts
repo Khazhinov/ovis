@@ -75,8 +75,10 @@ export class News {
   look(place: string | undefined): void { this.#looked = place; this.#set(this.#items.filter((item) => !this.#sees(item))); }
   /** Whether somebody looks at the pane of `item`, at this address of its PC or at another one. */
   #sees(item: Item): boolean {
-    if (placeOf(item) === this.#looked) return true;
-    const views = this.pcs.views(), looked = views.find(({ address }) => this.#looked === `${address}|${item.pane.id}`);
+    const views = this.pcs.views();
+    // Collie shows what those that it handed work to ask, in its own chat
+    if (placeOf(item) === this.#looked || views.some((view) => [...view.entities.values()].some((entity) => entity.kind === "pane" && `${view.address}|${entity.id}` === this.#looked && view.address === item.address && entity.hands?.some(({ pane }) => pane === item.pane.id)))) return true;
+    const looked = views.find(({ address }) => this.#looked === `${address}|${item.pane.id}`);
     return looked?.server !== undefined && isOn(looked) && looked.server === views.find(({ address }) => address === item.address)?.server;
   }
   /** Whether nothing waits there any more, as far as its PC says: one that is away for a while says nothing of it. */

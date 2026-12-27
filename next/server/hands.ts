@@ -25,6 +25,12 @@ export const Handed = z.object({
 });
 export type Handed = z.infer<typeof Handed>;
 
+/** What a line of Collie's record says of work that was handed on, where it is news of that. */
+export function newsIn(line: string): { name: string; text: string; isDone: boolean } | null {
+  const [, name = "", did, text = ""] = /^\[Ovis [0-9a-f]{8}\] (.{1,60}?) (is done, in|is gone:|is not at work:) [^\n]*(?:\n\n([^]*))?$/.exec(line) ?? [];
+  return did === undefined ? null : { name, text, isDone: did.startsWith("is done") };
+}
+
 /** Opens a workspace with the agent in it that is told the work, as the page for a new one does. Answers its pane. */
 export type Starts = (work: { name: string; agent: Work["agent"]; folder: string; text: string }) => Promise<string>;
 /** Collie's side of it: what is written down, and its conversation. `keep`: whether it is written down, and nothing is changed where not; `note` holds it in any case. `say`: whether the words went in. */

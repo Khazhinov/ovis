@@ -489,13 +489,21 @@ const WAYS: Way[] = [
     same("What it was told", one.hired, "가게 홈페이지 초안을 두 개 만들어 줘");
     same("Where it works", one.folder, join(ovis.home, "ovis-collie-work/홈페이지"));
     // by then the runtime knows its conversation, and a look has come after that
-    step("the other agent is at work"); await Bun.sleep(8_000);
+    step("the other agent is at work"); const hands = page.getByRole("region", { name: "맡긴 일" });
+    await see(hands.getByRole("link", { name: /홈페이지.*일하는 중/ }), "the work and how it stands");
+    if (SHOTS) for (const [size, width, height] of [["pc", 1280, 800], ["phone", 390, 844]] as const) { await page.setViewportSize({ width, height }); await Bun.sleep(500); await page.screenshot({ path: join(SHOTS, `17-works-${size}.png`) }); }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await until(async () => { const [row, below] = await Promise.all([hands.boundingBox(), page.locator(".composer").last().boundingBox()]); return row && below && row.y + row.height <= below.y + 1; }, "on a phone the work stands clear of the message box");
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await Bun.sleep(8_000);
     same("Nothing is told before it is done", news().length, 0);
     await ovis.restart();
     step("Ovis was started again, and the work is done"); file("work-done");
     await until(() => news().length > 0, "the news comes to Collie", 30_000);
     await openCollie(walk);
     await see(words(page, /들은 말은 이것입니다: \[Ovis [0-9a-f]{8}\] 홈페이지 is done/), "what Collie says to the news");
+    await gone(hands, "the work that is done");
+    await see(main(page).locator("details.told").filter({ hasText: "홈페이지" }).filter({ hasText: "초안 두 개를 만들었습니다." }), "what came of it, as a card and not as words of the person");
     if (!news()[0]!.heard!.includes("초안 두 개를 만들었습니다.")) throw new Error(`The last words of the other agent are not in the news: ${news()[0]!.heard}`);
     await ovis.restart();
     step("Ovis was started once more"); await openCollie(walk);
