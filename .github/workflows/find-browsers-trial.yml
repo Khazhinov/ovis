@@ -1,0 +1,43 @@
+name: Find browsers trial (temporary)
+# trial/find-browsers/README.md. Not for main.
+on:
+  push:
+    branches: [trial/find-browsers]
+permissions:
+  contents: read
+concurrency:
+  group: find-browsers-trial
+  cancel-in-progress: true
+jobs:
+  find:
+    name: What a person's browsers leave on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+          no-cache: true
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: bun trial/find-browsers/find.ts chrome
+      - run: bun trial/find-browsers/find.ts edge
+        if: always()
+      - name: Brave as its maker installs it
+        if: always()
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then choco install brave -y --no-progress | tail -4; else brew install --cask brave-browser 2>&1 | tail -4; fi
+      - run: bun trial/find-browsers/find.ts brave
+        if: always()
+      - name: The module's own tests on this system
+        if: always()
+        run: bun test apps/host/services/browser/own-browsers.test.ts

@@ -586,6 +586,25 @@ export const HeldPages = z.object({ pages: z.array(z.object({ id, url: z.string(
 export type HeldPages = z.infer<typeof HeldPages>;
 
 /**
+ * POST /v1/browsers: the browsers that whoever has the PC uses there themselves, asked for as those pages are and refused as they
+ * are. An older PC does not know it: a page there is in the browser of Ovis, as it is on one without a screen.
+ */
+export const OwnBrowsers = z.object({
+  /** Whether Ovis finds a screen on which one of them can be. */
+  screen: z.boolean(),
+  browsers: z.array(z.object({
+    id, name: z.string(), runs: z.boolean(),
+    /** Who uses it, by the names that it shows, the last one first: none before it was used, and not there where that cannot be read. */
+    profiles: z.optional(z.array(z.object({
+      id, name: z.string(),
+      /** What lets Ovis in: not there where it is not installed. */
+      extension: z.optional(word(["on", "off", "old"], undefined)),
+    }))),
+  })),
+});
+export type OwnBrowsers = z.infer<typeof OwnBrowsers>;
+
+/**
  * GET /v1/files?path=&pane=: a folder's entries as this in JSON, a file as its bytes with its `ETag`, no file as JSON; a
  * path that begins nowhere is from the folder of the pane. `Allow` names PUT where the file may be edited from this pane.
  * `Range` asks for a part, as it must of a text too long to show (413), and `&download` for a file to keep. The type of a
