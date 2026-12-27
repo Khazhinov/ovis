@@ -291,6 +291,9 @@ it("has an agent's control routes on the server as it is made, refusing what nam
     ]);
   }));
 
+it("tells a person's window which browsers are on its PC", () =>
+  served(async ({ origin, ask }) => { expect(await ask("/v1/browsers", { method: "POST", headers: { origin } })).toEqual({ status: 200, code: undefined }); }));
+
 /** Who asks about a control. What a case leaves out is a program on this PC that sends the server's token and nothing else. */
 interface Who {
   readonly address?: string | null;

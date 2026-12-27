@@ -10,7 +10,7 @@
  * Flatpak is, and none that was started with another folder.
  */
 import { existsSync, realpathSync } from "node:fs";
-import { readdir, readFile, readlink } from "node:fs/promises";
+import { open, readdir, readFile, readlink } from "node:fs/promises";
 import { connect } from "node:net";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
@@ -53,9 +53,9 @@ const answers = (path: string): Promise<boolean> => new Promise((says) => {
   const line = connect(path, () => { line.destroy(); says(true); }).once("error", () => says(false));
 });
 
-/** Whether it runs on that folder. On Linux and a Mac all that it has there while it runs stays, however it ended, and only its socket tells. */
+/** Whether it runs on that folder. What it has there while it runs may stay without it: on Linux and a Mac its socket tells, on Windows that nobody else may write to its lock. */
 async function runs(folder: string, { platform }: Place): Promise<boolean> {
-  if (platform === "win32") return existsSync(join(folder, "lockfile"));
+  if (platform === "win32") return await open(join(folder, "lockfile"), "r+").then((lock) => lock.close().then(() => false), (error: NodeJS.ErrnoException) => error.code !== "ENOENT");
   // where the link leads: a socket's own path may have some 100 letters at most
   return await readlink(join(folder, "SingletonSocket")).then(answers, () => false);
 }

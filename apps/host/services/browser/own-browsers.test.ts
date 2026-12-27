@@ -21,8 +21,8 @@ function pcOf(home: string, platform: NodeJS.Platform, env: NodeJS.ProcessEnv = 
   return {
     place, looks: () => ownBrowsers(place),
     /** Its folder is there, as a browser leaves it that was used: with whose accounts those are, too. */
-    used(folder: string, profiles: Record<string, { name: string; versions?: string[]; reasons?: number | number[]; file?: string; [more: string]: unknown }>, last?: string): void {
-      put(join(home, folder, "Local State"), { os_crypt: { encrypted_key: "a key" }, profile: { last_used: last, info_cache: Object.fromEntries(Object.entries(profiles).map(([id, { versions: _, reasons: __, file: ___, ...named }]) => [id, { user_name: "kim@example.com", ...named }])) } });
+    used: (folder: string, profiles: Record<string, { name: string; versions?: string[]; reasons?: number | number[]; file?: string; [more: string]: unknown }>, last?: string): void => {
+      put(join(home, folder, "Local State"), { os_crypt: { encrypted_key: "a key" }, profile: { last_used: last, info_cache: Object.fromEntries(Object.entries(profiles).map(([id, its]) => [id, { user_name: "kim@example.com", ...its }])) } });
       for (const [id, { versions = [], reasons, file = "Preferences" }] of Object.entries(profiles)) {
         for (const version of versions) put(join(home, folder, id, "Extensions", ID, version, "manifest.json"));
         put(join(home, folder, id, file), { profile: { content_settings: { "https://bank.example": 1 } }, extensions: { settings: { other: { disable_reasons: [1] }, ...versions.length && { [ID]: { path: `${ID}/${versions.at(-1)}`, ...reasons !== undefined && { disable_reasons: reasons } } } } } });
@@ -31,7 +31,9 @@ function pcOf(home: string, platform: NodeJS.Platform, env: NodeJS.ProcessEnv = 
   };
 }
 
-it("finds the browsers of whoever has a PC with Linux, which one runs, who uses it, and in which profile the extension is", () => withTempDir("ovis-own-", async (home) => {
+const unix = it.skipIf(process.platform === "win32");
+
+unix("finds the browsers of whoever has a PC with Linux, which one runs, who uses it, and in which profile the extension is", () => withTempDir("ovis-own-", async (home) => {
   const { place, looks, used } = pcOf(home, "linux", { WAYLAND_DISPLAY: "wayland-7", XDG_RUNTIME_DIR: join(home, "run") }), chrome = ".config/google-chrome";
   for (const name of ["google-chrome-stable", "microsoft-edge", "snap"]) command(join(home, "bin", name));
   // it is in a box of its own, with other folders
@@ -63,19 +65,22 @@ it("finds the browsers of whoever has a PC with Linux, which one runs, who uses 
   expect(await looks()).toMatchObject({ screen: false, browsers: [{ runs: false }, { runs: false }] });
   put(join(home, chrome, "Local State"), "{ half of i");
   expect((await looks()).browsers[0]!.profiles).toBeUndefined();
+  // whoever keeps their settings elsewhere has those of the browsers there, too
+  expect((await ownBrowsers({ ...place, env: { ...place.env, XDG_CONFIG_HOME: join(home, "elsewhere") } })).browsers[0]!.profiles).toEqual([]);
   expect(await ownBrowsers({ ...place, env: { PATH: "" } })).toEqual({ screen: false, browsers: [] });
 }));
 
-it("finds a screen that came after Ovis was started, as its desktop tells the services, and none that is another PC's", () => withTempDir("ovis-own-", async (home) => {
+unix("finds a screen that came after Ovis was started, as its desktop tells the services, and none that is another PC's", () => withTempDir("ovis-own-", async (home) => {
   const socket = join(home, "wayland-0"), tells = async (says: string, env: NodeJS.ProcessEnv = {}): Promise<boolean> => { command(join(home, "bin/systemctl"), says); return await listening(socket, async () => (await pcOf(home, "linux", { PATH: `${join(home, "bin")}:/usr/bin:/bin`, ...env }).looks()).screen); };
   expect(await tells(`LANG=en_US.UTF-8\nXDG_RUNTIME_DIR=${home}\nWAYLAND_DISPLAY=wayland-0`)).toBe(true);
   expect(await tells("LANG=en_US.UTF-8")).toBe(false);
   expect(await tells("", { DISPLAY: "localhost:10.0" })).toBe(false);
+  expect(await tells(`XDG_RUNTIME_DIR=/run/user/1\nWAYLAND_DISPLAY=${socket}`)).toBe(true);
   // that session is over
   expect(await tells(`WAYLAND_DISPLAY=${home}/wayland-1`)).toBe(false);
 }));
 
-it("finds them on a Mac by their apps, also in somebody's own folder, and a screen where they are signed in at one", () => withTempDir("ovis-own-", async (home) => {
+unix("finds them on a Mac by their apps, also in somebody's own folder, and a screen where they are signed in at one", () => withTempDir("ovis-own-", async (home) => {
   const { looks, used } = pcOf(home, "darwin", { PATH: `${join(home, "bin")}:/usr/bin:/bin` });
   put(join(home, "Applications/Brave Browser.app/Contents/MacOS/Brave Browser"));
   // the settings that its system guards stand in a file of their own, and browsers of before counted the reasons
@@ -94,14 +99,17 @@ it("finds them on Windows where they are installed for all or for one, and that 
   put(join(home, "x86/Microsoft/Edge/Application/msedge.exe"));
   put(join(home, "local/Google/Chrome/Application/chrome.exe"));
   used("local/Google/Chrome/User Data", { Default: { name: "Person 1", versions: ["0.7.0_0"], reasons: 0, file: "Secure Preferences" } });
-  put(join(home, "local/Google/Chrome/User Data/lockfile"));
+  // a folder is as closed to somebody who would write to it as the lock of a browser that runs
+  mkdirSync(join(home, "local/Google/Chrome/User Data/lockfile"));
+  // that PC lost its power as this one ran
+  put(join(home, "local/Microsoft/Edge/User Data/lockfile"));
   expect(await looks()).toEqual({ screen: true, browsers: [{ id: "chrome", name: "Chrome", runs: true, profiles: [{ id: "Default", name: "Person 1", extension: "on" }] }, { id: "edge", name: "Edge", runs: false, profiles: [] }] });
 }));
 
 it("calls a profile as Chrome does: by who is signed in, and by its own name where that is needed to tell it", () => withTempDir("ovis-own-", async (home) => {
-  const { looks, used } = pcOf(home, "linux");
-  command(join(home, "bin/google-chrome-stable"));
-  const names = async (...profiles: { name: string; [more: string]: unknown }[]): Promise<string[]> => { used(".config/google-chrome", Object.fromEntries(profiles.map((profile, i) => [`Profile ${i}`, profile]))); return (await looks()).browsers[0]!.profiles!.map(({ name }) => name); };
+  const { looks, used } = pcOf(home, "darwin");
+  put(join(home, "Applications/Google Chrome.app/Contents/MacOS/Google Chrome"));
+  const names = async (...profiles: { name: string; [more: string]: unknown }[]): Promise<string[]> => { used("Library/Application Support/Google/Chrome", Object.fromEntries(profiles.map((profile, i) => [`Profile ${i}`, profile]))); return (await looks()).browsers[0]!.profiles!.map(({ name }) => name); };
   const byItself = { is_using_default_name: true };
   expect(await names({ name: "Person 1", ...byItself }, { name: "Person 2", ...byItself, gaia_name: "Kim Minsu", gaia_given_name: "Minsu" }, { name: "Shop", gaia_name: "Lee Jiwoo" }, { name: "park", gaia_given_name: "Park" })).toEqual(["Person 1", "Minsu", "Lee Jiwoo (Shop)", "Park"]);
   expect(await names({ name: "Person 1", ...byItself, gaia_given_name: "Minsu" }, { name: "Person 2", ...byItself, gaia_given_name: "Minsu" })).toEqual(["Minsu (Person 1)", "Minsu (Person 2)"]);

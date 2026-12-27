@@ -1,6 +1,6 @@
 import { expect, it, setSystemTime, spyOn } from "bun:test";
 import { join } from "node:path";
-import { Event, type Pane } from "../protocol/v1.ts";
+import { Event, OwnBrowsers, type Pane } from "../protocol/v1.ts";
 import { arrange, stateOf } from "./core.ts";
 import { appLayout as layoutOf, ownLayout } from "./core-layout.ts";
 import { createNext, type Host } from "./index.ts";
@@ -281,6 +281,12 @@ it("tells everybody that a person has a page whose pane is gone, and what it is 
   expect([await ask("POST"), await ask("GET")]).toEqual([[200, { pages: [{ id: "bp_1", url: page.url, title: page.title }] }], [405, false]]);
   left.length = 0;
   expect(await told(true)).not.toContain('"pages"');
+});
+
+it("tells which browsers are on this PC as they are, and nobody to keep that", async () => {
+  const browsers = { screen: true, browsers: [{ id: "chrome", name: "Chrome", runs: false, profiles: [{ id: "Default", name: "Me", extension: "on" }] }, { id: "edge", name: "Edge", runs: true }] };
+  const answer = (await createNext(fake({ reading }), null, { browsers: async () => browsers } as unknown as Host).fetch(new Request("http://pc/v1/browsers", { method: "POST" })))!;
+  expect([answer.status, answer.headers.get("cache-control"), OwnBrowsers.parse(await answer.json())]).toEqual([200, "no-store", browsers as OwnBrowsers]);
 });
 
 it("tells a device that may only look that it is one", async () => {

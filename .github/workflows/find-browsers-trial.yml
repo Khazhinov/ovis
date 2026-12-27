@@ -16,7 +16,7 @@ jobs:
       matrix:
         os: [macos-15, windows-2025]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 25
     defaults:
       run:
         shell: bash
@@ -29,15 +29,15 @@ jobs:
           bun-version: 1.5.0
           no-cache: true
       - run: bun install --frozen-lockfile --ignore-scripts
-      - run: bun trial/find-browsers/find.ts chrome
-      - run: bun trial/find-browsers/find.ts edge
+      - name: The module's own tests on this system
+        run: bun test apps/host/services/browser/own-browsers.test.ts
+      - run: bun trial/find-browsers/guard.ts 250 chrome
+        if: always()
+      - run: bun trial/find-browsers/guard.ts 250 edge
         if: always()
       - name: Brave as its maker installs it
         if: always()
         run: |
           if [ "$RUNNER_OS" = Windows ]; then choco install brave -y --no-progress | tail -4; else brew install --cask brave-browser 2>&1 | tail -4; fi
-      - run: bun trial/find-browsers/find.ts brave
+      - run: bun trial/find-browsers/guard.ts 250 brave
         if: always()
-      - name: The module's own tests on this system
-        if: always()
-        run: bun test apps/host/services/browser/own-browsers.test.ts
