@@ -18,8 +18,6 @@ export interface Beside {
   picture: Uint8Array | null;
   /** What it was drawn in: what stands in front, by the name that `page` has for that, or what did before. */
   drawnIn?: string | undefined;
-  /** The document that is there by now, though `page` still names the one before, which the picture is of. */
-  document?: string | undefined;
 }
 
 /** What somebody does with a page, and does not only say of themselves. The files that they give it are another matter. */
@@ -257,11 +255,10 @@ export class Browsers {
   /**
    * In which of its windows a deed is done: undefined is the one that stands in front by then, and null is none. What somebody
    * begins is meant for the one that they saw, as they say it, and is lost once another one has come in front of that: a password
-   * is not to land there. A press is lost too once another page has come than the one whose picture they press: it would do there
-   * what they did not mean. What they go on with, or end, is done where it began.
+   * is not to land there. What they go on with, or end, is done where it began.
    */
-  #within({ begun }: Viewer, deed: Deed, beside: Beside | null): string | null | undefined {
-    const front = beside?.page.front, its = (name: number | string | undefined) => name !== undefined && begun.has(name) ? begun.get(name) : null;
+  #within({ begun }: Viewer, deed: Deed, front: string | undefined): string | null | undefined {
+    const its = (name: number | string | undefined) => name !== undefined && begun.has(name) ? begun.get(name) : null;
     switch (deed.type) {
       // an answer and a choice name what they are for
       case "answer": case "pick": case "read": case "open": case "back": case "forward": case "reload": case "take": case "give": case "close": case "close_window": return undefined;
@@ -270,7 +267,6 @@ export class Browsers {
       case "pointer":
         if (deed.do === "up") return its(deed.button);
         if (deed.do === "move") return deed.buttons ? its([...begun.keys()].findLast((name) => typeof name === "number")) : undefined;
-        if (deed.document !== undefined && deed.document !== beside?.document) return null;
         break;
       case "text": case "composing": if (begun.has(WORD) && (deed.front ?? begun.get(WORD)) === begun.get(WORD)) return begun.get(WORD); break;
       case "wheel":
@@ -279,13 +275,13 @@ export class Browsers {
   }
 
   #do(viewer: Viewer, deed: Deed, letters = 0): void {
-    const { pane, wire, begun } = viewer, beside = this.pages.of(pane), page = beside?.id ?? pane;
+    const { pane, wire, begun } = viewer, { id: page = pane, page: { front } = {} } = this.pages.of(pane) ?? {};
     const tell = (answer?: Answer): void => { if (answer) wire?.send(JSON.stringify(answer)); };
     // whoever has it next has no button down
     if (deed.type === "give") for (const one of this.#viewers.values()) if (this.pages.of(one.pane)?.id === page) this.#letGo(one);
     // these ask nothing of the page's browser, or are what the page waits for
     if (deed.type === "take" || deed.type === "give" || deed.type === "close" || deed.type === "close_window" || deed.type === "answer" || deed.type === "read") return void this.pages.does(pane, deed).then(tell);
-    const within = this.#within(viewer, deed, beside);
+    const within = this.#within(viewer, deed, front);
     if (within === null) return;
     const does = () => this.pages.does(pane, deed, within), way = this.#way(deed.type === "open" || deed.type === "back" || deed.type === "forward" || deed.type === "reload" ? "goes" : "does", page);
     if (deed.type === "wheel") return way.move(`wheel ${within ?? ""}`, (across, down) => this.pages.does(pane, { ...deed, across, down }, within), deed.across, deed.down);

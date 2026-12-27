@@ -81,8 +81,11 @@ const passes = (deed: Deed): boolean => deed.type === "pointer" || deed.type ===
 /** What the last press or key may have opened, in that document of the page: with another one it is gone. */
 interface Field { readonly id: string; readonly document: string; open?: OpenField }
 
-/** What is known of the mouse in a page: its shape, where it is to be asked for next, and until when it is too early for that. */
-interface Mouse { shape?: string | undefined; at?: readonly [x: number, y: number] | undefined; asked?: boolean; again?: ReturnType<typeof setTimeout> }
+/**
+ * What is known of the mouse in a page: its shape, where it is to be asked for next, and until when it is too early for that.
+ * `missed`: the buttons that are down since a press on the picture of a page that was gone by then.
+ */
+interface Mouse { shape?: string | undefined; at?: readonly [x: number, y: number] | undefined; asked?: boolean; again?: ReturnType<typeof setTimeout>; readonly missed: Set<number> }
 
 /** The empty page that every one begins as has no name. Its title stays for a while once the address of the first one is told. */
 const named = (name = ""): string => name === "about:blank" ? "" : name;
@@ -111,10 +114,25 @@ export function nextPages(controls: BrowserControls): Pages {
     pictures.set(frame, known);
     return known;
   };
+  const mouseIn = (page: PageWindow): Mouse => {
+    const mouse = mice.get(page) ?? { missed: new Set() };
+    mice.set(page, mouse);
+    return mouse;
+  };
+  /** Whether that was for a page that is gone: a press on a picture of it, and what the mouse does with that button until it comes up. What it did press before goes on, whatever has come since. */
+  function misses(page: PageWindow, { do: does, button, buttons, document }: Extract<Deed, { type: "pointer" }>): boolean {
+    const { missed } = mouseIn(page);
+    if (does === "move") return buttons > 0 && missed.size > 0;
+    const its = missed.delete(button);
+    if (does === "up") return its;
+    // an older client does not say what its picture is of
+    if (document === undefined || document === page.document()) return false;
+    missed.add(button);
+    return true;
+  }
   /** Asks what the mouse looks like where it is by now, once at a time. */
   async function look(page: PageWindow, at: NonNullable<Mouse["at"]>): Promise<void> {
-    const mouse = mice.get(page) ?? {};
-    mice.set(page, mouse);
+    const mouse = mouseIn(page);
     if (mouse.asked) { mouse.at = at; return; }
     mouse.asked = true;
     const said = await inTime(page.evaluate(shapeScript(...at)), SAYS_MS).catch(() => undefined);
@@ -192,8 +210,8 @@ export function nextPages(controls: BrowserControls): Pages {
       case "pointer": case "wheel": case "key": case "text": case "composing":
     }
     if (page && read.has(page)) await read.get(page);
-    // they may have given it back meanwhile, or another page has come than the one that they press
-    if (!page || controls.takenBy(id) !== whole || (deed.type === "pointer" && deed.document !== undefined && deed.document !== page.document())) return;
+    // they may have given it back meanwhile
+    if (!page || controls.takenBy(id) !== whole || (deed.type === "pointer" && misses(page, deed))) return;
     const { width, height } = page.size(), given = page.input([inputOf(deed, { width, height })]).catch(() => undefined);
     sent.set(page, given);
     // whoever presses or writes hears no answer: what came of it is what the page shows
@@ -210,7 +228,7 @@ export function nextPages(controls: BrowserControls): Pages {
       const field = taken ? openIn(front) : undefined, pick = field && { id: field.id, ...field.open.pick }, file = taken ? page?.file() : undefined;
       // one that is being opened is on its way
       const way = front?.way() ?? { loading: true, back: false, forward: false }, window = page && front !== page ? true : undefined;
-      return { id, held, page: { url, title, pictured, document: drawnOf, ...way, taken, driven, reason, shape, front: front?.targetId, window, dialog: page?.dialog(), pick, file, note: page?.note(), blank: frame ? undefined : true }, picture: frame && bytes(frame), drawnIn, document: front?.document() };
+      return { id, held, page: { url, title, pictured, document: drawnOf, ...way, taken, driven, reason, shape, front: front?.targetId, window, dialog: page?.dialog(), pick, file, note: page?.note(), blank: frame ? undefined : true }, picture: frame && bytes(frame), drawnIn };
     },
     left: () => controls.left().map(({ id, pane, page }) => ({ id, pane, ...nameOf(page) })),
     listen(hear) {

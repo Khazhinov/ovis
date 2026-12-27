@@ -100,7 +100,7 @@ it("shows the page beside a pane as it is, its picture once for all, and one tha
   expect(pages.of("w1:p1")).toBeNull();
   expect(await why(pages, { type: "open", url: SITE })).toBeUndefined();
   const { id } = pages.of("w1:p1")!;
-  expect(pages.of("w1:p1")).toEqual({ id, held: true, page: { url: SITE, title: "App", loading: false, back: true, forward: false, taken: true, driven: false, shape: undefined, front: "target-1", blank: true }, picture: null, document: "document-1" });
+  expect(pages.of("w1:p1")).toEqual({ id, held: true, page: { url: SITE, title: "App", loading: false, back: true, forward: false, taken: true, driven: false, shape: undefined, front: "target-1", blank: true }, picture: null });
   expect(pages.of("w1:p2")).toBeNull();
   const before = changes;
   draws("one");
@@ -112,7 +112,7 @@ it("shows the page beside a pane as it is, its picture once for all, and one tha
   draws("two", "document-0");
   expect(Buffer.from(pages.of("w1:p1")!.picture!).toString()).toBe("two");
   // of the page that was there before, though another one has come
-  expect(pages.of("w1:p1")).toMatchObject({ page: { document: "document-0" }, document: "document-1" });
+  expect(pages.of("w1:p1")).toMatchObject({ page: { document: "document-0" } });
   // it goes on, and this one is still of where it was, until the next
   expect(await why(pages, { type: "open", url: `${SITE}next` })).toBeUndefined();
   expect(pages.of("w1:p1")!.page).toMatchObject({ url: `${SITE}next`, pictured: SITE });
@@ -364,19 +364,27 @@ it("copies what is marked once all that was done before is there, and does nothi
   expect(did).toEqual(["cut", "last"]);
 }));
 
-it("presses nothing in a page that has come while the press waited for a copy", () => withTempDir("ovis-pages-", async (dir) => {
-  const did: string[] = [], marked = Promise.withResolvers<unknown>(), on = (document?: string) => ({ ...pointer, do: "down", buttons: 1, clicks: 1, ...document && { document } }) as const;
+it("presses nothing in a page that has come since the picture that they pressed, nor goes on with that, but writes there and ends what began before", () => withTempDir("ovis-pages-", async (dir) => {
+  const did: unknown[] = [], copied = Promise.withResolvers<unknown>(), write = { type: "text", text: "typed on" } as const;
+  const mouse = (does: "down" | "move" | "up", document?: string) => ({ ...pointer, do: does, buttons: does === "up" ? 0 : 1, ...document && { document } }) as const;
   let document = "first";
-  const { pages } = await pcOf(dir, async () => fakePage(SITE, (line) => did.push(line), { document: () => document, evaluate: () => marked.promise }));
+  const { pages } = await pcOf(dir, async () => fakePage(SITE, () => undefined, { document: () => document, input: async ([call]) => { did.push(call![1]["type"] ?? call![1]["text"]); }, evaluate: () => copied.promise }));
+  const does = async (...deeds: Deed[]): Promise<unknown[]> => { for (const deed of deeds) await why(pages, deed); return did.splice(0); };
   await why(pages, { type: "open", url: SITE });
-  did.length = 0;
-  const all = [{ type: "copy", n: 1 } as const, on("first"), { type: "text", text: "typed on" } as const].map((deed) => why(pages, deed));
+  expect(await does(mouse("down", "first"))).toEqual(["mousePressed"]);
   document = "next";
-  marked.resolve("a text");
+  expect(await does(mouse("move"), mouse("up"))).toEqual(["mouseMoved", "mouseReleased"]);
+  expect(await does(mouse("down", "first"), mouse("move"), write, mouse("up"))).toEqual(["typed on"]);
+  // an older client does not say what its picture was of
+  for (const its of ["next", undefined]) expect(await does(mouse("down", its), mouse("move"), mouse("up"))).toEqual(["mousePressed", "mouseMoved", "mouseReleased"]);
+  // somebody else who has it too is not kept from it meanwhile
+  expect(await does(mouse("down", "first"), { ...pointer, do: "move" }, mouse("down", "next"), mouse("up"))).toEqual(["mouseMoved", "mousePressed", "mouseReleased"]);
+  // one that waits for a copy is looked at once its turn comes
+  const all = [{ type: "copy", n: 1 } as const, mouse("down", "next"), mouse("move"), write, mouse("up")].map((deed) => why(pages, deed));
+  document = "third";
+  copied.resolve("a text");
   await Promise.all(all);
-  expect(did.splice(0)).toEqual(["type typed on"]);
-  for (const deed of [on("next"), on()]) await why(pages, deed);
-  expect(did).toEqual(Array(2).fill("click 640,400"));
+  expect(did).toEqual(["typed on"]);
 }));
 
 it("has a page that does not say what is marked keep nobody from it for long, and nothing for an agent that has it by then", () => withTempDir("ovis-pages-", async (dir) => {

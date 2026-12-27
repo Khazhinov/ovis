@@ -260,19 +260,6 @@ it("does what somebody begins in the one that they say they saw, and nowhere onc
   expect(await does(...all, ...ends)).toEqual(["down 0.5", "key down", "ㅎ…", "wheel 1 1", "move 0.2", "up 0.5", "key again", "key up", "한"].map((did) => `window: ${did}`));
 });
 
-it("presses nothing in a page that has come since the picture that they pressed, but writes there, and ends what began before", async () => {
-  const { browsers, deeds, is } = host({ ...shows("page"), document: "first" }), one = open(browsers, "a"), on = (document: string) => ({ ...presses("down"), front: "page", document });
-  const does = async (...words: BrowserInput[]): Promise<string[]> => { for (const word of words) one.says(word); await answered(); return placed(deeds.splice(0)); };
-  expect(await does(on("first"))).toEqual(["page: down 0.5"]);
-  await is({ document: "next" });
-  expect(await does(moves(0.2, 1), presses("up"))).toEqual(["page: move 0.2", "page: up 0.5"]);
-  // neither the way nor the end of one that is lost goes there, as it began nowhere
-  expect(await does(on("first"), moves(0.2, 1), presses("up"))).toEqual([]);
-  expect(await does(...seeing("page", strikes("down"), strikes("up"), writes("typed on"), turns(1)))).toEqual(["key down", "key up", "typed on", "wheel 1 1"].map((did) => `page: ${did}`));
-  // an older client does not say what it was of
-  expect(await does(on("next"), presses("up"), ...seeing("page", presses("down")), presses("up"))).toEqual(Array(2).fill(["page: down 0.5", "page: up 0.5"]).flat());
-});
-
 it("has what somebody began in one of its windows go on and end there, whichever stands in front by then, also where the connection was lost meanwhile", async () => {
   const { browsers, deeds, is } = host(shows("page")), first = open(browsers, "a");
   for (const word of seeing("page", presses("down"), strikes("down"), composes("ㅎ"))) first.says(word);
