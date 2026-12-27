@@ -146,7 +146,11 @@ export const piRecords = (home: string, own: (line: Json) => Told[] = tell, sess
     async reported(_, { kind, value }) {
       if (kind !== "path" || !isAbsolute(value) || !value.endsWith(".jsonl")) return;
       const path = await realpath(value).catch(() => null), root = await realpath(sessions).catch(() => null);
-      if (!path || !root) return "";
+      if (!root) return null;
+      if (!path) {
+        const parent = await realpath(dirname(value)).catch(() => null);
+        return parent && (parent === root || parent.startsWith(root + sep)) ? { begun: join(parent, basename(value)) } : null;
+      }
       if (!path.startsWith(root + sep) || !path.endsWith(".jsonl")) return null;
       return (await stat(path)).isFile() ? path : null;
     },

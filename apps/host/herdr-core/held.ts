@@ -1,4 +1,5 @@
 import { basename, dirname, join } from "node:path";
+import type { Claim } from "../../../next/agents/agent.ts";
 import type { Running, Runtime } from "../../../next/server/runtime.ts";
 import { userHome } from "../../../packages/protocol/user-home.ts";
 import { claudeForegroundSession, defaultClaudeConfigDir, isClaudeProcess, ownedClaudeFile, processClaudeConfigDir, SESSION_ID } from "../agents/claude/claude-sessions.ts";
@@ -21,7 +22,7 @@ import { agentGet, type ProcessInfo } from "../herdr/client.ts";
  * Only this terminal's foreground processes. Never pass the PID of a shared app-server
  * as if it identified a viewer. In particular, the daemon can run a hook for another TUI.
  */
-async function rollout(info: ProcessInfo): Promise<string | null | undefined> {
+async function rollout(info: ProcessInfo): Promise<Claim> {
   const { list } = await codexProcessesOf(info.pane_id, info);
   const first = list[0];
   if (!first || list.some(({ argv }) => argv?.includes("app-server"))) return;
@@ -39,7 +40,7 @@ async function rollout(info: ProcessInfo): Promise<string | null | undefined> {
     // An unreadable selection or a switch while the index was read is no
     // reason to fall back to other threads loaded in the same daemon.
     if (viewerSelection(dir)?.selection !== choice.selection) return null;
-    return path ?? (choice.fresh ? "" : null);
+    return path ?? (choice.fresh ? { begun: `${home}#${choice.threadId}` } : null);
   }
   const server = await ownServerRollout(list, home);
   if (server === "unproven") return null;
@@ -53,8 +54,8 @@ async function rollout(info: ProcessInfo): Promise<string | null | undefined> {
   return found && held.get(file) === found.identity ? found.path : null;
 }
 
-/** A path, "" before the first write, null for conflicting evidence, undefined if this program gives no evidence. */
-export async function heldBy(agent: string, pane: string, running: Running, kind: Runtime["kind"], fresh: boolean): Promise<string | null | undefined> {
+/** A path, `begun` before the first write, null for conflicting evidence, undefined if this program gives no evidence. */
+export async function heldBy(agent: string, pane: string, running: Running, kind: Runtime["kind"], fresh: boolean): Promise<Claim> {
   const { folder, processes } = running;
   const info: ProcessInfo = { pane_id: pane, foreground_processes: processes.map(({ pid, argv }) => ({ pid, argv, name: basename(argv[0] ?? ""), cwd: folder })) };
   switch (agent) {
@@ -72,12 +73,12 @@ export async function heldBy(agent: string, pane: string, running: Running, kind
       const direct = join(dir, "projects", project ?? claudeProjectDir(folder), `${id}.jsonl`);
       if (await ownedClaudeFile(direct).catch(() => false)) return direct;
       const path = await claudeTranscriptFile(home, id, [folder], dir, { selected: id }, undefined, project);
-      return path ?? "";
+      return path ?? { begun: direct };
     }
     case "codex": return rollout(info);
     case "pi": {
       const session = await piTranscriptPath(pane, undefined, { processInfo: info, confirmExtensionSession: fresh, allowFresh: true });
-      return session ? "path" in session ? session.path : "" : undefined;
+      return session ? "path" in session ? session.path : { begun: session.unwritten.path } : undefined;
     }
     case "omp": {
       const route = await ompPaneRoute(pane, info);
@@ -91,7 +92,8 @@ export async function heldBy(agent: string, pane: string, running: Running, kind
       }
       const path = running.session, store = path && ompRouteStore(route, path);
       if (!path || !store) return;
-      if (unwrittenSession(path, store)) return "";
+      const empty = unwrittenSession(path, store);
+      if (empty) return { begun: empty.path };
       const found = authorizedTranscript(path, store);
       return found && ompRouteOwns(route, found.path, folder) ? found.path : null;
     }

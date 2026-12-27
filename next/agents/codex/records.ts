@@ -346,11 +346,13 @@ export const records: Records = {
   ...kept, about, anywhere: true, helper: helperOf,
   async own(running, records) {
     const id = await shownBy(running.processes);
-    if (!id) return id;
+    if (!id) return id === "" ? null : undefined;
     // A paginated rollout can have a segment after the thread id. An id in a
     // parent directory or at the start of another id names no such thread.
     const paths = records.length ? records : await newest(running);
-    return paths.find((path) => basename(path).replace(/(?:_[a-f0-9-]{36})?\.jsonl$/i, "").endsWith(`-${id}`)) ?? "";
+    const matches = paths.filter((path) => basename(path).replace(/(?:_[a-f0-9-]{36})?\.jsonl$/i, "").endsWith(`-${id}`));
+    if (matches.length > 1) return null;
+    return matches[0] ?? { begun: `${(await homeOf(running.processes)).at}#${id}` };
   },
   /** A command says by its number that it runs on, also to a script of Codex's own, which may do so in turn; only what a script prints is here. */
   async leaves(record, since) {

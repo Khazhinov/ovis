@@ -349,7 +349,8 @@ export const records: Records = {
   async reported(running, { kind, value }) {
     if (kind !== "id" || !/^[a-f\d-]{36}$/i.test(value)) return;
     const files = (await of(running)).filter((path) => basename(path, ".jsonl") === value);
-    return files.length > 1 ? null : files[0] ?? "";
+    const [home] = await homesOf(running);
+    return files.length > 1 || !home ? null : files[0] ?? { begun: join(home.at, "projects", projectOf(running.folder), `${value}.jsonl`) };
   },
   async own(running, records) {
     const { processes } = running;
@@ -361,7 +362,9 @@ export const records: Records = {
         (note["kind"] !== undefined && note["kind"] !== "interactive") || !await isOf(pid, String(note["procStart"]))) continue;
       const paths = records.length ? records : await of(running);
       // The process can name its new session before its first message creates the file.
-      return paths.find((path) => basename(path, ".jsonl") === note["sessionId"]) ?? "";
+      const matches = paths.filter((path) => basename(path, ".jsonl") === note["sessionId"]);
+      if (matches.length > 1 || !homes[0]) return null;
+      return matches[0] ?? { begun: join(homes[0].at, "projects", projectOf(running.folder), `${note["sessionId"]}.jsonl`) };
     }
   },
 };

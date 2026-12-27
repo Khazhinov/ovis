@@ -1,5 +1,5 @@
 import { expect, it } from "bun:test";
-import type { Agent, Records } from "../agents/agent.ts";
+import type { Agent, Claim, Records } from "../agents/agent.ts";
 import { AGENTS } from "../agents/index.ts";
 import type { Status } from "../protocol/v1.ts";
 import { Chats, nameOf } from "./chats.ts";
@@ -20,7 +20,7 @@ function trial(agent: Agent, count: number) {
   const all = Array.from({ length: count }, (_, i) => `${home}/order-${i}.jsonl`), [a, b] = all as [string, string];
   const shown = (file: string): string[] => file === a ? lines("alpha") : [`Work on ${file}`, ...paths(file)];
   const typed: [string, Input][] = [];
-  let terminal = shown(a), proof: string | undefined, status: Status = "idle", pid = 1, calls = 0;
+  let terminal = shown(a), proof: Claim, status: Status = "idle", pid = 1, calls = 0;
   const files: Records = {
     ...agent.records!, of: async () => all, mark: async () => "0",
     own: async () => proof,
@@ -45,7 +45,7 @@ function trial(agent: Agent, count: number) {
     models: { list: async () => [{ id: "small", name: "Small", usual: null, efforts: [] }], change: () => ({ words: "/model small", done: /Model: small/ }) },
   } satisfies Partial<Agent>);
   return {
-    a, b, typed, runtime, calls: () => calls, state: (next: Status) => { status = next; }, prove: (file?: string) => { proof = file; },
+    a, b, typed, runtime, calls: () => calls, state: (next: Status) => { status = next; }, prove: (file?: Claim) => { proof = file; },
     quote: () => { terminal = [...shown(a), ...all.slice(1).flatMap(paths)]; },
     resume: () => { terminal = shown(b); }, restart: () => { pid++; }, restore: () => {
       for (const key of ["question", "press", "input", "written", "models"] as const) if (!(key in original)) delete agent[key];
@@ -69,8 +69,10 @@ for (const agent of agents) {
       t.state("working");
       t.prove(t.b);
       expect((await chats.find("p")).chat).toMatchObject({ record: t.b, sure: true });
-      t.prove("");
-      expect((await chats.read("p")).entries).toEqual([]);
+      t.prove({ begun: t.a });
+      expect(await chats.read("p")).toMatchObject({ entries: [], conversation: nameOf(t.a) });
+      t.prove({ begun: t.b });
+      expect(await chats.hasLeft("p", nameOf(t.a))).toBe(true);
       t.prove(t.a);
       expect((await chats.find("p")).chat?.record).toBe(t.a);
       expect(t.calls()).toBeLessThan(6);
