@@ -248,6 +248,27 @@ runs("begins what was handed on once, however often that is read, asks for it in
   expect((await next.questions.look(COLLIE))!.question).toMatchObject({ tool: "mcp__ovis__hand_on", about: "Shop: codex\nMend it" });
 }, 20_000);
 
+runs("still asks before it hands anything on where the person says something in the middle of the news, and no more once that is over", async () => {
+  const { program, collie } = there();
+  await collie.stop();
+  program.notes({ allows: "all", turn: 1, news: true });
+  const next = new Collie(runtimeOf([program.called(), program.home]), program.place), said = next.talk(next.runtime, next.questions, next.chats, new Receipts(null), new Turns());
+  open.push(() => next.stop());
+  const work = { name: "Shop", agent: "codex", work: "Mend it" }, status = async () => (await next.runtime.read()).panes.find(({ id }) => id === COLLIE)!.status;
+  program.says({ type: "system", subtype: "init" });
+  await until(async () => await status() === "working");
+  expect(await said.message(COLLIE, { request: "one", text: "Thanks", files: [] })).toMatchObject({ result: "delivered" });
+  await program.hears(1);
+  program.says(program.asks("a", "mcp__ovis__hand_on", work));
+  await until(async () => await next.questions.look(COLLIE).then((look) => look?.question?.tool) === "mcp__ovis__hand_on");
+  program.says({ type: "control_cancel_request", request_id: "a" }, { type: "result", subtype: "success" });
+  await until(async () => !["working", "blocked"].includes(await status()));
+  expect(await said.message(COLLIE, { request: "two", text: "Now the shop", files: [] })).toMatchObject({ result: "delivered" });
+  await program.hears(1);
+  program.says(program.asks("b", "mcp__ovis__hand_on", work));
+  expect(await program.hears(1)).toMatchObject([{ response: { request_id: "b", response: { behavior: "allow" } } }]);
+}, 20_000);
+
 runs("puts no message into another conversation than the one it was written for", async () => {
   const { program, collie } = there(), record = join(program.folder, "../one.jsonl"), two = join(program.folder, "../two.jsonl");
   await collie.stop();
