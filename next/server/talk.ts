@@ -377,8 +377,9 @@ export class Talk {
       const ready = (now: Look | null): boolean => now !== null && !now.question && !now.early && stands(now);
       if (!(await this.#see(pane, ready, 1)).seen) return { result: "unclear", place };
       // with words in the line nobody goes to another conversation, so one that came up while they went in shows by now. A dialog may too
-      if (await hasLeft()) return { result: "unclear" };
       if (conversation && !(await this.#isIn(pane, conversation, words) && ready(await this.questions.look(pane)))) return { result: "unclear" };
+      // each of these looks takes time too: which one it has open is asked last
+      if (await hasLeft()) return { result: "unclear" };
       await this.#press(pane, state.status === "working" && agent?.queueKey || "enter", access);
 
       let empty = 0;
@@ -451,9 +452,10 @@ export class Talk {
     try {
       const quiet = ({ state, agent }: Look): boolean => rests(state) || (state.status === "unknown" && agent?.models?.late === true);
       const ready = (now: Look | null): boolean => !now || now.question !== null || (quiet(now) && line(now) !== null);
-      const agent = (await this.#look(pane))?.agent, models = agent?.models, listed = await models?.list();
+      // the list may be asked for anew, which takes seconds
+      const agent = (await this.#look(pane))?.agent, models = agent?.models, into = models && await this.#placeIn(pane).catch(() => undefined), listed = await models?.list();
       if (!models) return { result: "refused", why: "no_agent" };
-      const into = await this.#placeIn(pane).catch(() => undefined), runs = listed && await this.chats.runs(pane);
+      const runs = listed && await this.chats.runs(pane);
       // only what it lists itself
       if (!runs || !("model" in to ? listed.some(({ id }) => id === to.model) : effortsNow(listed, runs).includes(to.effort))) return { result: "refused", why: "failed" };
       const change = models.change(to, runs, listed), squeeze = (text: string | null): string => text?.replace(/\s+/g, "") ?? "";
@@ -481,7 +483,7 @@ export class Talk {
       const still = async (): Promise<boolean> => await this.chats.program(pane) === to.program;
       const stands = (now: Look | null): boolean => now?.agent === agent && !now!.question && quiet(now!) && line(now!) === "draft" && squeeze(agent!.written!(now!.screen)) === squeeze(change.words);
       const { seen, look: pasted } = await this.#see(pane, stands, 1);
-      if (!seen || !pasted || !await still() || await this.chats.hasLeft(pane, into?.conversation) || !stands(await this.#still(pane, await this.#look(pane)))) return { result: "unclear" };
+      if (!seen || !pasted || !stands(await this.#still(pane, await this.#look(pane))) || !await still() || await this.chats.hasLeft(pane, into?.conversation)) return { result: "unclear" };
       await this.#press(pane, "enter", access);
 
       let last: { press: Press; at: number } | undefined, lost = 0;
