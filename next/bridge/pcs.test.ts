@@ -149,6 +149,26 @@ it("says why the PC is not reached as far as that is known, and tries it at once
   expect(asked).toBe(1);
 });
 
+it("keeps a visible page's retry at AGAIN_MS while its PC is offline", async () => {
+  jest.useFakeTimers();
+  try {
+    let opens = 0;
+    const pc = new PhonePc({ server_id: "a".repeat(32) } as OtherPcCandidate, () => {}, () => async () => {
+      opens += 1;
+      throw new RelayPcOfflineError();
+    });
+    const offline = async (): Promise<number> => (await pc.fetch("/v1/events")).status;
+    expect([await offline(), opens]).toEqual([503, 1]);
+    jest.advanceTimersByTime(1_499);
+    expect([await offline(), opens]).toEqual([503, 1]);
+    jest.advanceTimersByTime(1);
+    expect([await offline(), opens]).toEqual([503, 2]);
+    jest.advanceTimersByTime(1_500);
+    expect([await offline(), opens]).toEqual([503, 3]);
+    pc.close();
+  } finally { jest.useRealTimers(); }
+});
+
 it("says that nobody is there for the PC as soon as the relay does, while it is still waited for", async () => {
   const pc = new PhonePc({ server_id: "a".repeat(32) } as OtherPcCandidate, () => {}, (away) => async () => { away(true); return await new Promise<never>(() => {}); });
   await pc.fetch("/v1/events");

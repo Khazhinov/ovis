@@ -14,7 +14,7 @@ import { pcRefusal } from "./lib/relay/pcRefusals.ts";
 import { asEventStream } from "./lib/relay/relayStreams.ts";
 import { readRemovals, subscribeRemovals } from "./lib/relay/removedPcs.ts";
 import { revokeResourceUrl } from "./lib/relay/resources.ts";
-import { RelayUnreachableError } from "./lib/relay/channel.ts";
+import { RelayPcOfflineError, RelayUnreachableError } from "./lib/relay/channel.ts";
 import { failureOf } from "./lib/relay/shellState.ts";
 import { compareVersions, parseVersion } from "./lib/relay/skew.ts";
 import { openRelayTransport, type RelayTransport } from "./lib/relay/transport.ts";
@@ -141,7 +141,7 @@ export class PhonePc {
       const away = this.#away = Promise.withResolvers<void>();
       const lost = (error: unknown): void => {
         if (!current()) return;
-        const pause = Math.min(this.#failed ? this.#failed.pause * 2 : AGAIN_MS, LONGEST_MS);
+        const pause = error instanceof RelayPcOfflineError ? AGAIN_MS : Math.min(this.#failed ? this.#failed.pause * 2 : AGAIN_MS, LONGEST_MS);
         this.#failed = { error, until: Date.now() + pause, pause };
         this.#nobody = false;
         this.#gone();
