@@ -231,8 +231,7 @@ class CollieTalk extends Talk {
   override converse(pane: string, { request, to }: ConversationChange, access?: AbortSignal): Promise<Receipt> {
     return pane !== COLLIE ? super.converse(pane, { request, to }) : this.#once(request, async () => {
       access?.throwIfAborted();
-      const went = await this.channel.converse(to);
-      return went === "all" ? { result: "delivered" } : { result: "refused", why: went };
+      return this.#moved(await this.channel.converse(to));
     });
   }
   // nothing of the sort is offered of an agent that says nothing of its models and its queue
@@ -244,14 +243,17 @@ class CollieTalk extends Talk {
   }
   override async staysPut(...[pane, ...how]: Parameters<Talk["staysPut"]>): Promise<Result> { return pane === COLLIE ? { result: "delivered" } : super.staysPut(pane, ...how); }
 
+  #moved(went: Awaited<ReturnType<Channel["converse"]>>): Result { return went === "all" ? { result: "delivered" } : { result: "refused", why: went }; }
   async #say({ conversation, text, files }: Message, access?: AbortSignal): Promise<Result> {
     const said = [text.trimEnd(), ...files.map((line) => line.replace(/^(Image \d+: )?(.*)$/s, (_, number = "", path) => number + this.agent.names!(path)))].filter(Boolean).join("\n");
     if (!said) return { result: "refused", why: "failed" };
     if (this.channel.asks.length > 0) return { result: "refused", why: "question" };
-    const chat = conversation === undefined ? null : (await this.chatsHere.find(COLLIE)).chat;
+    // as the button does it, so nothing comes between it and the new conversation
+    if (said === "/clear") return this.#moved(await this.channel.converse(null));
+    const { session } = this.channel, chat = conversation === undefined ? null : (await this.chatsHere.find(COLLIE)).chat;
     if (conversation != null && chat?.conversation !== conversation) return { result: "refused", why: "conversation" };
     this.#writes(COLLIE);
-    const went = await this.channel.say(said, access);
+    const went = await this.channel.say(said, access, conversation != null && session !== null ? session : undefined);
     return went === "all" || went === "part" || went === "none" ? became(went) : { result: "refused", why: went };
   }
 }

@@ -201,10 +201,32 @@ runs("leaves a conversation for a new one or one before it, not while it works o
   const again = next.talk(next.runtime, next.questions, next.chats, new Receipts(null), new Turns());
   expect(await again.converse(COLLIE, { request: "back", to: "one" })).toMatchObject({ result: "delivered" });
   expect(await paneOf(next)).toMatchObject({ terminal: "collie.one", earlier: [] });
-  // one whose record is gone is offered no more
+  // two that go elsewhere at once: one is told that it did not
   await next.stop();
+  program.notes({ earlier: [{ conversation: "two", title: "Two", at: 1 }, { conversation: "three", title: null, at: 2 }] });
+  const both = await anew(), goes = both.talk(both.runtime, both.questions, both.chats, new Receipts(null), new Turns());
+  expect((await Promise.all(["two", "three", "two"].map((to, n) => goes.converse(COLLIE, { request: `${n}`, to })))).map(({ result }) => result)).toEqual(["delivered", "refused", "delivered"]);
+  expect(await paneOf(both)).toMatchObject({ terminal: "collie.two", earlier: [{ conversation: "one" }, { conversation: "three" }] });
+  await both.stop();
+  // one whose record is gone is offered no more
   program.notes({ earlier: [{ conversation: "two", record, title: "Gone", at: 1 }] });
   expect((await paneOf(await anew())).earlier).toEqual([]);
+}, 20_000);
+
+runs("puts no message into another conversation than the one it was written for", async () => {
+  const { program, collie } = there(), record = join(program.folder, "../one.jsonl");
+  await collie.stop();
+  appendFileSync(record, `${JSON.stringify({ type: "user", uuid: "u0", parentUuid: null, sessionId: "one", timestamp: new Date(0).toISOString(), message: { role: "user", content: "Go" } })}\n`);
+  program.notes({ session: "one", record, earlier: [{ conversation: "two", title: "Two", at: 1 }] });
+  const next = new Collie(runtimeOf([program.called(), program.home]), program.place), here = next.talk(next.runtime, next.questions, next.chats, new Receipts(null), new Turns());
+  open.push(() => next.stop());
+  const { conversation } = await next.chats.read(COLLIE);
+  program.ends();
+  const moves = here.converse(COLLIE, { request: "move", to: "two" }), late = here.message(COLLIE, { request: "late", text: "Delete it", files: [], conversation: conversation! });
+  expect(await Promise.all([moves, late])).toMatchObject([{ result: "delivered" }, { result: "refused", why: "conversation" }]);
+  // typed, it is what the button does
+  expect(await here.message(COLLIE, { request: "clear", text: "/clear", files: [] })).toMatchObject({ result: "delivered" });
+  expect((await next.runtime.read()).panes.find(({ id }) => id === COLLIE)).toMatchObject({ terminal: "collie.null", earlier: [{ conversation: "two" }, { conversation: "one" }] });
 }, 20_000);
 
 runs("says so where a choice cannot be kept, and goes on as before", async () => {

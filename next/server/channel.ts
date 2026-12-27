@@ -153,7 +153,9 @@ export class Channel {
   #cancel: AbortController | undefined;
   #clears: Promise<void> | undefined;
   /** On its way to another conversation. */
-  #moves: ReturnType<Channel["converse"]> | undefined;
+  #moves: { to: string | null; over: ReturnType<Channel["converse"]> } | undefined;
+  /** So many messages are on their way in: until then it stays in its conversation. */
+  #says = 0;
   #follows = false; #over = false; #isLeft = false; #wake = (): void => {};
   readonly #readers = new Set<(what: "words" | "state") => void>();
 
@@ -265,9 +267,15 @@ export class Channel {
     return { earlier: [...session ? [{ conversation: session, record, title, at: Date.now() }] : [], ...others].slice(0, MOST_EARLIER) };
   }
   /** Leaves its conversation for one before it, or for a new one: the next message begins the program there. */
-  converse(to: string | null): Promise<"all" | "working" | "question" | "conversation" | "failed"> { return this.#moves ??= this.#move(to).finally(() => { this.#moves = undefined; }); }
+  converse(to: string | null): Promise<"all" | "working" | "question" | "conversation" | "failed"> {
+    // two that want the same get the same, and nobody is told that they are elsewhere than they asked for
+    if (this.#moves) return this.#moves.to === to ? this.#moves.over : Promise.resolve("working");
+    const over = this.#move(to).finally(() => { this.#moves = undefined; });
+    this.#moves = { to, over };
+    return over;
+  }
   async #move(to: string | null): Promise<"all" | "working" | "question" | "conversation" | "failed"> {
-    if (this.#begins || this.#due.length > 0) return "working";
+    if (this.#says > 0 || this.#begins || this.#cancel || this.#clears || this.#isStopped || this.#due.length > 0) return "working";
     this.#read();
     if (this.#asks.length > 0) return "question";
     if (this.#works) return "working";
@@ -281,9 +289,14 @@ export class Channel {
     return "all";
   }
 
-  /** Says it, and starts the program first where none runs. */
-  async say(text: string, access?: AbortSignal): Promise<Went | Missing | "question" | "failed"> {
-    await this.#moves?.catch(() => {});
+  /** Says it, and starts the program first where none runs. `of`: the conversation it is meant for, if whoever wrote it knew. */
+  async say(text: string, access?: AbortSignal, of?: string): Promise<Went | Missing | "question" | "conversation" | "failed"> {
+    while (this.#moves) await this.#moves.over.catch(() => {});
+    if (of !== undefined && of !== this.session) return "conversation";
+    this.#says += 1;
+    try { return await this.#say(text, access); } finally { this.#says -= 1; }
+  }
+  async #say(text: string, access?: AbortSignal): Promise<Went | Missing | "question" | "failed"> {
     // what Stop took back is gone first: this was said after it
     while (this.#cancel?.signal.aborted) await this.#begins?.catch(() => {});
     const why = await (this.#begins ??= this.#begin(access).finally(() => { this.#begins = undefined; }));
