@@ -65,11 +65,15 @@ export class Chats {
   constructor(private readonly runtime: Runtime) {}
 
   /** `said`: words of ours that stand in the pane's line for messages now. `fresh`: set aside cached lock answers before typing. */
-  async find(pane: string, said = "", fresh = false): Promise<Found> {
+  async find(pane: string, said = "", fresh = false, need?: "record"): Promise<Found> {
     const at = Date.now(), order = ++this.#look;
-    const [state, running, terminal] = await Promise.all([this.runtime.state(pane), this.runtime.running(pane), this.runtime.history(pane, LINES)]);
+    // A name or an end in the list needs no terminal text if this program can prove its record.
+    // A side chat, a fallback to words, and every check before input still see the terminal.
+    const lazy = need === "record" && !fresh && !said;
+    const [state, running, screen] = await Promise.all([this.runtime.state(pane), this.runtime.running(pane), lazy ? null : this.runtime.history(pane, LINES)]);
     const agent = state && agentOf(state.agent), records = agent?.records;
     const pid = running.processes[0]?.pid, program = programOf(agent, pid);
+    const terminal = screen ?? (agent?.isBeside ? await this.runtime.history(pane, LINES) : "");
     // the records of another machine are not on this PC, nor is what its program can be asked
     if (this.runtime.elsewhere) return { terminal, folder: running.folder, processes: running.processes, agent: agent ?? undefined, program: undefined, chat: null };
     if (!state || !records) return { terminal, folder: running.folder, processes: running.processes, agent: agent ?? undefined, program, chat: null };
@@ -82,6 +86,8 @@ export class Chats {
     // A live selection takes precedence even at rest, and before the cache. A
     // side chat is a different view of the same process and cannot use its id.
     const proof = beside ? undefined : await ownerOf(agent, records, running, fresh).catch(() => null);
+    // Both the process and the screen may have changed while the proof was sought.
+    if (lazy && !agent.isBeside && proof === undefined) return this.find(pane);
     const newest = (): boolean => (this.#known.get(pane)?.order ?? 0) < order;
     const now = { pid, agent: agent.id, mark, busy, at, order };
     if (proof != null) {
@@ -247,7 +253,7 @@ export class Chats {
 
   /** The record of the conversation there, and what it is called in that, or else what a person said first in it; `title` is null where nothing says so, and all of it where no record is found. */
   async called(pane: string): Promise<{ record: string; title: string | null } | null> {
-    const { chat, folder } = await this.find(pane);
+    const { chat, folder } = await this.find(pane, "", false, "record");
     if (!chat?.sure) return null;
     const title = (await chat.records.about(chat.record))?.title;
     const words = title ? besideFiles(title, folder) : "";
@@ -255,12 +261,16 @@ export class Chats {
   }
 
   /** The end of its record, with `work` what goes on there too; no entries where no record agrees with its terminal, which leaves that open. */
-  async last(pane: string, work: boolean): Promise<{ entries: readonly Entry[] } & GoesOn> {
-    const { processes, chat } = await this.find(pane);
+  async last(pane: string, work: boolean, words = true): Promise<{ entries: readonly Entry[] } & GoesOn> {
+    const { processes, chat } = await this.find(pane, "", false, "record");
     if (!chat?.sure) return { entries: [], background: "unknown" };
-    const { records, record } = chat, mark = `${record} ${await records.mark(record)}`, kept = this.#ends.get(pane);
-    const { entries } = kept?.mark === mark ? kept : (await records.read(record))!;
-    this.#ends.set(pane, { mark, entries });
+    const { records, record } = chat;
+    let entries: Entry[] = [];
+    if (!words) this.#ends.delete(pane); else {
+      const mark = `${record} ${await records.mark(record)}`, kept = this.#ends.get(pane);
+      entries = (kept?.mark === mark ? kept : (await records.read(record))!).entries;
+      this.#ends.set(pane, { mark, entries });
+    }
     const told = work ? await records.work?.(record) : undefined;
     return { entries, ...told?.goesOn(told.goesOn().background === true ? await this.#startOf(pane, processes) : 0) };
   }

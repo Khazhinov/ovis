@@ -145,7 +145,7 @@ export class Rests {
 
   async #read(pane: Pane, known: Known): Promise<void> {
     const { id, agent, status } = pane, resting = status !== "working", program = agentOf(agent!.id), background = resting && this.runtime.tellsBackground && program?.background?.told ? undefined : program?.background;
-    const [{ entries, background: started, wakes, over }, screen] = await Promise.all([this.chats.last(id, background !== undefined), (resting && (program?.suggestion || background?.shown)) || (!resting && program?.asides) ? this.runtime.screen(id) : null]);
+    const [{ entries, background: started, wakes, over }, screen] = await Promise.all([this.chats.last(id, background !== undefined, resting || !pane.since), (resting && (program?.suggestion || background?.shown)) || (!resting && program?.asides) ? this.runtime.screen(id) : null]);
     const last = entries.findLast(({ type }) => type !== "files"), failed = resting && last?.type === "note" && last.failed === true;
     // it has said its last word, and only what it started is at work: its next turn begins under the same word of the runtime
     const goesOnWithout = !resting && over === true && started === true, begins = known.over && !goesOnWithout;

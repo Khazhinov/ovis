@@ -128,7 +128,7 @@ export class Collie {
 class CollieChats extends Chats {
   readonly #find: () => Promise<Found>;
   constructor(runtime: Runtime, find: () => Promise<Found>) { super(runtime); this.#find = find; }
-  override find(pane: string, ...how: [said?: string, fresh?: boolean]): Promise<Found> { return pane === COLLIE ? this.#find() : super.find(pane, ...how); }
+  override find(pane: string, ...how: [said?: string, fresh?: boolean, need?: "record"]): Promise<Found> { return pane === COLLIE ? this.#find() : super.find(pane, ...how); }
 }
 
 /** What Collie asks is told by the channel, and no dialog is read for it. */

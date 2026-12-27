@@ -535,8 +535,11 @@ export function jsonlRecords({ of, tell: told, place: placed = () => null, about
       const { item, answer } = await found(record, entry), { pictures } = answer ?? (item && "pictures" in item ? item : {});
       return pictures?.[n] ?? null;
     },
-    // it only grows
-    mark: async (record) => String((await stat(record)).size),
+    // A resume or a rewrite can replace even the last words without changing the length.
+    mark: async (record) => {
+      const { dev, ino, size, mtimeNs, ctimeNs } = await stat(record, { bigint: true });
+      return Bun.hash(`${dev}:${ino}:${size}:${mtimeNs}:${ctimeNs}`).toString(36);
+    },
     about: (record) => reading(record, async (file, size) => {
       // a picture in the first message makes one long line of it
       for (let first = WINDOW; ; first *= 4) {

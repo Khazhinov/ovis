@@ -23,6 +23,28 @@ function hub(answers: Record<string, unknown>) {
 }
 const terminal = (address: string, more: object = {}) => ({ address, state: "live", cwd: "/srv", labels: {}, records: {}, ...more });
 
+it("asks once for the state and process of a pane together, but anew once that look has begun", async () => {
+  const info = (pid: number) => terminal("t1", { cols: 80, rows: 24, status: { state: "working", app: "claude-code" }, foreground: { pid, cwd: "/srv", argv: ["claude"] } });
+  const { socket, calls, all } = hub({ "terminal.get": info(14) }), here = core(socket);
+  const first = Promise.all([here.state("t1"), here.running("t1")]);
+  await Promise.resolve();
+  const next = here.running("t1");
+  const [state, running] = await first;
+  expect(state?.status).toBe("working");
+  expect(running.processes[0]?.pid).toBe(14);
+  await next;
+  expect(calls).toHaveLength(2);
+  all["terminal.get"] = info(22);
+  expect((await here.running("t1")).processes[0]?.pid).toBe(22);
+  all["terminal.get"] = null;
+  const failed = await Promise.allSettled([here.state("t1"), here.running("t1")]);
+  expect(failed.map(({ status }) => status)).toEqual(["rejected", "rejected"]);
+  all["terminal.get"] = info(33);
+  const both = await Promise.all([here.running("t1"), here.running("t2")]);
+  expect(both[0].processes[0]?.pid).toBe(33);
+  expect(calls.slice(4).map(({ params }) => params["terminal"]).sort()).toEqual(["t1", "t2"]);
+});
+
 it("shows the terminals of another machine alone, by the addresses they have there, and reads nothing of them on this PC", async () => {
   const { socket, calls } = hub({ "doc.get": { version: 0 }, "server.status": { version: "9" }, "terminal.list": { terminals: [terminal("t1"), terminal("lab/t1", { name: "api" }), terminal("lab/t2", { parent: "lab/t1" }), terminal("labs/t3")] } });
   const lab = core(socket, undefined, { name: "lab", id: "m1" }), { version, panes } = await lab.read();

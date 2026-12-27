@@ -207,7 +207,20 @@ export function core(socket: string, env: () => Promise<Record<string, string>> 
     return { ...arrange(terminals, layout, ownLayout(own!.value), first, places), terminals, byApp: layout !== null, document: own! };
   };
   const single = async (terminal: string) => Single.parse(await ask("terminal.get", { terminal }));
-  const attached = async (pane: string, write?: Parameters<typeof attach>[2]) => attach(socket, { ...await single(pane), address: placeOf(pane) }, write);
+  // A chat needs the state, foreground process and history of the same terminal together. Only join a
+  // question that has not gone out yet: a second look, even while the first is in flight, must be fresh.
+  const queued = new Map<string, { info: ReturnType<typeof single>; paint?: ReturnType<typeof attach> }>();
+  function lookAt(pane: string) {
+    if (!queued.has(pane)) queued.set(pane, { info: Promise.resolve().then(() => {
+      queued.delete(pane);
+      return single(pane);
+    }) });
+    return queued.get(pane)!;
+  }
+  const attached = (pane: string) => {
+    const one = lookAt(pane);
+    return one.paint ??= one.info.then((info) => attach(socket, { ...info, address: placeOf(pane) }));
+  };
   return {
     kind: "herdr-core", tellsBackground: true, ...machine && { elsewhere: machine.name },
     async read() {
@@ -224,7 +237,7 @@ export function core(socket: string, env: () => Promise<Record<string, string>> 
       return await worktreesOf(workspace, workspaces);
     },
     change: (change, access) => changeCore((method, params) => ask(method, params, access), async () => { const now = await look(); access?.throwIfAborted(); return now; }, env, change, machine === null),
-    state: async (pane) => stateOf(await single(pane), first),
+    state: async (pane) => stateOf(await lookAt(pane).info, first),
     screen: async (pane) => (await attached(pane)).screen,
     async history(terminal, lines) {
       // a program on the alternate screen keeps its own: herdr-core would turn its wheel to read it, in front of whoever looks
@@ -235,13 +248,13 @@ export function core(socket: string, env: () => Promise<Record<string, string>> 
       return text.trimEnd().split("\n").slice(-lines).join("\n");
     },
     async type(pane, input, access) {
-      await attached(pane, (keys) => {
+      await attach(socket, { ...await single(pane), address: placeOf(pane) }, (keys) => {
         access?.throwIfAborted();
         return "text" in input ? pasted(input.text) : "command" in input ? `${input.command}\r` : keys(input.key);
       });
     },
     async running(pane) {
-      const { cwd, foreground, pid } = await single(pane), { folder, front } = foreground?.pid ? { folder: foreground.cwd, front: { pid: foreground.pid, argv: foreground.argv ?? [] } } : await hiddenIn(machine ? null : pid);
+      const { cwd, foreground, pid } = await lookAt(pane).info, { folder, front } = foreground?.pid ? { folder: foreground.cwd, front: { pid: foreground.pid, argv: foreground.argv ?? [] } } : await hiddenIn(machine ? null : pid);
       return { folder: folder || cwd, session: null, processes: front ? [front] : [] };
     },
     async open(pane, wanted) {
