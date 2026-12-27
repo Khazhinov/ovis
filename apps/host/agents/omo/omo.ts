@@ -723,13 +723,23 @@ export function omoHeldRecord(folder: string, processes: readonly { pid: number;
   if (heldIds.length !== 1 || holdersOf(dir, id).join() !== String(pid)) return undefined;
   let names: string[];
   try { names = readdirSync(dir).filter((name) => name.endsWith(".jsonl")); } catch { return undefined; }
-  // OmO names a file by its session; one of a person's own name is known by its header alone, as is a copy
+  // OmO names a file by its session, but the header counts: a copy, or a name of a person's own, may say another one
   const isNamed = (name: string): boolean => name === `${id}.jsonl` || name.endsWith(`_${id}.jsonl`), named = names.some(isNamed), roots = canonicalRoots([join(agentDir, "sessions")]);
-  const files = names.filter((name) => (isNamed(name) || !ENGINE_NAMED.test(name)) && candidate(join(dir, name), roots, cwd)?.id === id);
+  const files = names.filter((name) => (isNamed(name) || headerId(join(dir, name), roots, cwd) === id) && candidate(join(dir, name), roots, cwd)?.id === id);
   // the path that next/agents/pi/records.ts finds it by too: a folder may be a link to another
-  return files.length === 1 ? join(realpathSync(dir), files[0]!) : files.length === 0 && !named ? { begun: join(realpathSync(dir), `${id}.jsonl`) } : undefined;
+  return files.length === 1 ? join(realpathSync(dir), files[0]!) : files.length === 0 && !named ? { begun: join(realpathSync(dir), `0000-00-00T00-00-00-000Z_${id}.jsonl`) } : undefined;
 }
-const ENGINE_NAMED = /_[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.jsonl$/;
+
+/** The session that the header of each file names: a file keeps that once it is written, and a folder may have thousands. */
+const headerIds = new Map<string, string>();
+function headerId(path: string, roots: readonly string[], cwd: string): string | undefined {
+  const known = headerIds.get(path);
+  if (known !== undefined) return known;
+  if (headerIds.size > 20_000) headerIds.clear();
+  const id = candidate(path, roots, cwd)?.id;
+  if (id !== undefined) headerIds.set(path, id);
+  return id;
+}
 
 /** The live processes that have this session open. Where two do, both write into its file, and nobody can tell whose words are its last. */
 function holdersOf(dir: string, id: string): number[] {
@@ -748,7 +758,8 @@ function holdersOf(dir: string, id: string): number[] {
  * other. Or it holds one whose file is not certain, or keeps them in a store of its own: the words are looked for in the
  * usual store, where only another one can be found.
  */
-export function omoCrowded(folder: string, processes: readonly { pid: number }[], home = userHome()): boolean {
+export function omoCrowded(folder: string, processes: readonly { pid: number; argv: readonly string[] }[], home = userHome()): boolean {
+  if (processes.some(({ pid, argv }) => argv.some((word) => /^--session-dir(?:=|$)/.test(word)) || processEnviron(pid)?.some((entry) => /^(?:OMO|SENPI|PI)_CODING_AGENT_SESSION_DIR=./.test(entry)))) return true;
   const usual = defaultOmoAgentDir(home), own = processes.map(({ pid }) => { const cwd = processCwd({ pid }, folder), agentDir = omoAgentDir(processEnviron(pid), home, cwd); return { pid, agentDir, dir: sessionDir(cwd, agentDir) }; });
   if (own.some(({ pid, agentDir, dir }) => { const startedAt = processStartedAt(pid); return agentDir !== usual || (startedAt !== null && heldSessionIds(dir, pid, startedAt).length > 0); })) return true;
   const places = own.length > 0 ? own.map(({ dir }) => dir) : [sessionDir(folder, usual)];

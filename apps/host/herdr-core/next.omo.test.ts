@@ -87,7 +87,7 @@ it("keeps an OmO pane to the record its process holds, whatever its terminal sho
 }));
 
 /** An OmO at rest whose terminal ends in words that only the record of the pane beside it has, as long as `turns` says so. */
-async function quoted(home: string, turns: (typed: readonly Input[]) => boolean, looked = (): void => {}) {
+async function quoted(home: string, turns: (typed: readonly Input[]) => boolean, looked = (): void => {}, wrong = (): string => "") {
   const cwd = process.cwd(), dir = join(home, ".omo", "agent", "sessions", omoSessionFolder(cwd)), typed: Input[] = [];
   // as 251 saw it: twelve lines of its own, and under them two that only the other record has, whose first one stands on top
   const [top, ...low] = ["Mango", "Kiwi", "Plum"].map((name) => `/sample/box/workspace/shared/long/folder/that/appears/in/several/files/${name}`) as [string, ...string[]];
@@ -109,7 +109,7 @@ async function quoted(home: string, turns: (typed: readonly Input[]) => boolean,
     // it is gone once its terminal was read twice after Enter, so that nobody waits for a word that never comes
     state: async () => after > 3 ? null : { agent: "omo", status: "idle", mark: `m${typed.length}`, since: 1 },
     screen: async () => { looked(); return `${rule}\n❯ ${line()}\n${rule}`; },
-    history: async (_, lines) => { if (typed.length > 1 && lines === 200) after += 4; return [top, ...mine, ...turns(typed) ? low : []].join("\n"); },
+    history: async (_, lines) => { if (typed.length > 1 && lines === 200) after += 4; return [top, ...mine, ...turns(typed) ? low : [], wrong()].join("\n"); },
     running: async () => ({ folder: "/", processes: [{ pid: process.pid, argv: ["omo"] }], session: null }),
     // the one beside it takes another model in that moment
     type: async (_, input) => { typed.push(input); if (typed.length > 1) write("two", "changed", other); },
@@ -163,6 +163,13 @@ it("types neither a message nor a change of the model where it goes to another c
     [looks, leaves] = [0, 3];
     expect(await talk.model("p", { request: crypto.randomUUID(), program: program!, model: "fake/changed" })).toMatchObject({ result: "refused", why: "conversation" });
     expect([typed, looks]).toEqual([[], 3]);
+    // it holds none as somebody asks, and another one by the last look
+    back();
+    await chats.read("p");
+    rmSync(join(dir, "session-holders"), { recursive: true });
+    mkdirSync(join(dir, "session-holders"));
+    [looks, leaves] = [0, 3];
+    expect(await talk.model("p", { request: crypto.randomUUID(), program: program!, model: "fake/changed" })).toMatchObject({ result: "refused", why: "conversation" });
     // on its way there it holds none for a moment, and nobody else is there: its terminal still shows the one before
     back();
     await chats.read("p");
@@ -175,9 +182,9 @@ it("types neither a message nor a change of the model where it goes to another c
 }));
 
 it("knows two conversations apart in which nobody has said anything yet, and keeps their names once somebody has", inHome(async (home) => {
-  let looks = 0, leaves = Infinity;
+  let looks = 0, leaves = Infinity, wrong = "";
   const to = (id: string): void => { rmSync(join(dir, "session-holders"), { recursive: true }); holdSession(dir, id, process.pid, process.cwd()); };
-  const { dir, typed, chats, talk } = await quoted(home, () => false, () => { if (++looks === leaves) to("begun-b"); });
+  const { dir, typed, chats, talk } = await quoted(home, () => false, () => { if (++looks === leaves) to("begun-b"); }, () => wrong);
   to("begun-a");
   const first = await chats.read("p");
   expect(first).toMatchObject({ from: "record", entries: [] });
@@ -185,6 +192,13 @@ it("knows two conversations apart in which nobody has said anything yet, and kee
   to("begun-b");
   expect((await chats.read("p")).conversation).not.toBe(first.conversation);
   expect(await talk.message("p", message(first.conversation))).toMatchObject({ result: "refused", why: "conversation" });
+  // what went wrong as it began is shown as the terminal's text, of that same conversation
+  to("begun-a");
+  wrong = " Error: No key for stub";
+  expect(await chats.read("p")).toMatchObject({ from: "screen", conversation: first.conversation });
+  to("begun-b");
+  expect(await talk.message("p", message(first.conversation))).toMatchObject({ result: "refused", why: "conversation" });
+  wrong = "";
   // or it goes there during the last look, also of who knows no conversation yet
   for (const conversation of [first.conversation, null]) {
     to("begun-a");
@@ -193,7 +207,7 @@ it("knows two conversations apart in which nobody has said anything yet, and kee
   }
   expect(typed).toEqual([]);
   // the end of a time in a person's own name for a file is no time
-  expect(new Set(["eastZ_notes", "westZ_notes", "2026-12-28T00-00-00-000Z_notes"].map((name) => nameOf(join(dir, `${name}.jsonl`)))).size).toBe(3);
+  expect(new Set(["eastZ_notes", "westZ_notes", "2026-12-28T00-00-00-000Z_notes", "notes"].map((name) => nameOf(join(dir, `${name}.jsonl`)))).size).toBe(4);
   to("begun-a");
   expect(await talk.message("p", message(first.conversation))).toMatchObject({ result: "delivered" });
   writeFileSync(join(dir, "2026-12-28T00-00-00-000Z_begun-a.jsonl"), [{ type: "session", id: "begun-a", cwd: process.cwd(), timestamp: "2026-12-28T00:00:00.000Z" }, { type: "message", id: "a0", parentId: null, message: { role: "user", content: "Only in one" } }].map((line) => `${JSON.stringify(line)}\n`).join(""));

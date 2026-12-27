@@ -169,7 +169,7 @@ export class Chats {
       ...agent?.staysPut?.(end) ? { later: null } : waits && { later: later.at },
     };
     if (unsaid) return { from: "record", conversation: begun ?? null, fresh: true, entries: [], before: null, after: null, ...ran(agent, terminal), ...beside };
-    if (!chat) return { from: "screen", conversation: null, fresh: true, entries: [{ type: "text", id: "terminal", at: null, text: words(terminal) }], before: null, after: null, ...ran(agent, terminal), ...beside };
+    if (!chat) return { from: "screen", conversation: begun ?? null, fresh: true, entries: [{ type: "text", id: "terminal", at: null, text: words(terminal) }], before: null, after: null, ...ran(agent, terminal), ...beside };
     const { runs, ...told } = await page(chat.records, chat.record, { conversation, before, after });
     const result: Chat = { ...told, ...before === undefined || told.fresh ? ran(agent, terminal, runs, told.fresh) : {}, ...beside };
     if (told.fresh && this.#known.get(pane)?.proven !== undefined && this.selection(pane) === told.conversation) {
@@ -216,7 +216,8 @@ export class Chats {
       // A screen without a record is still its own terminal. Do not adopt a
       // different selection that appeared while the action was in flight.
       const prior = before?.begun ?? (before?.sure && before.record ? nameOf(before.record) : undefined);
-      return selected !== prior || (current !== undefined && (this.selection(pane) || undefined) !== selected);
+      return (conversation === null && selected !== undefined) || selected !== prior ||
+        (current !== undefined && (this.selection(pane) || undefined) !== selected);
     }
     return !!disputed || selected !== conversation || (current !== undefined && this.selection(pane) !== conversation);
   }
@@ -407,7 +408,7 @@ const endOf = (terminal: string): string => terminal.trimEnd().replace(/\n\s*\n/
  * the rollout are only known after the first write, and can change again. */
 const ROLLOUT = /[/\\]sessions[/\\]\d{4}[/\\]\d\d[/\\]\d\d[/\\]rollout-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-([a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})(?:_[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})?\.jsonl$/i;
 /** What a conversation is called, by its record. Pi, and what is made from it, put the time of the first message before the id in its name, which nobody knows before that. */
-export const nameOf = (record: string): string => Bun.hash(record.replace(ROLLOUT, "#$1").replace(/(?<=[/\\])\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z_(?=[^/\\]+\.jsonl$)/, "")).toString(36);
+export const nameOf = (record: string): string => Bun.hash(record.replace(ROLLOUT, "#$1").replace(/(?<=[/\\])\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z_(?=[^/\\]+\.jsonl$)/, "\0")).toString(36);
 
 /** A host check and the program's own live selection are both stronger than
  * text. In particular, a launch argument and a session reported by a shared

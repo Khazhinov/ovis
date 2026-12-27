@@ -2,7 +2,7 @@ import { expect, it, spyOn } from "bun:test";
 import { withTempDir } from "../../../../packages/protocol/fs-test-helpers.ts";
 import * as darwinProcess from "../../platform/darwin-process.ts";
 import * as fs from "node:fs";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
@@ -634,7 +634,7 @@ it("proves the one record a pane's OmO holds, and nothing where anything about i
   leave("other");
   // begun, and nothing written: no file of before stands in for it
   holdSession(dir, "fresh", omo.pid, cwd);
-  expect(held()).toEqual({ begun: join(dir, "fresh.jsonl") });
+  expect(held()).toEqual({ begun: join(dir, "0000-00-00T00-00-00-000Z_fresh.jsonl") });
   const fresh = writeSession(dir, "fresh", "/another/folder");
   expect(held()).toBeUndefined();
   writeFileSync(fresh, "");
@@ -650,6 +650,11 @@ it("proves the one record a pane's OmO holds, and nothing where anything about i
   rmSync(mine);
   holdSession(dir, "mine", omo.pid, cwd);
   expect(held()).toBe(named);
+  // a file may be called by another session than its header names
+  const misnamed = join(dir, "2026-10-02T16-47-10-905Z_01a2b859-656c-7267-8ec9-d6b36f1dca4a.jsonl");
+  renameSync(named, misnamed);
+  expect(held()).toBe(misnamed);
+  renameSync(misnamed, named);
   // the same conversation in the store of another profile is another one
   await using moved = Bun.spawn([process.execPath, "-e", "console.log(1); setInterval(() => {}, 1000)"], { cwd, env: { ...process.env, OMO_CODING_AGENT_DIR: join(home, "profile") }, stdout: "pipe" });
   await moved.stdout.getReader().read();
@@ -659,8 +664,10 @@ it("proves the one record a pane's OmO holds, and nothing where anything about i
 }));
 
 it("knows that several conversations are open in a folder, but not of one that the pane's launcher started", () => withTempDir("omo-crowded-", (rawFolder) => {
-  const home = realpathSync(rawFolder), cwd = process.cwd(), dir = join(home, ".omo", "agent", "sessions", omoSessionFolder(cwd)), crowded = (pid: number) => omoCrowded(cwd, [{ pid }], home);
+  const home = realpathSync(rawFolder), cwd = process.cwd(), dir = join(home, ".omo", "agent", "sessions", omoSessionFolder(cwd)), crowded = (pid: number) => omoCrowded(cwd, [{ pid, argv: ["omo"] }], home);
   expect(crowded(process.pid)).toBe(false);
+  // its own folder for them, where nobody looks
+  expect(omoCrowded(cwd, [{ pid: process.pid, argv: ["omo", "--session-dir", "/other"] }], home)).toBe(true);
   holdSession(dir, "mine", process.pid, cwd);
   holdRecord(dir, "ended", 2 ** 30, { pid: 2 ** 30, processStartedAtMs: 1, cwd });
   // it holds one, and omoHeldRecord could not say in which file
