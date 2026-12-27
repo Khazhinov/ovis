@@ -395,6 +395,26 @@ it("presses nothing in a page that has come since the picture that they pressed,
   expect(did).toEqual(["mouseMoved 0", "typed on"]);
 }));
 
+it("leaves what the next page tells and has open as it is where a press on the picture of the one before is lost", () => withTempDir("ovis-pages-", async (dir) => {
+  const read: unknown[] = [], copied = Promise.withResolvers<unknown>(), pick: PagePick = { x: 0.1, y: 0.2, width: 0.3, height: 0.05, kind: "date", value: "2026-12-27" };
+  let document = "next";
+  const { pages } = await pcOf(dir, async () => fakePage(SITE, () => undefined, { document: () => document, opened: async () => ({ pick, choose: async () => undefined }), reads: (note) => { read.push(note); }, evaluate: () => copied.promise }));
+  const down = (of: string) => why(pages, { ...pointer, do: "down", buttons: 1, document: of }), open = () => pages.of("w1:p1")!.page.pick?.kind;
+  await why(pages, { type: "open", url: SITE });
+  await why(pages, { ...pointer, do: "up" });
+  await turns();
+  await down("first");
+  expect([open(), read]).toEqual(["date", []]);
+  await down("next");
+  expect([open(), read.splice(0)]).toEqual([undefined, [undefined]]);
+  // also where that page comes while the press waits for a copy
+  const all = [why(pages, { type: "copy", n: 1 }), down("next")];
+  document = "third";
+  copied.resolve("a text");
+  await Promise.all(all);
+  expect(read).toEqual([]);
+}));
+
 it("has a page that does not say what is marked keep nobody from it for long, and nothing for an agent that has it by then", () => withTempDir("ovis-pages-", async (dir) => {
   const did: string[] = [], never = new Promise<never>(() => undefined);
   const { pages } = await pcOf(dir, async () => fakePage(SITE, (line) => did.push(line), { evaluate: () => never }));
