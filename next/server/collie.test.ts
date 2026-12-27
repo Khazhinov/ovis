@@ -242,21 +242,35 @@ runs("begins what was handed on once, however often that is read, asks for it in
   expect(wrong).toMatchObject({ response: { request_id: "other", response: { mcp_response: { result: { isError: true } } } } });
   expect(list).toMatchObject({ response: { request_id: "list", response: { mcp_response: { result: { tools: [{ name: "hand_on" }] } } } } });
   expect(first).toMatchObject({ response: { request_id: "one", response: { mcp_response: { result: { content: [{ text: expect.stringContaining("Homepage has begun") }] } } } } });
-  await until(() => JSON.parse(readFileSync(join(program.folder, "session.json"), "utf8")).called.one === "");
+  await until(() => JSON.parse(readFileSync(join(program.folder, "session.json"), "utf8")).called.one.text === "");
   await collie.stop();
   // an Ovis that ended while it began another one
-  program.notes({ called: { one: "", two: null }, allows: "all", turn: 1, news: true });
+  program.notes({ called: { one: { text: "" }, two: null, three: { text: "There is no claude on this PC", isError: true } }, allows: "all", turn: 1, news: true });
   const next = new Collie(runtimeOf([program.called(), program.home]), program.place);
   open.push(() => next.stop());
   next.hands(async ({ text }) => { called.push(text); return "w9:p2"; });
-  program.says(call("two"), program.asks("a", "mcp__ovis__hand_on", { name: "Shop", agent: "codex", work: "Mend it" }), program.asks("b", "Bash", { command: "rm -r build" }));
+  program.says(call("two"), call("three"), program.asks("a", "mcp__ovis__hand_on", { name: "Shop", agent: "codex", work: "Mend it" }), program.asks("b", "Bash", { command: "rm -r build" }));
   // it reads again what was said before, and says no to the same
-  const later = await program.hears(5);
-  expect(new Set(later.map(({ response }) => response.request_id))).toEqual(new Set(["b", "list", "none", "other", "two"]));
+  const later = await program.hears(6);
+  expect(new Set(later.map(({ response }) => response.request_id))).toEqual(new Set(["b", "list", "none", "other", "two", "three"]));
   expect(later.find(({ response }) => response.request_id === "two")).toMatchObject({ response: { response: { mcp_response: { result: { isError: true } } } } });
+  expect(later.find(({ response }) => response.request_id === "three")).toMatchObject({ response: { response: { mcp_response: { result: { isError: true, content: [{ text: "There is no claude on this PC" }] } } } } });
   expect(called).toEqual(["Make two drafts"]);
   expect((await next.questions.look(COLLIE))!.question).toMatchObject({ tool: "mcp__ovis__hand_on", about: "Shop: codex\nMend it" });
 }, 20_000);
+
+runs("takes a yes back with the request or the turn that it was said to", async () => {
+  const { program, collie, talk, first } = there(), begun: unknown[] = [], work = { name: "Shop", agent: "codex", work: "Mend it" };
+  collie.hands(async (one) => { begun.push(one); return "w9:p1"; });
+  for (const [id, over] of [["a", { type: "control_cancel_request", request_id: "a" }], ["b", { type: "result", subtype: "success" }]] as const) {
+    program.says(program.asks(id, "mcp__ovis__hand_on", work));
+    await talk.answer(COLLIE, { request: `yes-${id}`, question: (await first()).id, options: ["yes"], text: null });
+    await program.hears(1);
+    program.says(over, { type: "control_request", request_id: `call-${id}`, request: { subtype: "mcp_message", server_name: "ovis", message: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "hand_on", arguments: work, _meta: { "claudecode/toolUseId": `use-${id}` } } } } });
+    expect(await program.hears(1)).toMatchObject([{ response: { request_id: `call-${id}`, response: { mcp_response: { result: { isError: true } } } } }]);
+  }
+  expect(begun).toEqual([]);
+}, 10_000);
 
 runs("still asks before it hands anything on where the person says something in the middle of the news, and no more once that is over", async () => {
   const { program, collie } = there();

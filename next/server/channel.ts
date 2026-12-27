@@ -102,8 +102,8 @@ const Kept = z.object({
   given: z.optional(z.object({ id: z.string(), answers: z.record(z.string(), z.string()) })),
   /** The first words said in its conversation; and those it was in before, the last first. */
   title: z.optional(z.string()), earlier: z.optional(z.array(z.object({ conversation: z.string(), record: z.optional(z.string()), title: z.nullable(z.string()), at: z.number() }))),
-  /** What it handed to other agents; what it called for in this run, by the request, with the answer once there is one: it is read again after a restart, and nothing is to be begun twice. */
-  handed: z.optional(z.array(Handed)), called: z.optional(z.record(z.string(), z.nullable(z.string()))),
+  /** What it handed to other agents; what it called for in this run, by the request, with the answer once there is one, which is empty once it went in: it is read again after a restart, and nothing is to be begun twice. */
+  handed: z.optional(z.array(Handed)), called: z.optional(z.record(z.string(), z.nullable(z.object({ text: z.string(), isError: z.optional(z.boolean()) })))),
   /** The calls to hand work on that were said yes to and have not come yet, by the use of the tool, with what was said yes to. */
   agreed: z.optional(z.record(z.string(), z.string())),
   /** The last that was said to it was news of an agent, and not the person's. */
@@ -317,16 +317,18 @@ export class Channel {
       const before = this.#known.news === true, is = news || (before && this.#works);
       // written down first: what it does with it may come at once
       if (is !== before && !this.#surely({ news: is })) return "failed";
-      const went = await this.#say(text, access);
+      const went = await this.#say(text, access, news ? of : undefined);
       if (went !== "all" && went !== "part" && is !== before) this.#keep({ news: before });
       return went;
     } finally { this.#says -= 1; }
   }
-  async #say(text: string, access?: AbortSignal): Promise<Went | Missing | "question" | "failed"> {
+  /** `only`: in this conversation or not at all, also where that is found to be lost as the program starts. What a person says goes into the new one then. */
+  async #say(text: string, access?: AbortSignal, only?: string | null): Promise<Went | Missing | "question" | "conversation" | "failed"> {
     // what Stop took back is gone first: this was said after it
     while (this.#cancel?.signal.aborted) await this.#begins?.catch(() => {});
     const why = await (this.#begins ??= this.#begin(access).finally(() => { this.#begins = undefined; }));
     if (why) return why;
+    if (only !== undefined && only !== this.session) return "conversation";
     access?.throwIfAborted();
     const went = await this.#put({ type: "user", message: { role: "user", content: text }, parent_tool_use_id: null }, 3, access);
     const isIn = went === "all" || went === "part";
@@ -740,13 +742,14 @@ sh -c 'echo $$ > "$D/pid"; exec claude "$@"' claude -p --input-format stream-jso
     } else if (type === "assistant" && own) {
       if (said.error === "authentication_failed") this.#isSignedOut = true;
     } else if (type === "control_request" && request?.subtype === "can_use_tool" && id !== undefined) {
+      if (request.tool_name === HAND_ON && request.tool_use_id) this.#uses.set(id, request.tool_use_id);
       if (this.#known.answered?.includes(id)) return;
       const ask = { id, use: request.tool_use_id, tool: request.tool_name ?? "", input: request.input ?? {}, description: request.description, asked: Date.now() };
       this.#asks = [...this.#asks, ask];
       this.#let(ask);
       if (!this.#alone.has(id)) this.#tell("state");
     } else if (type === "control_request" && request?.subtype === "mcp_message" && request.server_name === "ovis" && request.message && id !== undefined) void this.#serve(id, request.message);
-    else if (type === "control_cancel_request") this.#drop((ask) => ask.id === id);
+    else if (type === "control_cancel_request") { this.#drop((ask) => ask.id === id); this.#takeBack(id); }
     else if (type === "control_response") { if (said.response?.request_id) this.#heard.add(said.response.request_id); }
     else if (type === "user") {
       const uses = Results.safeParse(said.message?.content).data?.map(({ tool_use_id }) => tool_use_id) ?? [];
@@ -755,11 +758,20 @@ sh -c 'echo $$ > "$D/pid"; exec claude "$@"' claude -p --input-format stream-jso
       this.#works = false;
       this.#turns += 1;
       this.#asks = [];
+      this.#takeBack();
       if (this.words) this.words = { ...this.words, over: true };
       this.#tell("state");
     }
   }
 
+  /** The uses of the tool that were asked for in this turn, by the request. */
+  readonly #uses = new Map<string, string>();
+  /** A yes to a call that never came holds no longer than its request, or without one than the turn. */
+  #takeBack(id?: string): void {
+    const uses = id === undefined ? [...this.#uses.values()] : [this.#uses.get(id)], { agreed = {} } = this.#known;
+    if (id === undefined) this.#uses.clear(); else this.#uses.delete(id);
+    if (uses.some((use) => use !== undefined && use in agreed)) this.#keep({ agreed: Object.fromEntries(Object.entries(agreed).filter(([use]) => !uses.includes(use))) });
+  }
   /** Does what it calls the tool for. Whoever has none lets it know so. */
   calls: ((input: unknown) => Promise<string>) | undefined;
   /** Speaks for the one server of tools that it has, which is Ovis: in the words of MCP, through the pipe. */
@@ -770,9 +782,9 @@ sh -c 'echo $$ > "$D/pid"; exec claude "$@"' claude -p --input-format stream-jso
     if (method !== "tools/call") return void says(method === "initialize" ? { protocolVersion: params?.protocolVersion ?? "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "ovis", version: "1" } } : method === "tools/list" ? { tools: [TOOL] } : {});
     const before = this.#known.called?.[request], words = async (text: string, isError = false): Promise<void> => {
       // nobody waits for it any more once it has gone in
-      if (await says({ content: [{ type: "text", text }], ...isError && { isError } }) !== "none") this.#keep({ called: { ...this.#known.called, [request]: "" } });
+      if (await says({ content: [{ type: "text", text }], ...isError && { isError } }) !== "none") this.#keep({ called: { ...this.#known.called, [request]: { text: "" } } });
     };
-    if (typeof before === "string") return before ? words(before) : undefined;
+    if (before) return before.text ? words(before.text, before.isError) : undefined;
     // begun by an Ovis that ended in the middle of it
     if (before === null) return this.#serving.has(request) ? undefined : words("Ovis was started again in the middle of this, and it may have begun or not. Ask the person to look in Work before you hand it on once more.", true);
     // Claude asks before it calls; that a call comes is no yes by itself
@@ -783,7 +795,7 @@ sh -c 'echo $$ > "$D/pid"; exec claude "$@"' claude -p --input-format stream-jso
     let answer: string, isError = false;
     try { answer = await (this.calls?.(params?.arguments) ?? Promise.reject(new Error("There is no such tool here."))); } catch (error) { [answer, isError] = [error instanceof Error ? error.message : String(error), true]; }
     this.#serving.delete(request);
-    this.#keep({ called: { ...this.#known.called, [request]: answer } });
+    this.#keep({ called: { ...this.#known.called, [request]: { text: answer, isError } } });
     await words(answer, isError);
   }
   readonly #serving = new Set<string>();

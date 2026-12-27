@@ -503,6 +503,28 @@ const WAYS: Way[] = [
     same("How often it was begun and told", [hired().length, news().length], [1, 1]);
   } },
 
+  { name: "18 news of work goes into no other conversation, where the one that handed it on is lost", async walk(walk) {
+    const { page, ovis, heard, file, step } = walk, records = join(ovis.home, ".claude/projects"), starts = () => heard().filter(({ args }) => args?.includes("-p")).length;
+    step("Collie is opened"); await openCollie(walk);
+    step("Collie hands work on"); await write(page, "홈페이지를 맡겨 줘 [hand]");
+    await (await asked(walk, "가게 홈페이지 초안을 두 개 만들어 줘"))(YES);
+    await see(words(page, /맡긴 결과는 이것입니다: 홈페이지 has begun/), "that it has begun", 40_000);
+    step("Collie's claude ends, and its record is gone"); await write(page, "build 폴더를 지워 줘 [die]");
+    await see(card(page), "the card");
+    file("die");
+    await until(() => heard().some(({ died }) => died), "claude has ended");
+    const own = readdirSync(records).filter((name) => name.endsWith("-ovis-collie"));
+    same("Folders of Collie's records", own.length, 1);
+    rmSync(join(records, own[0]!), { recursive: true });
+    const before = starts();
+    step("the work is done"); file("work-done");
+    await until(() => heard().some(({ lost }) => lost), "that the conversation is lost is found", 40_000);
+    await until(() => starts() > before + 1, "a new one has begun", 30_000);
+    await Bun.sleep(6_000);
+    same("What the new conversation was told", heard().filter(({ heard }) => heard?.startsWith("[Ovis ")).length, 0);
+    step("somebody goes on"); await answersStill(walk, "새 대화에서 인사해 줘");
+  } },
+
   { name: "12 without OVIS_COLLIE there is nothing of it", env: { OVIS_COLLIE: "" }, async walk({ page, ovis, heard, step }) {
     step("a terminal of Work is there"); await ovis.terminal("가게");
     const loaded: string[] = [];
