@@ -69,7 +69,8 @@ export interface Seeded { server_id: string; server_public_key: string; name: st
 export interface Opened { context: BrowserContext; page: Page; bridge: Bridge }
 
 /** The shared servers, relay, built shell and page helpers, started in the order the checks rely on. */
-export async function relayShellHarness(tree: RelayServerTree) {
+/** `next`: the shell has the new screens in it (OVIS_NEXT_SHELL=1), which the one that a lane built has not. */
+export async function relayShellHarness(tree: RelayServerTree, { next = false }: { next?: boolean } = {}) {
   const { createServer, RelayService } = tree;
   const repo = join(import.meta.dir, "..");
   const evidence = process.env["UI_EVIDENCE_DIR"] || null;
@@ -142,9 +143,9 @@ export async function relayShellHarness(tree: RelayServerTree) {
   // the hosted shell a lane built for this run and names (SHELL_DIR) is this same build: a copy of it, which the script
   // removes with its folder. Run by itself the script builds its own: a dist-shell/ left in the checkout may be old
   const laneShell = process.env["SHELL_DIR"];
-  if (laneShell && existsSync(join(laneShell, "index.html"))) cpSync(laneShell, shellDir, { recursive: true });
+  if (!next && laneShell && existsSync(join(laneShell, "index.html"))) cpSync(laneShell, shellDir, { recursive: true });
   else {
-    const built = Bun.spawnSync([process.execPath, "--bun", join(repo, "node_modules/.bin/vite"), "build", "apps/web", "--mode", "shell", "--outDir", shellDir, "--emptyOutDir", "--bypass-lock", "--logLevel", "warn"], { cwd: repo, stdout: "inherit", stderr: "inherit" });
+    const built = Bun.spawnSync([process.execPath, "--bun", join(repo, "node_modules/.bin/vite"), "build", "apps/web", "--mode", "shell", "--outDir", shellDir, "--emptyOutDir", "--bypass-lock", "--logLevel", "warn"], { cwd: repo, stdout: "inherit", stderr: "inherit", env: { ...process.env, ...next && { OVIS_NEXT_SHELL: "1" } } });
     if (built.exitCode !== 0) throw new Error(`the shell build failed with exit code ${built.exitCode}`);
   }
   const hostRequests: string[] = [];
