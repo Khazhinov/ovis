@@ -117,7 +117,6 @@ export function unlock(back?: string): void {
 /** Whoever sits here ended what let this device in: on to where it is let in again, at once and each time. */
 export const letOut = (): void => location.replace(visitAt());
 export const { drawsIn } = way;
-export const reloadLanguage = way.reloadLanguage ?? (() => location.reload());
 /** Somebody wants today's screens on this device from now on, and this one of them first. */
 export const leaveFor = (href: string): void => { remember(SCREENS, "today"); location.assign(href); };
 /** Every request of the client, whichever way it goes: what all of them say belongs here. */
@@ -137,6 +136,8 @@ export async function styleIn(file: string): Promise<string> {
 /** What is done is counted by how wide the window is (`Told` in next/protocol/v1.ts), and as today's client measures it. */
 export const NARROW = "(max-width: 640px)";
 export const width = (): "narrow" | "wide" => matchMedia(NARROW).matches ? "narrow" : "wide";
+
+export const reloadLanguage = way.reloadLanguage ?? (() => location.reload());
 
 /** The address of the screen that `href` leads to, which begins with HOME; `location.href` has that of the one shown. */
 export function screenAt(href: string): string {

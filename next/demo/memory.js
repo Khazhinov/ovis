@@ -2,7 +2,7 @@
 // Never import drafts, messages or settings from another page on the site's or phone app's origin.
 (() => {
   // iOS 15 and earlier Android WebViews lack the static JSON constructor used by scripted PCs.
-  Response.json ??= (value, init) => {
+  if (!("json" in Response)) Response.json = (value, init) => {
     const headers = new Headers(init?.headers);
     if (!headers.has("content-type")) headers.set("content-type", "application/json");
     return new Response(JSON.stringify(value), { ...init, headers });

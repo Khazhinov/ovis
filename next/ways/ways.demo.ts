@@ -35,11 +35,12 @@ export const DEMO_WAYS: Ways = {
       await order.tap();
       const yes = page.locator(".option").first();
       await tap(yes);
-      await yes.waitFor({ state: "hidden" });
-      await box(page).fill("Please continue");
-      await box(page).press("Control+Enter");
       await see(page.getByText(/Pushed .*for review/));
-      await see(page.getByText(/This is a scripted reply/));
+      await box(page).fill("Please continue");
+      await tap(page.getByRole("button", { name: "Send", exact: true }));
+      await box(page).fill("And check the receipt");
+      await box(page).press("Control+Enter");
+      await until(async () => (await page.getByRole("log").first().textContent())!.split("This is a scripted reply").length === 3);
       await box(page).fill("see @ord");
       await see(page.getByRole("option").filter({ hasText: "order.ts" }));
       await page.reload();
@@ -51,7 +52,7 @@ export const DEMO_WAYS: Ways = {
       await page.getByRole("link", { name: "Changes", exact: true }).click();
       await see(page.getByText("button.disabled = true;", { exact: false }));
       await page.getByRole("link", { name: "Terminal", exact: true }).first().click();
-      const printed = (text: string) => until(async () => (await page.locator("section.terminal").first().textContent())!.includes(text));
+      const printed = (text: string) => until(async () => (await page.locator("section.terminal:visible").first().textContent())!.includes(text));
       await printed("market $");
       await page.locator(".terminal textarea").first().focus();
       await page.keyboard.type("pwd");
@@ -60,7 +61,7 @@ export const DEMO_WAYS: Ways = {
       await page.getByRole("button", { name: "New tab", exact: true }).click();
       await page.waitForURL(/pane\/new\d+\/terminal$/);
       await printed("market $");
-      await page.locator("section.terminal textarea").first().focus();
+      await page.locator("section.terminal:visible textarea").first().focus();
       await page.keyboard.type("bun test");
       await page.keyboard.press("Enter");
       await printed("12 pass");
