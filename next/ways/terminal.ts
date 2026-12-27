@@ -86,7 +86,7 @@ export class ScriptedTerminal {
 
   open(wire: Wire): void {
     const { viewer, fit, columns, rows, wish, mark, packed, behind } = TerminalQuery.parse(Object.fromEntries(wire.data.query)), known = this.#viewers.get(viewer);
-    const now = known ?? { id: crypto.randomUUID(), typed: 0, wish };
+    const now = known ?? { id: crypto.randomUUID?.() ?? String(this.opened), typed: 0, wish };
     this.#viewers.set(viewer, now);
     if (known ? wish > now.wish : fit === "always") this.#wants(viewer, fit === "always" ? { columns, rows } : null);
     now.wish = wish;
