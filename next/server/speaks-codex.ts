@@ -37,7 +37,7 @@ const ASKED = {
   run: z.pipe(z.strictObject({ command: z.string().check(z.regex(/\S/), z.maxLength(100_000)), why: z.string().check(z.maxLength(1_000)), seconds: z.optional(z.int().check(z.positive())) }), z.transform(({ command, why, seconds }) => ({ tool: "Bash", input: { command, description: why, ...seconds && { timeout: seconds * 1_000 } }, description: why }))),
   write: z.pipe(z.strictObject({ path: file, content: text }), z.transform(({ path, content }) => ({ tool: "Write", input: { file_path: path, content }, description: undefined }))),
   edit: z.pipe(z.strictObject({ path: file, old: text.check(z.minLength(1)), new: text, all: z.optional(z.boolean()) }), z.transform((one) => ({ tool: "Edit", input: { file_path: one.path, old_string: one.old, new_string: one.new, ...one.all && { replace_all: true } }, description: undefined }))),
-  [TOOL.name]: z.pipe(Work, z.transform((input) => ({ tool: HAND_ON, input, description: undefined }))),
+  hand_on: z.pipe(Work, z.transform((input) => ({ tool: HAND_ON, input, description: undefined }))),
 };
 
 /** What of a request to a model says which tools it has: they stand in two places. */

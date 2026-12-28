@@ -93,6 +93,16 @@ runs("says that nobody knows where who was beside a command is gone, and waits n
   process.kill(-Number(readFileSync(of("a", "group"), "utf8")), "SIGKILL");
 }, 20_000);
 
+runs("ends a command that holds who is beside it, once somebody stops it", async () => {
+  const { home, at } = await there(), pid = join(home, "pid");
+  at.begin("a", "echo $$ > pid; while :; do kill -STOP $PPID; sleep 0.1; done", home);
+  await until(() => existsSync(pid) && readFileSync(pid, "utf8") !== "");
+  await Bun.sleep(300);
+  at.stop("a");
+  expect(await at.over("a")).toEqual({ text: "The person stopped it.", isError: true });
+  await until(() => !lives(Number(readFileSync(pid, "utf8"))));
+}, 30_000);
+
 runs("tells the end of what is long, and ends one that says too much", async () => {
   const { home, at } = await there();
   at.begin("a", "seq 1 30000; echo last", home);
