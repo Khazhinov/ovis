@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, macos-15, ubuntu-24.04]
+        os: [ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     defaults:
@@ -31,30 +31,15 @@ jobs:
           bun-version: 1.5.0
           no-cache: true
       - run: bun install --frozen-lockfile --ignore-scripts
-      - name: The tests of the two files on this system
-        run: bun test apps/host/services/browser/agent-browsers.test.ts apps/host/services/browser/installed-browsers.test.ts
-      - name: Each that is there from the beginning
-        if: always()
-        run: mkdir -p "$HOME/.config" && STATE_IN="$HOME/.config" bun trial/browser-choice/choose.ts
-      - name: One more, as its maker installs it
+      - name: What its Chromium says
+        run: |
+          ls -la /usr/bin/chromium* /usr/bin/google-chrome* /usr/bin/microsoft-edge* || true
+          head -c 300 /usr/bin/chromium-browser | strings | head -5
+          mkdir -p "$HOME/.config/one" && timeout 8 chromium-browser --headless=new --remote-debugging-port=0 --user-data-dir="$HOME/.config/one" about:blank 2>&1 | cut -c1-400 | head -20 || true
+      - name: What the Snap says
         if: always()
         run: |
-          case "$RUNNER_OS" in
-            Windows) choco install brave -y --no-progress | tail -4 ;;
-            macOS) brew install --cask brave-browser 2>&1 | tail -4 ;;
-            *) sudo snap install chromium && ls -la /snap/bin ;;
-          esac
-      - name: Each of them again
-        if: always()
-        run: STATE_IN="$HOME/.config" bun trial/browser-choice/choose.ts
-      - name: The same in one program, as Ovis is given out
-        if: always() && runner.os == 'Windows'
-        run: |
-          bun build --compile trial/browser-choice/choose.ts --outfile "$RUNNER_TEMP/one"
-          STATE_IN="$HOME/.config" "$RUNNER_TEMP/one"
-      - name: The Snap alone, on the state folder that Ovis has by itself
-        if: always() && runner.os == 'Linux'
-        run: BUN=$(command -v bun) && STATE_IN="$HOME/.config" PATH=/snap/bin "$BUN" trial/browser-choice/choose.ts
-      - name: The Snap alone, on a state folder that it may write to
-        if: always() && runner.os == 'Linux'
-        run: BUN=$(command -v bun) && mkdir -p "$HOME/ovis-state" && STATE_IN="$HOME/ovis-state" PATH=/snap/bin "$BUN" trial/browser-choice/choose.ts
+          sudo snap install chromium
+          mkdir -p "$HOME/.config/two" && timeout 10 /snap/bin/chromium --headless=new --remote-debugging-port=0 --user-data-dir="$HOME/.config/two" about:blank 2>&1 | cut -c1-400 | head -20 || true
+          mkdir -p "$HOME/three" && timeout 10 /snap/bin/chromium --headless=new --remote-debugging-port=0 --user-data-dir="$HOME/three" about:blank 2>&1 | cut -c1-400 | head -20 || true
+          sysctl kernel.apparmor_restrict_unprivileged_userns || true
