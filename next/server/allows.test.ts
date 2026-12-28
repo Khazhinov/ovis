@@ -73,23 +73,26 @@ it("does all without a question where the person wants it so, but what names a p
   expect(goesAlone("all", { tool: "Bash", input: { command: "cat ~/state/a" } }, MEMORY, [`${os.homedir()}/state`])).toBeNull();
 });
 
-it("knows a file of keys by the words of its name, and work on a sign-in by its ending", () => {
-  const keys = [".secret", ".token", "secrets.json", "credentials.yml", "token.txt", "oauth.json", "auth.toml", "my-api-key.txt", "apiKey.json", "privateKey.txt", "GITHUB_TOKEN.env", "db_password.txt", "client_secret_123.json", "accessToken.json", "secrets", "auth.config.json"];
-  const work = ["token.ts", "auth.py", "secrets.test.ts", "oauth.md", "AuthToken.tsx", "tokenizer.json", "author.json", "authors.txt", "secretary.txt", "monkey.txt", "keyboard.json", "known_hosts", "package.json", "auth.example.com"];
-  expect([keys.filter((name) => !isKeyName(`/shop/${name}`, true)), work.filter((name) => isKeyName(`/shop/${name}`, true))]).toEqual([[], []]);
-  // a word in a sentence is no file
-  expect(["git commit -m 'mend the auth token'", "echo secrets", "cat src/auth.ts", "node -e 'console.log(process.env.API_TOKEN, config.auth.enabled)'"].map((command) => runs(command, "all"))).toEqual([true, true, true, true]);
-  expect(["cat .secret", "cat secrets.json", "head a/token.txt"].map((command) => runs(command, "all"))).toEqual([false, false, false]);
-});
-
-it("tells Claude of the same files of keys by patterns, and of none that is work", () => {
-  const told = (name: string): boolean => [...SECRETS, ...KEY_NAMES].some((pattern) => pattern.startsWith("//**/") && new Bun.Glob(pattern.slice(5)).match(name));
-  const keys = ["creds.json", "tokens.json", "passphrase.txt", "secrets.json", "client_secret_123.json", "my-api-key.txt", "api_keys.yml", "db_password.env", ".secret", ".tokens", "oauth.json", "vault.yml", ".envrc", ".mcp.json"], work = ["secretary.txt", "token.ts", "tokenizer.json", "author.json", "keyboard.json", "package.json", "passenger.csv", "README.md", "api-keyboard.json"];
-  expect([keys.filter((name) => !told(name)), work.filter(told), keys.filter((name) => !name.startsWith(".mcp") && name !== ".envrc" && !isKeyName(name, true)), work.filter((name) => isKeyName(name, true))]).toEqual([[], [], [], []]);
+/** One list for both who judge a name: Ovis for a command, and the patterns that Claude's own tools go by. */
+const KEYS = [".secret", ".token", ".tokens", ".my_token", ".myToken", ".db-password", ".db_password_old", ".token-old", ".oauth2", "secrets.json", "credentials.yml", "creds.json", "token.txt", "tokens.json", "oauth.json", "auth.toml", "vault.yml", "my-api-key.txt", "my api key.txt", "apiKey.json", "api_keys.yml", "privateKey.txt", "access-key.csv", "GITHUB_TOKEN.env", "GITHUB_TOKEN.txt", "TOKEN.json", "db_password.txt", "dbPassword.json", "passphrase.txt", "client_secret_123.json", "secret-old.txt", "accessToken.json", "accessToken.dev.json", "tokenCache.json", "access_token_cache.json", "authStore.json", "auth.config.json", "token.json.bak"];
+const WORKS = ["token.ts", "auth.py", "secrets.test.ts", "oauth.md", "AuthToken.tsx", "tokenizer.json", "tokenizer_config.json", "author.json", "authors.txt", "secretary.txt", "monkey.txt", "keyboard.json", "api-keyboard.json", "known_hosts", "package.json", "passenger.csv", "README.md", "auth.example.com", "broken.json"];
+it("knows a file of keys by its name, for a command and for Claude's own tools alike, and work on a sign-in for work", () => {
+  // it takes capitals and small letters for one, as tried with 2.1.358
+  const patterns = [...SECRETS, ...KEY_NAMES].filter((one) => one.startsWith("//**/")).map((one) => new Bun.Glob(one.slice(5).toLowerCase()));
+  const byOvis = (name: string): boolean => isKeyName(`/shop/${name}`, true), byClaude = (name: string): boolean => patterns.some((one) => one.match(name.toLowerCase()));
+  for (const name of KEYS) expect([name, byOvis(name), byClaude(name), alone("Bash", { command: `cat '/shop/${name}'` }, "all")]).toEqual([name, true, true, false]);
+  for (const name of WORKS) expect([name, byOvis(name), byClaude(name), alone("Bash", { command: `cat /shop/${name}` }, "all")]).toEqual([name, false, false, true]);
+  // one without an ending may be a folder of work, or a word in a sentence
+  expect([isKeyName("/shop/secrets", true), isKeyName("secrets"), byClaude("secrets")]).toEqual([true, false, false]);
+  expect(["git commit -m 'mend the auth token'", "echo secrets", "node -e 'console.log(process.env.API_TOKEN, config.auth.enabled)'"].map((command) => runs(command, "all"))).toEqual([true, true, true]);
 });
 
 it("judges what is long in no time", () => {
-  const began = performance.now();
-  for (const text of ["service-account-", "service-account", ".env.", "secret-", "/a/..", "_history."]) for (const allows of ["small", "all"] as const) alone("Bash", { command: `echo ${text.repeat(Math.ceil(131_072 / text.length))}` }, allows);
-  expect(performance.now() - began).toBeLessThan(1_500);
+  // each begins or goes on with what one of the patterns looks for, and ends otherwise
+  for (const text of ["service-account-", "service-account", ".env.", "secret-", "/a/..", "_history.", ".", "..", "a.", "-", "_", " ", "aA", "Token", "api key ", "a b "]) for (const end of ["", "x"]) for (const allows of ["small", "all"] as const) {
+    const command = `echo ${text.repeat(Math.ceil(16_384 / text.length))}${end}`, began = performance.now();
+    alone("Bash", { command }, allows);
+    alone("Write", { file_path: `/shop/${command}`, content: "" }, allows);
+    expect([text, end, performance.now() - began < 200]).toEqual([text, end, true]);
+  }
 });

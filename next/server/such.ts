@@ -29,7 +29,7 @@ const PIECE = /[ \t]*(?:(&&|;)|((?:'[^'\0]*'|"(?:[^"$`\\!\0]|\\["\\$`])*"|[\p{L}
 /** The plain commands in this one, joined by `&&` or `;` alone, each with its words. Null for each other shape. */
 export function partsOf(command: string): Part[] | null {
   // no other blank is one to a shell
-  const text = command.replace(/^[ \t]+|[ \t]+$/g, ""), parts: Part[] = [];
+  const text = command.replace(/^[ \t]+|(?<![ \t])[ \t]+$/g, ""), parts: Part[] = [];
   if (text.length > MOST_LETTERS) return null;
   let part: Part = { words: [], after: "" };
   PIECE.lastIndex = 0;
@@ -43,8 +43,11 @@ export function partsOf(command: string): Part[] | null {
     part = { words: [], after: next as "&&" | ";" };
   }
   if (part.words.length > 0) parts.push(part); else if (part.after !== ";") return null;
-  return parts.length === 0 || parts.length > MOST_PARTS ? null : parts;
+  return parts.length === 0 || parts.length > MOST_PARTS || parts.reduce((sum, { words }) => sum + words.length, 0) > MOST_WORDS ? null : parts;
 }
+
+/** Each may be a file that is to be looked at. */
+const MOST_WORDS = 200;
 
 const isThere = (path: string): boolean => { try { return lstatSync(path, { throwIfNoEntry: false }) !== undefined; } catch (error) { return !["ENAMETOOLONG", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code!); } };
 /** What cannot be looked at counts for one. */
@@ -252,6 +255,8 @@ function doesOf([first, ...rest]: readonly Word[], folder: string, root: string,
   return !/^[\w][\w:.-]*$/.test(script) || plain.slice(1).some(isSent) ? null : line([program, key, ...plain.slice(1)]);
 }
 
+/** What git and `rm` do to the files of the folder. A program that is allowed may do so too, but that could reach by itself whatever a part behind it would. */
+const MOVES = /^(?:rm$|git (?:rm|mv|switch|checkout|merge|rebase|cherry-pick|revert|pull|stash (?:push|pop|apply))(?: |$))/;
 /** What is to be allowed for all of this command to go by itself; null where a part of it is asked about each time, or nobody can read here what it does, or look where it goes. `home`: where it begins. */
 export function suchOf(...asked: Parameters<typeof judged>): Such[] | null { try { return judged(...asked); } catch { return null; } }
 function judged(tool: string, input: Record<string, unknown>, home: string, closed: readonly string[]): Such[] | null {
@@ -309,8 +314,8 @@ function judged(tool: string, input: Record<string, unknown>, home: string, clos
     if (does === null || (/^(?:git )?rm$/.test(does) && all.some((one) => /^(?:git )?rm$/.test(one.does ?? "")))) return null;
     all.push({ of: "command", folder: root, does });
   }
-  // each part is judged by the files as they are now: one that changes some goes alone, or the next would meet others
-  if (all.length > 1 && all.some(({ of, does }) => of === "files" || /^(?:rm|git rm|git mv)$/.test(does ?? ""))) return null;
+  // each part is judged by the files as they are now. One that changes some goes alone, or the next would meet others
+  if (all.length > 1 && all.some(({ of, does = "" }) => of === "files" || MOVES.test(does))) return null;
   return parts && all.length > 0 ? all.filter((one, i) => all.findIndex((other) => same(one, other)) === i) : null;
 }
 export const same = (one: Such, other: Such): boolean => one.of === other.of && one.folder === other.folder && one.does === other.does;

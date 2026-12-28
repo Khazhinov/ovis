@@ -25,25 +25,31 @@ const SECRET = new RegExp(SECRETS.filter((path) => !path.includes("_history") &&
 const isHistory = (part: string): boolean => { const at = part.search(/(?<![\w.-])\./); return at >= 0 && /_history(?![\w-])/i.test(part.slice(at)); };
 /** The text as it is written, and with the ways in it made plain: of each word, and of all of it, as a name may have a blank in it. */
 const readings = (text: string): string[] => [text, text.split(/[\s'"=:;|&<>()]+/).map((word) => word && normalize(word)).join(" "), normalize(text)];
-/** What a file of keys is called by: one of these as a word of its own in its name, or two of them side by side. */
-const KEY_WORDS = [...["secret", "credential", "cred", "token", "passwd", "password", "passphrase", "apikey", "privatekey"].flatMap((word) => [word, `${word}s`]), "oauth", "oauth2", "auth", "vault"], KINDS = ["api", "private", "access", "signing", "encryption"];
-const WORD = new RegExp(`^(?:${KEY_WORDS.join("|")})$`), PAIR = new RegExp(`(?:^| )(?:${KINDS.join("|")}) keys?(?: |$)`);
+/** What a file of keys is called by, for Ovis and for Claude alike. `ANYWHERE`: no other word has these in it. `LAST`: these stand at the end of a word, as `secretary` and `tokenizer` are work, or before one of `BEHIND`. `KINDS`: before a `key` that stands by itself. */
+const KINDS = ["api", "private", "access", "signing", "encryption"], ANYWHERE = ["password", "passwd", "passphrase", "credential", ...KINDS.map((kind) => `${kind}key`)];
+const LAST = ["secret", "secrets", "token", "tokens", "cred", "creds", "auth", "oauth2", "vault"], BEHIND = ["secret", "token", "auth"].flatMap((word) => ["cache", "store", "data", "file", "response"].map((what) => `${word}${what}`));
+const WORD = new RegExp(`${[...ANYWHERE, ...BEHIND].join("|")}|(?:${LAST.join("|")})(?: |$)|(?:${KINDS.join("|")}) keys?(?: |$)`);
 /** Endings of code, of what is written for people, and of an address: with a name of such words that is work on a sign-in, and no key. */
 const WORK = /^(?:[cm]?[jt]sx?|vue|svelte|py|pyi|ipynb|rb|go|rs|java|kt|kts|swift|c|cc|cpp|h|hpp|m|mm|cs|fs|php|ex|exs|erl|clj|scala|lua|dart|zig|sh|bash|zsh|fish|ps1|sql|proto|graphql|gql|prisma|snap|map|html?|css|scss|less|mdx?|rst|adoc|pdf|svg|png|jpe?g|gif|webp|ico|com|net|org|dev|io|app|ai|example)$/;
 /** Endings that such a file has: in words of any kind only these make a name of it, as code is full of the like of `process.env.API_TOKEN`. */
-const KEPT = ["json", "yml", "yaml", "toml", "ini", "txt", "env", "conf", "cfg", "properties", "xml", "csv"];
+const KEPT = ["json", "yml", "yaml", "toml", "ini", "txt", "env", "conf", "cfg", "properties", "xml", "csv", "jsonc", "plist", "db", "bak", "old"];
 /** Whether the last name of a place is that of a file of keys. `isFile`: whoever asks knows that it is one. */
 export function isKeyName(place: string, isFile = false): boolean {
-  const name = (place.split("/").findLast(Boolean) ?? "").replace(/\.+$/, "");
-  const end = /[^.]\.([^.]*)$/.exec(name)?.[1]?.toLowerCase();
-  if (name.length > 255 || (end === undefined ? !isFile && !name.startsWith(".") : isFile ? WORK.test(end) : !KEPT.includes(end))) return false;
-  const words = name.replace(/([a-z\d])([A-Z])|([A-Z])(?=[A-Z][a-z])/g, "$1$3 $2").toLowerCase().split(/[^a-z\d]+/).filter(Boolean);
-  return words.some((word) => WORD.test(word)) || PAIR.test(words.join(" "));
+  const last = place.split("/").findLast(Boolean) ?? "", name = last.length > 255 ? "" : last.replace(/\.+$/, ""), end = /[^.]\.([^.]*)$/.exec(name)?.[1]?.toLowerCase();
+  if (end === undefined ? !isFile && !name.startsWith(".") : isFile ? WORK.test(end) : !KEPT.includes(end)) return false;
+  const words = (text: string): string => text.toLowerCase().split(/[^a-z\d]+/).filter(Boolean).join(" ");
+  // with its capitals as the beginnings of words, and without
+  return WORD.test(words(name)) || WORD.test(words(name.replace(/([a-z\d])([A-Z])|([A-Z])(?=[A-Z][a-z])/g, "$1$3 $2")));
 }
-/** The same for Claude's own tools, which go by patterns: such a word at each place of a name, with the endings that such a file has, and no part of a longer word, as `secretary.txt` is work. */
-export const KEY_NAMES = [...KEY_WORDS, ...KINDS.flatMap((kind) => [`${kind}[._-]key`, `${kind}[._-]keys`])].flatMap((word) => KEPT.flatMap((end) => [`${word}.${end}`, `*[._-]${word}.${end}`, `${word}[._-]*.${end}`, `*[._-]${word}[._-]*.${end}`])).concat(KEY_WORDS.map((word) => `.${word}`)).map((name) => `//**/${name}`);
+/** The same for Claude's own tools, which go by patterns and take capitals and small letters for one. So of a word behind these that begins with a capital they know `BEHIND` alone, and nothing of a name without an ending, which may be a folder of work. */
+export const KEY_NAMES = [
+  ...[...[...ANYWHERE, ...BEHIND].map((word) => `*${word}*`), ...[...LAST, ...KINDS.flatMap((kind) => [`${kind}[._ -]key`, `${kind}[._ -]keys`])].flatMap((word) => [`*${word}`, `*${word}[._ -]*`])].flatMap((name) => KEPT.map((end) => `${name}.${end}`)),
+  ...[...[...ANYWHERE, ...BEHIND].flatMap((word) => [word, `${word}s`]), ...LAST, ...KINDS.flatMap((kind) => [`${kind}[_ -]key`, `${kind}[_ -]keys`])].flatMap((word) => [`.*${word}`, `.*${word}[_ -]*`]),
+].map((name) => `//**/${name}`);
+/** `api key.txt`: the only such words with a blank between them. */
+const APART = new RegExp(`(?:${KINDS.join("|")}) keys?\\.(?:${KEPT.join("|")})(?!\\w)`, "i");
 /** Whether it names one of them. */
-const isSecret = (text: string): boolean => SECRET.test(text) || text.split(/[\s'"=:;|&<>(),]+/).some((one) => isKeyName(one)) || text.split(/[/'"\n]/).some((one) => NAMES.test(one)) || text.split(/[\s/'"=:;|&<>(),]+/).some((one) => NAMES.test(one)) || (/_history/i.test(text) && text.split("/").some(isHistory));
+const isSecret = (text: string): boolean => SECRET.test(text) || APART.test(text) || text.split(/[\s'"=:;|&<>(),]+/).some((one) => isKeyName(one)) || text.split(/[/'"\n]/).some((one) => NAMES.test(one)) || text.split(/[\s/'"=:;|&<>(),]+/).some((one) => NAMES.test(one)) || (/_history/i.test(text) && text.split("/").some(isHistory));
 
 /** Where the person's folders for keys lead to, as some may be links or have one on the way. */
 function elsewhere(): string[] {

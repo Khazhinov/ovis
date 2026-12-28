@@ -588,6 +588,8 @@ about keys still is.)
 - what sends, publishes or signs in, and what deletes more than one file
 - changing a file that decides what runs, such as `package.json`, a `Makefile`, a script or a settings file of a tool
 - whatever names a place of keys, such as `.env`, `~/.ssh` or a file called after a secret, a token or a password
+- a command that changes files, such as `mv` or `git switch`, where it is joined to another one, which would meet other
+  files then
 - a command that Ovis cannot read for certain: one with a variable or a loop, or an option it does not know. A pipe is
   among them too, but for a few plain looks that never ask, such as `ls /usr | head -3`
 
