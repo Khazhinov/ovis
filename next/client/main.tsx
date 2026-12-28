@@ -2,8 +2,8 @@ import "./old.ts";
 import "./typed-whole.ts";
 import { arrivalOf, leaving } from "./arrival.ts";
 import { tapped } from "./tapped.ts";
-import { Plus, SquareTerminal } from "lucide-react";
-import { type ComponentType, type ReactNode, StrictMode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { SquareTerminal } from "lucide-react";
+import { type ComponentProps, type ComponentType, type ReactNode, StrictMode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { alertsNow, alertTrouble, stayOn, TURNED } from "./alerts.ts";
 import { Beside } from "./beside.tsx";
@@ -36,6 +36,7 @@ import { BoxScreen } from "./screens/box.tsx";
 import { fileIn, FileScreen } from "./screens/file.tsx";
 import { List, useListMenu, useNotice, useUsage } from "./screens/list.tsx";
 import { NewScreen } from "./screens/new.tsx";
+import { Begin } from "./screens/nothing.tsx";
 import { PaneScreen, useBoxes, useChat, usePaneMenu, useTerminal } from "./screens/pane.tsx";
 import { usePlus, useSpaces } from "./screens/plus.tsx";
 import { SettingsScreen } from "./screens/settings.tsx";
@@ -142,7 +143,9 @@ function App({ all, useNews, outbox, drafts, read, workspaceLink }: { all: Pcs; 
   useLayoutEffect(() => {
     if (finding.current && here && pc?.connection === "live" && !pcOf(pc)?.problem && paneOf(pc, here.at["pane"]!)) finding.current = false;
   });
-  const seeks = !finding.current && !unlisted && (narrow ? isFresh : !shown || (came && (missing || isAway(views, pc!))));
+  /** Somebody writes where nothing was open, or what they began there is on its way and leads to it by itself: nothing else does. */
+  const [starts, setStarts] = useState(false);
+  const seeks = !starts && !finding.current && !unlisted && (narrow ? isFresh : !shown || (came && (missing || isAway(views, pc!))));
   const [waited, setWaited] = useState(false);
   const last = seeks ? lastLooked(views, narrow || !waited, !narrow) : undefined;
   const waits = seeks && !narrow && last === undefined && !waited && lastLooked(views, false) !== undefined;
@@ -237,8 +240,8 @@ function App({ all, useNews, outbox, drafts, read, workspaceLink }: { all: Pcs; 
   // before the list is drawn, whose link to this pane leads to the face one sees
   if (!turns && of && shown?.Screen === PaneScreen && !(at["face"] !== "terminal" && paneOf(of, at["pane"]!)?.agent === null)) seenWith(address, at["pane"]!, at["face"] ?? "");
   const newSpace = usePlus(pcs, chosen);
-  const list = (hide?: () => void) => <Held as="list"><PullsHere pcs={pcs} drafts={drafts}><List {...given} chosen={chosen} hide={hide} newSpace={newSpace} /></PullsHere></Held>;
-  const screen = shown ? <Held of={`${!here} ${shown.path}`} as="screen"><PullsHere pcs={pcs} drafts={drafts}><shown.Screen {...given} /></PullsHere></Held> : <main className="pane flex h-full bg-panel"><p className="m-auto p-8 text-center text-dim"><Nothing pcs={pcs} /></p></main>;
+  const list = (hide?: () => void) => <Held as="list"><PullsHere pcs={pcs} drafts={drafts}><List {...given} chosen={chosen} hide={hide} newSpace={newSpace} under={set !== undefined} /></PullsHere></Held>;
+  const screen = shown ? <Held of={`${!here} ${shown.path}`} as="screen"><PullsHere pcs={pcs} drafts={drafts}><shown.Screen {...given} /></PullsHere></Held> : <Held as="screen"><main className="pane flex h-full overflow-y-auto bg-panel"><Nothing {...{ pcs, outbox, newSpace, starts }} covered={set !== undefined} setBusy={setStarts} /></main></Held>;
   // under the open list of a phone it waits: the list itself tells who asks
   const top = useNote(useSyncExternalStore(news?.subscribe ?? never, () => (news?.items().length ?? 0) > 0)), note = news && top && (here || !narrow) && <top.Note pcs={pcs} news={news} outbox={outbox} />;
   const spoken = useSpoken(), links = useLinks(NO_LINK_MENU), tip = useTip(), asks = useAsksCard();
@@ -259,13 +262,11 @@ function Left({ all, pcs }: { all: Pcs; pcs: readonly PcView[] }) {
   return null;
 }
 
-/** What a wide window says beside its list while there is nothing to show there. */
-function Nothing({ pcs }: { pcs: readonly PcView[] }) {
-  const own = ownOf(pcs);
-  if (shownOf(pcs).some((pc) => !isAway(pcs, pc) && !isBare(pc))) return t.pick;
-  if (!isOn(own) || pcOf(own)?.problem) return <None pcs={pcs} pc={own} />;
-  return <><SquareTerminal size={20} aria-hidden className="mx-auto mb-3" /><b className="block font-semibold text-strong">{own.name}</b>{t.noneOpen}
-    {canBegin(pcs, own) && <a className="mx-auto mt-4 flex min-h-9 w-max items-center gap-2 rounded-md border border-hair-strong bg-raised px-3.5 text-sm font-medium text-strong hover:bg-hover touch:min-h-11" href={`${HOME}${own.address}/new`}><Plus size={16} />{t.newWork}</a>}</>;
+/** What a wide window has beside its list while there is nothing to show there. */
+function Nothing({ starts, ...given }: Omit<ComponentProps<typeof Begin>, "pc"> & { starts: boolean }) {
+  const { pcs } = given, own = ownOf(pcs), isHere = starts || (isOn(own) && !pcOf(own)?.problem), isOpen = !starts && shownOf(pcs).some((pc) => !isAway(pcs, pc) && !isBare(pc));
+  return !isOpen && isHere && canBegin(pcs, own) ? <Begin {...given} pc={own} /> : <div className="m-auto p-8 text-center text-dim">
+    {isOpen ? t.pick : isHere ? <><SquareTerminal size={20} aria-hidden className="mx-auto mb-3" /><b className="block font-semibold text-strong">{own.name}</b>{t.noneOpen}</> : <None pcs={pcs} pc={own} />}</div>;
 }
 
 const focus = (box: HTMLElement | null): void => box?.focus();

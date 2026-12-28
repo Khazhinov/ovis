@@ -1,5 +1,5 @@
 import { Download, LoaderCircle, RotateCw } from "lucide-react";
-import { type ComponentProps, useEffect, useRef, useSyncExternalStore } from "react";
+import { type ComponentProps, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { AgentCatalogResponse, AgentCatalogRow, AgentTabStarted } from "../protocol/settings-agents.ts";
 import { panesIn } from "../protocol/shape.ts";
 import { go } from "./go.ts";
@@ -41,12 +41,28 @@ const listen = (read: () => void): (() => void) => { readers.add(read); return (
 
 const read = (pc: PcView, over?: AbortSignal): Promise<AgentCatalogResponse | null> => fetch(pcApi(pc, "agent-catalog"), { signal: within(ANSWER_MS, over) }).then((r) => r.ok ? r.json() as Promise<AgentCatalogResponse> : null).catch(() => null);
 
-/** The installs of one PC. `there`: what the PC has now, with the agent that has come. */
-export function useInstalls(pc: PcView, there: (found: AgentCatalogResponse, agent: string) => void): { of: (agent: string) => Install | undefined; begin: (agent: string) => void } {
+/** So long the PC may take to look for its agents. */
+const FINDS_MS = 15_000;
+/** The agents that a PC knows, with what it has of them; it is asked once somebody `wants` that. */
+export function useCatalog(pc: PcView, watchOnly: boolean, wants = true) {
+  const [data, setData] = useState<{ addr: string; res: AgentCatalogResponse } | null>(null), [failed, setFailed] = useState(false), [checking, setChecking] = useState(false), [reads, setReads] = useState(0);
+  useEffect(() => {
+    if (pc.connection !== "live" || !wants) return setChecking(false);
+    const abort = new AbortController(); setFailed(false); setChecking(true);
+    void fetch(`${pcApi(pc, "agent-catalog")}${reads > 0 && !watchOnly ? "?recheck=1" : ""}`, { signal: within(FINDS_MS, abort.signal) })
+      .then(async (r) => { if (!r.ok) throw new Error(String(r.status)); const res = await r.json() as AgentCatalogResponse; if (!abort.signal.aborted) setData({ addr: pc.address, res }); }).catch(() => { if (!abort.signal.aborted) setFailed(true); })
+      .finally(() => { if (!abort.signal.aborted) setChecking(false); });
+    return () => abort.abort();
+  }, [pc.address, pc.connection, reads, watchOnly, wants]);
+  return { catalog: data?.addr === pc.address ? data.res : null, failed, checking, recheck: () => setReads((n) => n + 1), take: (res: AgentCatalogResponse) => { setFailed(false); setData({ addr: pc.address, res }); } };
+}
+
+/** The installs of one PC. `there`: what the PC has now, with the agent that has come. `others`: agents that another window may be installing, which are looked for too. */
+export function useInstalls(pc: PcView, there: (found: AgentCatalogResponse, agent: string) => void, others: readonly string[] = []): { of: (agent: string) => Install | undefined; begin: (agent: string) => void } {
   useSyncExternalStore(listen, () => version);
-  const latest = useRef({ there, address: pc.address }), at = (agent: string): string => `${pc.address}|${agent}`, mine = (): [string, Install][] => [...installs].filter(([key]) => key.startsWith(at("")));
-  latest.current = { there, address: pc.address };
-  const looks = pc.connection === "live" && mine().some(([, { is }]) => is === "runs" || is === "unsure");
+  const latest = useRef({ there, address: pc.address, others }), at = (agent: string): string => `${pc.address}|${agent}`, mine = (): [string, Install][] => [...installs].filter(([key]) => key.startsWith(at("")));
+  latest.current = { there, address: pc.address, others };
+  const looks = pc.connection === "live" && (others.length > 0 || mine().some(([, { is }]) => is === "runs" || is === "unsure"));
   useEffect(() => {
     if (!looks) return;
     const over = new AbortController();
@@ -57,6 +73,7 @@ export function useInstalls(pc: PcView, there: (found: AgentCatalogResponse, age
       const found = await read(pc, over.signal);
       asking = false;
       if (over.signal.aborted) return;
+      for (const agent of latest.current.others) if (!installs.has(at(agent)) && found?.agents.some((row) => row.id === agent && agentRuns(row))) latest.current.there(found, agent);
       for (const [key, on] of mine()) {
         if (on.is !== "runs" && on.is !== "unsure") continue;
         const agent = key.slice(at("").length), row = found?.agents.find(({ id }) => id === agent);
@@ -98,12 +115,12 @@ export function useInstalls(pc: PcView, there: (found: AgentCatalogResponse, age
 }
 
 type Given = { pc: PcView; w: AgentsSettingsWords };
-/** One press installs `agent`, and while that runs the ring leads to its terminal. */
-export function InstallButton({ pc, agent, is: on, onInstall, w }: Given & { agent: AgentCatalogRow; is: Install | undefined; onInstall: () => void }) {
+/** One press installs `agent`, and while that runs the ring leads to its terminal. `look`: where it has room for its words on a phone too. */
+export function InstallButton({ pc, agent, is: on, onInstall, w, look }: Given & { agent: AgentCatalogRow; is: Install | undefined; onInstall: () => void; look?: string | undefined }) {
   const asks = on?.is === "asks", pane = on?.is === "runs" ? on.pane : null, turns = asks || pane !== null, tried = on !== undefined || agent.state.installed === true;
   const label = (asks ? w.agents.installing : turns ? w.agents.installingOpen : tried ? w.agents.installAgain : w.agents.installOne)(agent.name);
-  return <button type="button" className="inline-flex min-h-8.5 flex-none items-center justify-center gap-1 rounded-md border border-line bg-box px-2 text-xs font-medium text-strong shadow-control hover:bg-hover disabled:opacity-50 touch:min-h-11 touch:min-w-11" data-agent={agent.id} aria-busy={turns || undefined} aria-disabled={asks || undefined} disabled={!turns && pc.connection !== "live"} aria-label={label} title={turns ? label : undefined} onClick={() => { if (pane !== null) go(linkTo(pc, pane, "terminal")); else if (!asks) onInstall(); }}>
-    {turns ? <LoaderCircle size={13} className="animate-spin" aria-hidden="true" /> : <>{tried ? <RotateCw size={13} aria-hidden="true" /> : <Download size={13} aria-hidden="true" />}<span className="sr-only wide:not-sr-only">{tried ? w.tryAgain : w.agents.install}</span></>}
+  return <button type="button" className={look ?? "inline-flex min-h-8.5 flex-none items-center justify-center gap-1 rounded-md border border-line bg-box px-2 text-xs font-medium text-strong shadow-control hover:bg-hover disabled:opacity-50 touch:min-h-11 touch:min-w-11"} data-agent={agent.id} aria-busy={turns || undefined} aria-disabled={asks || undefined} disabled={!turns && pc.connection !== "live"} aria-label={label} title={turns ? label : undefined} onClick={() => { if (pane !== null) go(linkTo(pc, pane, "terminal")); else if (!asks) onInstall(); }}>
+    {turns ? <><LoaderCircle size={13} className="animate-spin" aria-hidden="true" />{look && (pane !== null ? w.agents.openTerminal : w.agents.install)}</> : <>{tried ? <RotateCw size={13} aria-hidden="true" /> : <Download size={13} aria-hidden="true" />}<span className={look ? undefined : "sr-only wide:not-sr-only"}>{tried ? w.tryAgain : w.agents.install}</span></>}
   </button>;
 }
 /** An agent that is not there yet. */
@@ -113,7 +130,7 @@ export const InstallTile = (given: ComponentProps<typeof InstallButton>) => <div
 </div>;
 
 /** The terminal that the PC opened for `agent`, also for another window: in the last tab that it named so, or the last workspace, where there was none for that (apps/host/panes/agent-catalog-install.ts). */
-const terminalOf = ({ entities }: PcView, { name }: AgentCatalogRow): string | undefined => [...entities.values()].flatMap((one) => one.kind === "tab" && one.name === `Install ${name}` ? panesIn(one.shape) : one.kind === "workspace" && one.name === `Install ${name}` ? one.panes : []).at(-1);
+export const terminalOf = ({ entities }: PcView, { name }: Pick<AgentCatalogRow, "name">): string | undefined => [...entities.values()].flatMap((one) => one.kind === "tab" && one.name === `Install ${name}` ? panesIn(one.shape) : one.kind === "workspace" && one.name === `Install ${name}` ? one.panes : []).at(-1);
 /** Why they did not come, for each that somebody tried, and where to look. */
 export const NotInstalled = ({ pc, agents, of, w }: Given & { agents: readonly AgentCatalogRow[]; of: (agent: string) => Install | undefined }) => agents.map((agent) => {
   const on = of(agent.id);

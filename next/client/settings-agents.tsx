@@ -2,11 +2,12 @@ import { ArrowUpDown, BookOpen, Bot, Box, CalendarClock, Check, ChevronDown, Gau
 import { type ComponentProps, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { UPDATE_HEADER } from "../protocol/preferences.ts";
 import type { MovePlanResponse } from "../protocol/runtime-move.ts";
-import { AGENT_PERMISSIONS, agentDisplayName, ALL_USAGE_MACHINES, CLAUDE_LAUNCH_MODES, CODEX_LAUNCH_MODES, MIN_HC_VERSION, MODEL_ALIASES, MODEL_NAME, modelCapability, PERMISSION_ON, skipPermission, SUPPORTED_AGENT_KINDS, supportedHcVersion, type AgentCatalogResponse, type AgentCatalogRow, type AgentIntegration, type AgentModelsResponse, type AgentSkillsChange, type AgentSkillsResponse, type RuntimeHealth, type RuntimeName, type StatuslineState } from "../protocol/settings-agents.ts";
+import { AGENT_PERMISSIONS, agentDisplayName, ALL_USAGE_MACHINES, CLAUDE_LAUNCH_MODES, CODEX_LAUNCH_MODES, MIN_HC_VERSION, MODEL_ALIASES, MODEL_NAME, modelCapability, PERMISSION_ON, skipPermission, SUPPORTED_AGENT_KINDS, supportedHcVersion, type AgentCatalogRow, type AgentIntegration, type AgentModelsResponse, type AgentSkillsChange, type AgentSkillsResponse, type RuntimeHealth, type RuntimeName, type StatuslineState } from "../protocol/settings-agents.ts";
 import type { Limit } from "../protocol/v1.ts";
+import { useAgentsWords } from "./agents-words.ts";
 import { Awaited } from "./awaited.tsx";
 import { copy } from "./copy.ts";
-import { agentRuns, InstallButton, InstallTile, NotInstalled, useInstalls } from "./install.tsx";
+import { agentRuns, InstallButton, InstallTile, NotInstalled, useCatalog, useInstalls } from "./install.tsx";
 import { later, useStands } from "./later.ts";
 import { within } from "./outbox.ts";
 import { Mark, matching } from "./parts.tsx";
@@ -19,14 +20,13 @@ import { isHeard, sharedValue } from "./settings-sync.ts";
 import { Sure } from "./sure.tsx";
 import { terminalSettings } from "./terminal/settings.ts";
 import { fetch } from "./way.ts";
-import { language, t } from "./words.ts";
+import { t } from "./words.ts";
 import type { AgentsSettingsWords } from "./words/settings/agents-en.ts";
 import type { SettingsWords } from "./words/settings/en.ts";
 
 export type AgentSettingsPageId = "agents" | "permissions" | "models" | "usage" | "runtime" | "experimental";
 const useMove = later(async () => ({ ...await import("./move.tsx"), say: (await import("./move-words.ts")).say }), "first");
 const useSignIn = later(() => import("./signin.tsx"), "first"), useAccounts = later(() => import("./settings-accounts.tsx"), "first");
-const useWords = later(async () => (language === "ko" ? await import("./words/settings/agents-ko.ts") : language === "ja" ? await import("./words/settings/agents-ja.ts") : language === "zh" ? await import("./words/settings/agents-zh.ts") : await import("./words/settings/agents-en.ts")).agentsWords, "first");
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v), rawText = (v: unknown): string => typeof v === "string" ? v : JSON.stringify(v);
 const barePc = (id: string): string => id.replace(/^(?:account|shell-pc)-(?=[0-9a-f]{32}$)/, "");
 /** What a PC says of the models of an agent; null where it has no list of them. */
@@ -44,19 +44,6 @@ function CopyCmd({ command, label, w }: { command: string; label: string; w: Age
     <code className="min-w-0 font-mono text-base wrap-anywhere select-all">{command}</code>
     <button type="button" className={BTN} aria-label={label} onClick={() => void copy(command).then((ok) => { if (!ok) return; setCopied(true); clearTimeout(timer.current); timer.current = setTimeout(() => setCopied(false), 1600); })}>{copied ? w.copied : w.copy}</button>
   </span>;
-}
-
-function useCatalog(pc: PcView, watchOnly: boolean) {
-  const [data, setData] = useState<{ addr: string; res: AgentCatalogResponse } | null>(null), [failed, setFailed] = useState(false), [checking, setChecking] = useState(false), [reads, setReads] = useState(0);
-  useEffect(() => {
-    if (pc.connection !== "live") return setChecking(false);
-    const abort = new AbortController(); setFailed(false); setChecking(true);
-    void fetch(`${pcApi(pc, "agent-catalog")}${reads > 0 && !watchOnly ? "?recheck=1" : ""}`, { signal: within(REQ_MS, abort.signal) })
-      .then(async (r) => { if (!r.ok) throw new Error(String(r.status)); const res = await r.json() as AgentCatalogResponse; if (!abort.signal.aborted) setData({ addr: pc.address, res }); }).catch(() => { if (!abort.signal.aborted) setFailed(true); })
-      .finally(() => { if (!abort.signal.aborted) setChecking(false); });
-    return () => abort.abort();
-  }, [pc.address, pc.connection, reads, watchOnly]);
-  return { catalog: data?.addr === pc.address ? data.res : null, failed, checking, recheck: () => setReads((n) => n + 1), take: (res: AgentCatalogResponse) => { setFailed(false); setData({ addr: pc.address, res }); } };
 }
 
 const IntegrationRow = ({ integration, label, w }: { integration: AgentIntegration; label: string; w: AgentsSettingsWords }) =>
@@ -464,7 +451,7 @@ function ExperimentalPage({ own, watchOnly, said, w }: { own: PcView; watchOnly:
 }
 
 export function AgentSettingsPages({ page, pcs, own, watchOnly, said }: { page: AgentSettingsPageId; pcs: readonly PcView[]; own: PcView; watchOnly: boolean; said: SettingsWords }) {
-  const w = useWords();
+  const w = useAgentsWords();
   useStands(w !== null);
   if (!w) return <p className="px-4 py-3 text-xs text-dim" role="status">…</p>;
   if (page === "agents") return <AgentsPage pcs={pcs} own={own} watchOnly={watchOnly} w={w} />;

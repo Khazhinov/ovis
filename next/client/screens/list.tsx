@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, Download, GitBranch, Monitor, PanelLeft, Pin, Plus, Settings, Smartphone, Undo2 } from "lucide-react";
+import { ChevronDown, ChevronRight, GitBranch, Monitor, PanelLeft, Pin, Plus, Settings, Smartphone, Undo2 } from "lucide-react";
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { COLLIE, isCollie, type Pane, type Status, type Workspace } from "../../protocol/v1-first.ts";
 import { Edge, useSize } from "../edge.tsx";
@@ -10,7 +10,7 @@ import { type Choice, More } from "../more.tsx";
 import { joins } from "../moves.ts";
 import { Clear, Mark, SEARCH, SettingsLink, TOOL, useNarrow, useSigns } from "../parts.tsx";
 import type { PcView } from "../pc.ts";
-import { canBegin, halts, isAway, isOn, lastLooked, linkTo, ownOf, dogsOf, paneOf, panesOf as panesNow, pcAt, pcOf, pinsIn, shownOf, tabOf, todays, workspacesOf } from "../pcs.ts";
+import { canBegin, halts, isAway, isBare, isInstaller, isOn, lastLooked, linkTo, ownOf, dogsOf, paneOf, panesOf as panesNow, pcAt, pcOf, pinsIn, shownOf, tabOf, todays, workspacesOf } from "../pcs.ts";
 import { placings } from "../placing.ts";
 import { askForPhone } from "../phone-asked.ts";
 import { PullMark } from "../pull.tsx";
@@ -32,12 +32,15 @@ import type { Written } from "./list-menu.tsx";
 import { useHold } from "./hold.ts";
 import { Asks, Behind, BUTTON, keyOf, openIn, type Place, ROW, SIGN, SMALL, State, TREE, troubleIn } from "./rows.tsx";
 import { Naming } from "./tabs.tsx";
+import { Begin } from "./nothing.tsx";
 import type { NewSpace } from "./plus.tsx";
 import { agentKey, type Held, onTree, orderIn, treeNow, type Twig, Twigs, twigsOf, Waits, workspaceKey } from "./tree.tsx";
 
 /** What a right click and a resting finger have for a row, what is left of the accounts, and the line at the foot; main.tsx fetches them after the list, also while that is folded: after an update they are gone, and that line says so. */
 export const useListMenu = later(() => import("./list-menu.tsx")), useUsage = later(() => import("../usage.tsx")), useNotice = later(() => import("../notice.tsx"));
 const useHeldPages = later(() => import("./held-pages.tsx"));
+/** Where a workspace is open and no agent. */
+const useFirstAgent = later(() => import("../first-agent.tsx"));
 
 /** The half of the list that is Collie's, where a PC has one. */
 const useCollie = later(() => import("./collie.tsx"));
@@ -46,7 +49,7 @@ const useCollie = later(() => import("./collie.tsx"));
 const OPENS = "hover:bg-row-hover aria-[current]:bg-row aria-[current]:font-semibold aria-[current]:text-strong";
 
 /** The workspaces of every PC with their worktrees, and below them every agent. `chosen` is the pane shown beside it, and `hide` folds the list away. */
-export function List({ pcs: all, outbox, drafts, read, chosen, covered, hide, newSpace }: ScreenProps & { chosen?: string | undefined; hide?: (() => void) | undefined; newSpace: NewSpace }) {
+export function List({ pcs: all, outbox, drafts, read, chosen, covered, hide, newSpace, under }: ScreenProps & { chosen?: string | undefined; hide?: (() => void) | undefined; newSpace: NewSpace; /** The settings or new work lie over it. */ under: boolean }) {
   const pcs = shownOf(all), own = ownOf(all);
   // nobody knows what an agent does on a PC that is off
   const panesOf = (pc: PcView, workspace: Workspace): Pane[] => panesNow(pc, workspace).map((pane) => isAway(all, pc) ? { ...pane, status: "idle", failed: false, background: false, since: undefined, context: undefined, plan: undefined } : pane);
@@ -185,6 +188,9 @@ export function List({ pcs: all, outbox, drafts, read, chosen, covered, hide, ne
 
   const on = pcAt(all, chosen) ?? own, keys = written("search")?.replaceAll("+", " ").replace("Shift", "⇧");
   const plus = isOn(on) && canBegin(all, on) && <button type="button" className={`${BUTTON} text-dim disabled:opacity-50`} disabled={newSpace.busy(on)} aria-label={t.newSpace} title={t.newSpace} onClick={() => newSpace.start(on)}><Plus size={16} /></button>;
+  // no agent is anywhere: a phone has here what the middle of a wide window has, and beside a workspace that has a row for the first one
+  const [starts, setStarts] = useState(false), isFirst = !word && (starts || (plus && !pcOf(on)?.problem && everyone.length === 0)), begins = isFirst && narrow && !away;
+  const worked = isFirst && !narrow && !isCollies ? workspacesOf(on).filter((one) => panesNow(on, one).some((pane) => !isInstaller(on, one, pane))) : [], first = useFirstAgent(worked.length > 0);
   const hides = hide && <button type="button" {...use("sidebar_by_button")} className={`${BUTTON} text-dim`} aria-label={t.hideList} title={written("list", t.hideList)} onClick={hide}><PanelLeft size={16} /></button>;
   if (own.connection === "signed_out") return <section className="list h-full bg-chrome p-2">{hides && <div className="flex justify-end">{hides}</div>}<p className="p-6">{t.signIn} <a className="text-accent" href={whyAt("")}>{t.openOvis}</a></p></section>;
   return (
@@ -216,10 +222,8 @@ export function List({ pcs: all, outbox, drafts, read, chosen, covered, hide, ne
       {collie && collies.length > 0 && <collie.Halves isCollies={isCollies} turn={turn} />}
       {collie && isCollies && <collie.Collies {...{ pcs: all, collies, sent, statusOf, chosen }} />}
       <div ref={part} {...tree && over} hidden={isCollies} className="flex min-h-0 flex-1 basis-0 flex-col" style={height && agents && tree !== "alone" ? { flex: `0 1 ${height}px` } : undefined}>
-        <div className={`scrolls min-h-0 flex-1 pb-2 pl-2 ${tree && held ? "[overflow-anchor:none]" : ""}`}>
-          {(word || !many) && nothing && !pcs.some(holds) && pcs.some((pc) => pc.seen !== null && (word || !isOn(pc) || !pcOf(pc)?.problem)) && <p className="p-2 text-dim">{word ? t.nothingFound : t.nothingOpen}</p>}
-          {/* all that a first start needs */}
-          {!word && !many && nothing && plus && ([[Plus, t.newWork, "new"], [Download, t.installAgent, "settings/agents"], [Smartphone, t.connectPhone, "settings/devices"]] as const).map(([Icon, text, to]) => <a key={to} className={`${ROW} ${OPENS} min-h-7 touch:min-h-11 ${Icon === Smartphone ? "touch:hidden" : ""}`} href={`${HOME}/${to}`} onClick={Icon === Smartphone ? ({ metaKey, ctrlKey, shiftKey, altKey }) => { if (!metaKey && !ctrlKey && !shiftKey && !altKey) askForPhone(); } : undefined}><span className={SIGN}><Icon size={16} className="text-dim" /></span>{text}</a>)}
+        <div className={`scrolls min-h-0 flex-1 pb-2 pl-2 ${begins ? "touch:pr-2 touch:[scrollbar-width:none]" : ""} ${tree && held ? "[overflow-anchor:none]" : ""}`}>
+          {(word || !many) && nothing && !begins && !pcs.some(holds) && pcs.some((pc) => pc.seen !== null && (word || !isOn(pc) || !pcOf(pc)?.problem)) && <p className="p-2 text-dim">{word ? t.nothingFound : t.nothingOpen}</p>}
           {trees.map(({ pc, branches: there }) => {
             const as = tree && heldIn(pc, there), branches = standing(pc, there, as);
             // as it was folded in the old client, until somebody turns it here
@@ -252,11 +256,15 @@ export function List({ pcs: all, outbox, drafts, read, chosen, covered, hide, ne
               {!shut && pages && holds(pc) && <pages.HeldPages {...{ pc, chosen }} look={OPENS} />}
             </section>;
           })}
+          {/* the one step of a first start that has no other place in sight */}
+          {!word && !many && plus && isBare(own) && <a className={`${ROW} ${OPENS} min-h-7 touch:hidden`} href={`${HOME}/settings/devices`} onClick={({ metaKey, ctrlKey, shiftKey, altKey }) => { if (!metaKey && !ctrlKey && !shiftKey && !altKey) askForPhone(); }}><span className={SIGN}><Smartphone size={16} className="text-dim" /></span>{t.connectPhone}</a>}
+          {begins && <Begin {...{ pcs: all, pc: on, outbox, newSpace }} covered={under} setBusy={setStarts} />}
         </div>
       </div>
       {!isCollies && everyone.length > 0 && tree !== "alone" && <Edge way="down" label={t.agentsHeight} size={height} least={90} most={(room) => room - 90} resize={resize} onMove={() => { if (!isOpen(room)) fold(room, true); }} past={() => { if (isOpen(room)) fold(room, false); }}
         className="relative z-10 h-px flex-none cursor-row-resize bg-line outline-none before:absolute before:inset-x-0 before:-top-1 before:h-2 hover:bg-line-strong focus-visible:bg-accent active:bg-accent touch:before:inset-x-[calc(50%-3rem)] touch:before:-top-6 touch:before:h-8 touch:after:absolute touch:after:top-1/2 touch:after:left-1/2 touch:after:h-1 touch:after:w-8 touch:after:-translate-1/2 touch:after:rounded-full touch:after:bg-line-strong" />}
       {!isCollies && everyone.length > 0 && tree !== "alone" && <Agents places={everyone} searching={word !== ""} open={agents} turn={() => fold(room, !isOpen(room))} {...{ ...given, pinned, isOpen, fold }} />}
+      {first && worked[0] && <first.FirstAgent key={on.address} pc={on} workspace={worked.find(({ panes }) => panes.some((pane) => chosen === `${on.address}|${pane}`)) ?? worked[0]} />}
       {notice && !away && <notice.Notice pc={own} pcs={all} />}
       <footer className="flex-none border-t border-line pb-safe">
         <div className="relative flex h-9.5 items-center pr-2 pl-1.75 touch:h-14 touch:pl-1">

@@ -10366,28 +10366,22 @@ export const WAYS: Ways = {
     equal(await page.evaluate("document.documentElement.style.getPropertyValue('--own-bg')"), "");
   } },
 
-  "on a PC where nothing is open, what a first start needs stands in the list": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+  "on a PC where nothing is open the list says so, and has the way to a phone": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
     pc.gone(...[...pc.entities.keys()].filter((key) => !key.startsWith("pc")));
     // a first start knows of no other PC yet
     pc.put({ ...pc.entities.get("pc") as Pc, workspaces: [], others: [] });
     const settings = page.getByRole("dialog", { name: "Settings", exact: true });
     await open("/");
-    await see(page.getByText("Nothing is open on this PC."));
-    for (const [step, heading] of [["Install an agent", "Agents"], ["Connect your phone", "PCs & devices"]] as const) {
-      await page.getByRole("link", { name: step }).click();
-      if (step === "Connect your phone") {
-        // the window for it is open already, over the page it belongs to
-        const connect = page.getByRole("dialog", { name: "Add a connection" });
-        await see(connect);
-        await page.keyboard.press("Escape");
-        await gone(connect);
-      }
-      await see(settings.getByRole("heading", { name: heading, level: 1 }));
-      await page.keyboard.press("Escape");
-      await gone(settings);
-    }
-    await page.locator(".list").getByText("New work", { exact: true }).click();
-    await see(page.getByRole("heading", { name: "New workspace" }));
+    await see(page.locator(".list").getByText("Nothing is open on this PC."));
+    await page.getByRole("link", { name: "Connect your phone" }).click();
+    // the window for it is open already, over the page it belongs to
+    const connect = page.getByRole("dialog", { name: "Add a connection" });
+    await see(connect);
+    await page.keyboard.press("Escape");
+    await gone(connect);
+    await see(settings.getByRole("heading", { name: "PCs & devices", level: 1 }));
+    await page.keyboard.press("Escape");
+    await gone(settings);
   } },
 
   "a PC that went back to an Ovis from before these screens opens its own, with what still waits here in the message box": { async walk({ page, pc, open }) {
@@ -14583,16 +14577,16 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await page.goto("about:blank");
     for (const [one, panes] of [[pc, ["pay", "export", "retry", "count", "log", "refund"]], [pcs.get("mini")!, ["flag"]], [pcs.get("hatch")!, ["copy"]]] as const) for (const pane of panes) one.ends(pane);
     await open("/");
-    const begins = page.getByRole("main").getByRole("link", { name: "New work" });
+    const begins = page.getByRole("main").getByRole("button", { name: "Start", exact: true });
     await see(begins);
-    await see(page.getByRole("main").getByText("Nothing is open on this PC."));
+    await see(page.locator(".list").getByText("Nothing is open on this PC."));
     // a connection that is gone only just now has closed nothing
     pc.off = true;
     pc.cut();
     for (let i = 0; i < 15; i += 1) { await Bun.sleep(100); equal(await begins.count(), 1); }
     pc.off = false;
     await begins.click();
-    await see(page.getByRole("heading", { name: "New workspace" }));
+    await until(() => new URL(page.url()).pathname.startsWith("/pane/new"));
   } },
 
   "what lies over a pane that ends goes with it, and leads nobody back to it": { async walk({ page, pc, open }) {
