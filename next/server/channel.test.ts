@@ -119,6 +119,25 @@ runs("begins a new conversation at once where the program ends before anybody sa
   expect(JSON.parse(readFileSync(join(program.folder, "session.json"), "utf8"))).toMatchObject({ title: "next" });
 }, 30_000);
 
+runs("begins a new conversation where the terminal of the lost one closes by itself just as it is to be closed", async () => {
+  const program = there(), runtime = runtimeFor(program);
+  program.ends();
+  program.notes({ run: undefined, session: "one", title: "The one before", back: true });
+  let starts = 0;
+  const channel = channelIn(program, { ...runtime, async change(change, ...more) {
+    const done = await runtime.change(change, ...more);
+    if (change.do === "close_workspace") throw new Error("There is no such workspace");
+    return done;
+  }, type: async (...given) => {
+    if (++starts > 1) return runtime.type(...given);
+    const gone = Bun.spawn(["true"]);
+    await gone.exited;
+    writeFileSync(join(program.run(), "err"), "No conversation found with session ID: one\n");
+    writeFileSync(join(program.run(), "pid"), `${gone.pid}\n`);
+  } });
+  expect([await channel.say("next"), starts]).toEqual(["all", 2]);
+}, 30_000);
+
 runs("takes no program for one that has ended because nobody can tell when it began", async () => {
   const program = there(), runtime = runtimeFor(program);
   program.ends();

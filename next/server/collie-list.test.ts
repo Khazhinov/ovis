@@ -33,7 +33,7 @@ it.each([["no JSON", "{"], ["another shape", JSON.stringify({ others: [{ id: "..
   expect(readFileSync(path, "utf8")).toBe(text);
 });
 
-it.skipIf(process.getuid?.() === 0)("is as it was where nothing can be written", () => {
+it.skipIf(process.platform === "win32" || process.getuid?.() === 0)("is as it was where nothing can be written", () => {
   const { folder, list } = there(), one = list.add(shop, () => true);
   chmodSync(folder, 0o500);
   try {
