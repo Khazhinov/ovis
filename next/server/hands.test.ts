@@ -212,18 +212,14 @@ it("does not say news at once again where Ovis ended right after it, before the 
   expect([said.length, new Set(said).size]).toEqual([2, 1]);
 });
 
-it("counts one that has begun though nobody could look at it right then, and follows it from the next look on", async () => {
+it("follows none that nobody could look at as it began, and says so, as another one may have its pane later", async () => {
   const { hands, panes, begun, said, now, handed } = there();
-  for (let at = 0; at < 4; at += 1) {
-    now.looks = at > 0;
-    expect(await hands.take(work({ name: `Work ${at}` }))).toContain("has begun");
-  }
-  await expect(hands.take(work({ name: "One too many" }))).rejects.toThrow("at work already");
-  await hands.look();
-  expect([begun.length, handed().at(-1)]).toEqual([4, expect.objectContaining({ pane: "w1", term: "tw1", works: true })]);
+  now.looks = false;
+  expect(await hands.take(work())).toContain("Do not hand it on again");
+  now.looks = true;
   panes.get("w1")!.status = "done";
   await hands.look();
-  expect(said.map(newsIn)).toMatchObject([{ name: "Work 0", isDone: true }]);
+  expect([begun.length, said, handed()[0]]).toEqual([1, [], expect.objectContaining({ pane: "w1", gone: true, works: false })]);
 });
 
 it("keeps one that asks something before it is told its work, calls it done only after that, and says where it never was told", async () => {
