@@ -35,6 +35,8 @@ goes("tells the names alone of all servers of tools, however they are written, a
 
 goes("tells a sign-in that is missing, and one that is there", async () => {
   expect((await ask('{"config":{"mcp_servers":null}}', OPENAI)).code).toBe(3);
+  // no provider is none that is called as the end of null
+  expect((await ask('{"config":{"model_provider":null,"model_providers":{"ul":{"env_key":"MADE_UP_KEY"}}}}', '{"account":{"type":"chatgpt"},"requiresOpenaiAuth":true}')).code).toBe(0);
   expect((await ask('{"config":{}}', '{"account":{"type":"chatgpt"},"requiresOpenaiAuth":true}'))).toMatchObject({ code: 0, said: { mcp: [] } });
 });
 
