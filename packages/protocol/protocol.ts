@@ -269,7 +269,8 @@ export type { DevicePairedEvent, DevicePairedSeenEvent, DeviceRemovedEvent, Mach
  *         installed here, at which version, read from its version flag's stdout when the flag exits
  *         0 (5 s limit, longer where the entry sets detect.version_timeout_ms; kept until the
  *         executable file changes; a flag that fails, version_error "failed", or hangs, "timeout", is
- *         asked again after a minute, and such an agent does not run: agentRuns). Installed
+ *         asked again after a minute, and such an agent does not run: agentRuns). `installs` names
+ *         the pane of each install begun here in the last 30 min and whether it has ended. Installed
  *         Antigravity may report state.auth_mode "gemini-api-key" from its settings. Read only,
  *         no-store; a watch device may read it. `providers` (below) controls `sign_in.provider`,
  *         which is null for providers the client does not know. A remote PC

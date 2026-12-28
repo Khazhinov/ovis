@@ -172,6 +172,8 @@ export class ScriptedPc {
   installRefusal: { code: string; message: string } | null = null;
   /** So many are begun, and what stands before this PC loses the answer. */
   installsLost = 0;
+  /** What it tells of them (AgentInstaller.begun); null on one from before it did. */
+  begun: AgentCatalogResponse["installs"] | null = null;
   /** The addresses that an alert was sent to try them, and what came of it where that is not 204. */
   readonly alertsTried: string[] = [];
   alertTryFails: { status: number; code: string } | null = null;
@@ -264,12 +266,18 @@ export class ScriptedPc {
     await this.#comes(path);
   }
   async #comes(path: string): Promise<void> { for (const [file, until] of this.#late) if (file.test(path)) await until; }
+  /** GET agent-catalog: what a way has put there, or that all its agents are installed. */
+  catalogAnswer(): Response {
+    const has: AgentCatalogResponse = this.catalog ?? { platform: "linux", agents: this.agents.map(({ id, name }) => ({ id, name, detect: { binaries: [id] }, sign_in: null, install: null, no_install: null, min_version: null, state: { installed: true, binary: `/usr/local/bin/${id}`, on_path: true, version: "1.0.0", version_error: null, meets_min_version: true } })) };
+    return Response.json({ ...has, ...this.begun && { installs: this.begun } } satisfies AgentCatalogResponse);
+  }
   /** POST agent-catalog/install as the host answers it (apps/host/panes/agent-catalog-install.ts). */
   async install(request: Request): Promise<Response> {
     if (this.watch) { this.forbidden += 1; return Response.json({ error: { code: "read_only", message: "this device can only watch" } }, { status: 403 }); }
     const { agent } = await request.json() as { agent: string };
     this.installs.push(agent);
     await this.part("agent-catalog/install");
+    if (this.begun && !this.installRefusal) this.begun = { ...this.begun, [agent]: { pane_id: "count", ended: false } };
     if (this.installsLost > 0) { this.installsLost -= 1; return new Response(null, { status: 504 }); }
     if (this.installRefusal !== null) return Response.json({ error: this.installRefusal }, { status: 409 });
     return Response.json({ pane_id: "count", workspace_id: "blog", command: `install ${agent}`, shell: "posix" } satisfies AgentTabStarted);
@@ -721,7 +729,7 @@ export class ScriptedPc {
         if (searchParams.get("recheck") === "1" && !target.watch) target.catalogRechecks++;
         await target.part("agent-catalog");
         if (target.catalogFail) return Response.json({ error: { code: "failed", message: "catalog failed" } }, { status: 503 });
-        return Response.json(target.catalog ?? { platform: "linux", agents: target.agents.map((a) => ({ id: a.id, name: a.name, detect: { binaries: [a.id] }, sign_in: null, install: null, no_install: null, min_version: null, state: { installed: true, binary: `/usr/local/bin/${a.id}`, on_path: true, version: "1.0.0", version_error: null, meets_min_version: true } })) } satisfies AgentCatalogResponse);
+        return target.catalogAnswer();
       }
       return target.integrationsFail ? Response.json({ error: { code: "failed", message: "integrations failed" } }, { status: target.integrationsFail === 404 ? 404 : 503 }) : Response.json(target.integrations satisfies IntegrationsResponse);
     }
@@ -759,7 +767,7 @@ export class ScriptedPc {
         if (searchParams.get("recheck") === "1" && !target.watch) target.catalogRechecks++;
         await target.part("agent-catalog");
         if (target.catalogFail) return Response.json({ error: { code: "failed", message: "catalog failed" } }, { status: 503 });
-        return Response.json(target.catalog ?? { platform: "linux", agents: target.agents.map((a) => ({ id: a.id, name: a.name, detect: { binaries: [a.id] }, sign_in: null, install: null, no_install: null, min_version: null, state: { installed: true, binary: `/usr/local/bin/${a.id}`, on_path: true, version: "1.0.0", version_error: null, meets_min_version: true } })) } satisfies AgentCatalogResponse);
+        return target.catalogAnswer();
       }
       if (apiPath === "/api/integrations") return target.integrationsFail ? Response.json({ error: { code: "failed", message: "integrations failed" } }, { status: target.integrationsFail === 404 ? 404 : 503 }) : Response.json(target.integrations satisfies IntegrationsResponse);
       if (apiPath === "/api/agent-skills") {

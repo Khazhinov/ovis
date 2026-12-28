@@ -33,19 +33,13 @@ it("leads from a pane that ended to the one beside it, else to the next tab, els
 });
 
 it("goes to no terminal that is there for an installer alone: a PC with nothing else has nothing open", () => {
-  const plain = { agent: null }, goes = (of: PcView): [bare: boolean, to: string | undefined] => [isBare(of), lastLooked([of], false)?.match(/pane\/([^/]+)/)?.[1]];
-  const named = (of: PcView, tab: string, name: string): PcView => ({ ...of, entities: new Map([...of.entities].map(([key, one]) => [key, key === `tab:${tab}` ? { ...one, name } as Entity : one])) });
+  const plain = { agent: null }, installer = { ...plain, installs: "claude" }, goes = (of: PcView): [bare: boolean, to: string | undefined] => [isBare(of), lastLooked([of], false)?.match(/pane\/([^/]+)/)?.[1]];
   expect(goes(pc("", null, {}))).toEqual([true, undefined]);
   // in a workspace of its own on a new PC, and else in a tab of the first one
-  expect(goes(pc("", null, { "Install Claude Code": ["a"] }, { a: plain }))).toEqual([true, undefined]);
-  expect(goes(named(pc("", null, { shop: ["a", "b"] }, { a: plain, b: plain }), "shop:0", "Install Codex"))).toEqual([false, "b"]);
-  // it is somebody's place once an agent runs in it, or another terminal stands beside it or in another tab of the same workspace
-  expect(goes(pc("", null, { "Install Claude Code": ["a"] }))).toEqual([false, "a"]);
-  expect(goes(pc("", null, { "Install Claude Code": ["a b"] }, { a: plain, b: plain }))).toEqual([false, "a"]);
-  expect(goes(pc("", null, { "Install Claude Code": ["a", "b"] }, { a: plain, b: plain }))).toEqual([false, "a"]);
-  expect(goes(named(pc("", null, { shop: ["a b"] }, { a: plain, b: plain }), "shop:0", "Install Codex"))).toEqual([false, "a"]);
-  // and a folder may be called so
-  expect(goes(pc("", null, { Installer: ["a"] }, { a: plain }))).toEqual([false, "a"]);
+  expect(goes(pc("", null, { home: ["a"] }, { a: installer }))).toEqual([true, undefined]);
+  expect(goes(pc("", null, { shop: ["a", "b"] }, { a: installer, b: plain }))).toEqual([false, "b"]);
+  // the PC says which are: an older one says it of none, and a name says nothing
+  expect(goes(pc("", null, { "Install Claude Code": ["a"] }, { a: plain }))).toEqual([false, "a"]);
 });
 
 it("goes round the agents that wait from where somebody is, and past those that nobody is to answer", () => {

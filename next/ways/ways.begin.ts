@@ -15,12 +15,15 @@ function empty(pc: ScriptedPc, ...agents: One[]): void {
   pc.put({ ...pc.entities.get("pc") as Pc, workspaces: [], others: [] });
   Object.assign(pc, { knowsAgents: true, agents, signedOut: [] });
 }
-/** A workspace with one terminal in it, as it is opened on another device or by an installer. */
-function terminal(pc: ScriptedPc, id: string, name: string, agent: Pane["agent"] = null, folder = "/home/me/shop"): void {
+/** A workspace with one terminal in it, as it is opened on another device, or for the installer of an agent. */
+function terminal(pc: ScriptedPc, id: string, name: string, agent: Pane["agent"] = null, folder = "/home/me/shop", installs?: string): void {
   const now = pc.entities.get("pc") as Pc, home = `${id}-home`;
   pc.terminal(id).print("$ ");
-  pc.put({ kind: "pane", id, title: name, agent, folder, status: "idle" } as Pane, { kind: "tab", id: `${id}-tab`, name: null, shape: { pane: id }, alone: null }, { kind: "workspace", id: home, name, folder, panes: [id], tabs: [`${id}-tab`] } as Workspace, { ...now, workspaces: [...now.workspaces, home] });
+  pc.put({ kind: "pane", id, title: name, agent, folder, status: "idle", ...installs && { installs } } as Pane, { kind: "tab", id: `${id}-tab`, name: null, shape: { pane: id }, alone: null }, { kind: "workspace", id: home, name, folder, panes: [id], tabs: [`${id}-tab`] } as Workspace, { ...now, workspaces: [...now.workspaces, home] });
 }
+/** What the host opens for an installer where there is nothing yet (apps/host/panes/agent-catalog-install.ts), and what is left as somebody closes that. */
+const opens = (pc: ScriptedPc, agent = CLAUDE): void => terminal(pc, "count", `Install ${agent.name}`, null, "/home/me", agent.id);
+const closes = (pc: ScriptedPc): void => { pc.begun = {}; pc.ends("count"); };
 const COMMANDS: Record<string, string> = { claude: "curl -fsSL https://claude.ai/install.sh | bash", codex: "curl -fsSL https://chatgpt.com/codex/install.sh | sh" };
 /** What can be installed there, and of that what is there already. */
 const catalogOf = (...there: string[]): AgentCatalogResponse => ({ platform: "linux", agents: [["pi", "Pi"], ["claude", "Claude Code"], ["codex", "Codex"], ["letta", "Letta"]].map(([id, name]) => {
@@ -163,6 +166,7 @@ export const BEGIN_WAYS: Ways = {
   "on a PC without an agent one is installed right there, seen from two windows, and the first work begins in the same place": { ...DESKTOP, async walk({ page, pc, open }) {
     empty(pc);
     pc.catalog = catalogOf();
+    pc.begun = {};
     await open("/");
     const none = (on: Page): Locator => place(on).getByRole("heading", { name: "No agent on this PC yet", level: 1 });
     await see(none(page));
@@ -176,19 +180,21 @@ export const BEGIN_WAYS: Ways = {
     deepEqual(pc.installs, []);
     await button(page, "Install Claude Code").click();
     await until(() => pc.installs.length === 1);
-    // the terminal of the installer is nobody's work: the place stays
-    terminal(pc, "count", "Install Claude Code", null, "/home/me");
-    await see(place(page).getByRole("heading", { name: "Installing Claude Code…", level: 1 }));
-    await see(button(page, "Installing Claude Code… Open terminal"));
-    equal(path(page), "/");
-    // whoever looks from elsewhere, or loads the page again, is led to that terminal and not to a second installer
+    // the terminal of the installer is nobody's work: the place stays, and says what goes on, also to whoever looks from elsewhere or loads the page again
+    opens(pc);
+    const installing = (on: Page): Locator => place(on).getByRole("heading", { name: "Installing Claude Code…", level: 1 });
+    for (const each of [page, other]) { await see(installing(each)); await see(button(each, "Installing Claude Code… Open terminal")); equal(path(each), "/"); }
     await other.reload();
-    await see(place(other).getByRole("link", { name: "Open terminal · Claude Code" }));
-    equal(await button(other, "Install Claude Code").count(), 0);
+    await see(installing(other));
+    equal(await place(other).getByRole("button", { name: /^(?:Try installing|Install) Claude Code/ }).count(), 0);
+    await button(other, "Installing Claude Code… Open terminal").click();
+    await until(() => path(other) === "/pane/count/terminal");
+    await other.goBack();
+    await see(installing(other));
     // its file is there a moment before it can be started
     pc.catalog = catalogOf("claude");
     await Bun.sleep(3_500);
-    await see(place(page).getByRole("heading", { name: "Installing Claude Code…", level: 1 }));
+    await see(installing(page));
     pc.agents = [CLAUDE];
     for (const each of [page, other]) { await see(asks(each)); equal(await agent(each).innerText(), "Claude Code"); }
     equal(path(page), "/");
@@ -197,6 +203,43 @@ export const BEGIN_WAYS: Ways = {
     deepEqual(begun(pc), [{ do: "new_workspace", folder: "~", start: { agent: "claude" } }]);
     deepEqual(pc.installs, ["claude"]);
     await gone(place(other));
+  } },
+
+  "an installer that ends without its agent says so in every window, and nothing is left of it once its terminal is closed": { ...DESKTOP, async walk({ page, pc, open }) {
+    empty(pc);
+    pc.catalog = catalogOf();
+    pc.begun = {};
+    await open("/");
+    await button(page, "Install Claude Code").click();
+    await until(() => pc.installs.length === 1);
+    opens(pc);
+    await see(place(page).getByRole("heading", { name: "Installing Claude Code…", level: 1 }));
+    pc.begun = { claude: { pane_id: "count", ended: true } };
+    const why = (on: Page): Locator => place(on).getByRole("alert").filter({ hasText: "Claude Code did not install. Its installer has ended. The terminal shows why." }), none = (on: Page): Locator => place(on).getByRole("heading", { name: "No agent on this PC yet", level: 1 });
+    await see(why(page));
+    await see(none(page));
+    // also to whoever comes to it only then
+    const other = await page.context().newPage();
+    await other.goto(page.url());
+    await see(why(other));
+    await why(other).getByRole("button", { name: "Open terminal" }).click();
+    await until(() => path(other) === "/pane/count/terminal");
+    await other.goBack();
+    // another try from there is seen here as well
+    await button(other, "Try installing Claude Code again").click();
+    for (const each of [page, other]) await see(place(each).getByRole("heading", { name: "Installing Claude Code…", level: 1 }));
+    deepEqual(pc.installs, ["claude", "claude"]);
+    closes(pc);
+    for (const each of [page, other]) { await see(button(each, "Install Claude Code")); await see(none(each)); equal(await place(each).getByRole("alert").count(), 0); }
+    // what somebody puts right in the terminal itself is known here
+    await button(page, "Install Claude Code").click();
+    await until(() => pc.installs.length === 3);
+    opens(pc);
+    pc.begun = { claude: { pane_id: "count", ended: true } };
+    for (const each of [page, other]) await see(why(each));
+    pc.catalog = catalogOf("claude");
+    pc.agents = [CLAUDE];
+    for (const each of [page, other]) await see(asks(each));
   } },
 
   "an install that is refused says why there, and other agents and a plain terminal are one press away": { ...DESKTOP, async walk({ page, pc, open }) {
@@ -319,7 +362,7 @@ export const BEGIN_WAYS: Ways = {
   "beside a workspace without an agent the list has a row that begins the first one there, until an agent works": { ...DESKTOP, async walk({ page, pc, open }) {
     empty(pc, CODEX);
     // an installer's terminal is no work
-    terminal(pc, "count", "Install Codex", null, "/home/me");
+    opens(pc, CODEX);
     await open("/pane/count/terminal");
     const row = page.locator(".list").getByRole("link", { name: "Start Codex" });
     await Bun.sleep(3_500);

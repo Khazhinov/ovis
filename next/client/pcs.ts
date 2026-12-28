@@ -174,16 +174,8 @@ export function besideOf(was: PcView, now: PcView, pane: string): string | undef
   const left = [...tabs.slice(at), ...tabs.slice(0, at).reverse(), newer].map((panes) => panes.filter((id) => paneOf(now, id)));
   return lastOf(now.address, left.find((panes) => panes.length > 0) ?? []);
 }
-/** What the PC calls the tab it opens for an agent's own installer, or the workspace, where there was none for that (apps/host/panes/agent-catalog-install.ts). */
-const INSTALLS = /^Install ./;
-/** A terminal that is there for an installer alone is nobody's work, until an agent runs in it or somebody puts another terminal beside it. */
-export function isInstaller(pc: PcView, workspace: Workspace, pane: Pane): boolean {
-  if (pane.agent) return false;
-  const tab = tabOf(pc, pane);
-  return (tab && INSTALLS.test(tab.name ?? "") ? panesIn(tab.shape) : INSTALLS.test(workspace.name) ? workspace.panes : []).length === 1;
-}
-/** What is open on a PC for somebody to go on with. */
-const openOn = (pc: PcView): Pane[] => workspacesOf(pc).flatMap((workspace) => panesOf(pc, workspace).filter((pane) => !isInstaller(pc, workspace, pane)));
+/** What is open on a PC for somebody to go on with: a terminal that is there for an installer alone is nobody's work. */
+const openOn = (pc: PcView): Pane[] => workspacesOf(pc).flatMap((workspace) => panesOf(pc, workspace).filter(({ installs }) => !installs));
 export const isBare = (pc: PcView): boolean => openOn(pc).length === 0;
 /** The face that the pane was left with, where it is the last one that this device showed: a link may have named another than it would open with by itself, and that is nobody's choice for the days to come. */
 const leftWith = (pc: PcView, pane: string): string | undefined => { const last = recall(LAST), chat = linkTo(pc, pane, "").slice(HOME.length); return last === chat || last === `${chat}/chat` ? "" : last === `${chat}/terminal` ? "terminal" : undefined; };

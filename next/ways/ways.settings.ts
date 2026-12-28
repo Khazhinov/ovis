@@ -197,6 +197,7 @@ export const SETTINGS_WAYS: Ways = {
     pc.gone("question:q1");
     const has = (...there: string[]): void => { pc.catalog = catalogOf(there); };
     has("claude");
+    pc.begun = {};
     await open("/settings/agents");
     const press = (name: string) => sheet(page).getByRole("button", { name, exact: true }), others = (count: number) => sheet(page).getByText(`Install another agent (${count})`, { exact: true });
     await others(2).click();
@@ -218,6 +219,12 @@ export const SETTINGS_WAYS: Ways = {
     await page.goBack();
     await others(2).click();
     await see(press("Installing Codex… Open terminal"));
+    // another window knows of it too
+    const other = await page.context().newPage();
+    await other.goto(new URL("/settings/agents", page.url()).href);
+    await sheet(other).getByText("Install another agent (2)", { exact: true }).click();
+    await see(sheet(other).getByRole("button", { name: "Installing Codex… Open terminal", exact: true }));
+    await other.close();
     await press("Installing Codex… Open terminal").focus();
     has("claude", "codex");
     await gone(press("Installing Codex… Open terminal"));

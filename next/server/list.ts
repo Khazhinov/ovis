@@ -5,6 +5,7 @@ import { type Ended, type Entity, type Event, keyOf, type Pane, type Pc, type Qu
 import { Refusal } from "./ask.ts";
 import { Called } from "./called.ts";
 import { Chats } from "./chats.ts";
+import { installersOf } from "./installers.ts";
 import { Names } from "./names.ts";
 import type { Limits } from "./limits.ts";
 import { Locks } from "./locks.ts";
@@ -181,13 +182,13 @@ export class List {
       const [placed, rested, chats] = await Promise.all([this.runtime.elsewhere ? workspaces.map((workspace) => ({ ...workspace, worktrees: undefined })) : this.#repos.place(workspaces), this.#ask(this.#called.of(named, bare, turns), marks).then((panes) => this.rests.of(panes, turns)), this.chats.marks(found.map(({ id }) => id))]), first = this.#pc.version === null;
       this.#pc = { ...this.#pc, version, problem: null, off: undefined, workspaces: workspaces.map(({ id }) => id), logout, lost, front, ended: this.#endings(), ...this.told() };
       this.locks.reads(found, (id) => [...tabs.filter(({ shape }) => panesIn(shape).includes(id)), ...workspaces.filter(({ panes }) => panes.includes(id))].map((one) => one.id));
-      const here = new Set(found.map(({ id }) => id));
+      const here = new Set(found.map(({ id }) => id)), installers = this.runtime.elsewhere ? null : installersOf({ workspaces, tabs, panes: found });
       // herdr tells of a closed tab, not of its panes: the host may still name one that ended with it
       const known = (pane: Pane): Partial<Pane> => {
         const { id, parent } = pane, { parent: opened, ...all } = this.#hears(id);
         return { ...all, ...this.locks.has(pane) && { locked: true as const }, ...!parent && opened && here.has(opened) ? { parent: opened } : {} };
       };
-      this.#take([this.#pc, ...this.runtime.elsewhere || !this.asksPulls() ? placed : this.#pulls.place(placed, new Map(found.flatMap(({ id, agent, terminal }) => agent ? [[id, `${marks.get(id)} ${terminal}`]] : []))), ...tabs, ...rested.map((pane) => ({ ...pane, ...chats.has(pane.id) ? { chat: chats.get(pane.id)! } : {}, ...known(pane) })), ...this.#asking.values(), ...this.limits?.now() ?? []], first);
+      this.#take([this.#pc, ...this.runtime.elsewhere || !this.asksPulls() ? placed : this.#pulls.place(placed, new Map(found.flatMap(({ id, agent, terminal }) => agent ? [[id, `${marks.get(id)} ${terminal}`]] : []))), ...tabs, ...rested.map((pane) => ({ ...pane, ...installers?.has(pane.id) && { installs: installers.get(pane.id) }, ...chats.has(pane.id) ? { chat: chats.get(pane.id)! } : {}, ...known(pane) })), ...this.#asking.values(), ...this.limits?.now() ?? []], first);
     } catch (error) {
       // what was known stays: a runtime that restarts must not empty anybody's list
       this.#pc = { ...this.#pc, problem: error instanceof Error ? error.message : String(error), off: this.#isOff(error) || undefined, ended: this.#endings(), ...this.told() };

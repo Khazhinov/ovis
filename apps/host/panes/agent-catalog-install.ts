@@ -7,7 +7,7 @@
  * The dispatcher in index.ts runs the access gate first: a watching device cannot reach this.
  */
 import { homedir } from "node:os";
-import { AGENT_CATALOG, catalogPlatform, commandProblems, type AgentCatalogEntry, type AgentTabStarted, type CatalogPlatform } from "../../../packages/protocol/agent-catalog.ts";
+import { AGENT_CATALOG, catalogPlatform, commandProblems, type AgentCatalogEntry, type AgentCatalogResponse, type AgentTabStarted, type CatalogPlatform } from "../../../packages/protocol/agent-catalog.ts";
 import { hcMachine } from "../herdr-core/runtime.ts";
 import { paneProcessInfo, sessionSnapshot, tabClose, tabCreate, workspaceCreate } from "../herdr/client.ts";
 import { ovisWriter, admitted, inputController } from "../terminal/input-ledger.ts";
@@ -30,6 +30,10 @@ async function openTab(label: string, home: string): Promise<{ paneId: string; t
 const SHELL_WAIT_MS = 10_000;
 const INSTALL_START_MS = 120_000;
 const INSTALL_CAP_MS = 30 * 60_000;
+/** An installer has none of its programs in front for a moment between two of them: it is told to have ended once that lasts so long. */
+const QUIET_MS = 1_000;
+/** One that ends at once, as without a network, is seen by nobody: so long after its line was typed it is told to have ended, unless it is seen to run after all. */
+const UNSEEN_MS = 15_000;
 
 export interface InstallClock { now(): number; sleep(ms: number, signal?: AbortSignal): Promise<void> }
 const realClock: InstallClock = {
@@ -81,7 +85,8 @@ const shellUnknown = () => conflictResponse("shell_unknown", "Ovis could not tel
 /** The fields the route takes; any other field is refused, so a request cannot carry a command or a platform. */
 const INSTALL_FIELDS: readonly string[] = ["agent", "alternative"];
 
-type Running = { paneId: string | null; typedAt: number | null; seenRunning: boolean };
+/** `quietSince` and `over` are what `begun` saw: since when no installer runs in its tab, and that it has ended, whatever somebody runs there after it. */
+type Running = { paneId: string | null; typedAt: number | null; seenRunning: boolean; quietSince: number | null; over: boolean };
 
 /** Types `text` into the pane's shell and runs it: the Enter a person presses (CR) on POSIX, the Enter key on Windows (see shell-agents.ts). */
 async function typeAndRun(paneId: string, text: string, shell: PaneShell): Promise<void> {
@@ -158,6 +163,34 @@ export class AgentInstaller {
     return front.length === 0 ? null : front.some((process) => process.pid !== shellPid);
   }
 
+  /** Whether an install is to be spoken of: its tab is there, and it began within INSTALL_CAP_MS. */
+  async #isThere({ paneId, typedAt }: Running): Promise<boolean> {
+    if (typedAt !== null && this.#clock.now() - typedAt >= (this.options.capMs ?? INSTALL_CAP_MS)) return false;
+    return (await sessionSnapshot()).panes.some((pane) => pane.pane_id === paneId);
+  }
+
+  /**
+   * The installs begun here, by agent: the tab each runs in while that is there, and whether its installer has
+   * ended, so that a window that did not begin one, or was loaded again, can follow it too. On Windows a
+   * script runs in the shell itself between the programs it starts, so no end is told there.
+   */
+  async begun(): Promise<NonNullable<AgentCatalogResponse["installs"]>> {
+    const { platform } = this;
+    if (platform === null) return {};
+    const told = await Promise.all([...this.#running].map(async ([agent, running]) => {
+      const { paneId } = running;
+      if (paneId === null || !(await this.#isThere(running))) return [];
+      if (running.over || platform === "windows") return [[agent, { pane_id: paneId, ended: running.over }] as const];
+      const program = await this.#programRunning(paneId, platform), now = this.#clock.now();
+      if (program) running.seenRunning = true;
+      running.quietSince = program === false ? running.quietSince ?? now : null;
+      const quiet = running.quietSince === null ? 0 : now - running.quietSince;
+      running.over = running.seenRunning && quiet >= QUIET_MS;
+      return [[agent, { pane_id: paneId, ended: running.over || (program === false && !running.seenRunning && running.typedAt !== null && now - running.typedAt >= UNSEEN_MS) }] as const];
+    }));
+    return Object.fromEntries(told.flat());
+  }
+
   /**
    * Whether an earlier install still runs. It does while its own request starts it, and while its
    * installer runs in its tab. It ends when its tab closes, when the tab is back at its shell after
@@ -167,16 +200,13 @@ export class AgentInstaller {
    */
   async #stillRunning(running: Running, platform: CatalogPlatform): Promise<boolean> {
     if (running.paneId === null || running.typedAt === null) return true;
-    const paneId = running.paneId;
-    const age = this.#clock.now() - running.typedAt;
-    if (age >= (this.options.capMs ?? INSTALL_CAP_MS)) return false;
-    if (!(await sessionSnapshot()).panes.some((pane) => pane.pane_id === paneId)) return false;
-    const program = await this.#programRunning(paneId, platform);
+    if (!(await this.#isThere(running))) return false;
+    const program = await this.#programRunning(running.paneId, platform);
     if (program !== false) {
       if (program) running.seenRunning = true;
       return true;
     }
-    return !running.seenRunning && age < (this.options.startWindowMs ?? INSTALL_START_MS);
+    return !running.seenRunning && this.#clock.now() - running.typedAt < (this.options.startWindowMs ?? INSTALL_START_MS);
   }
 
   async #install(entry: AgentCatalogEntry, platform: CatalogPlatform, body: Record<string, unknown>): Promise<Response> {
@@ -194,7 +224,7 @@ export class AgentInstaller {
     if (held !== undefined && (await this.#stillRunning(held, platform) || this.#running.get(entry.id) !== held)) {
       return conflictResponse("install_running", `${entry.name} is already being installed on this PC. Wait for its tab to finish, or close it.`);
     }
-    const running: Running = { paneId: null, typedAt: null, seenRunning: false };
+    const running: Running = { paneId: null, typedAt: null, seenRunning: false, quietSince: null, over: false };
     this.#running.set(entry.id, running);
     let started = false;
     try {

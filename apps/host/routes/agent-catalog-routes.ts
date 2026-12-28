@@ -27,13 +27,16 @@ function catalogOf(platform: CatalogPlatform | null, detector: AgentDetector, st
 /**
  * `readOnly`: a watching device's request, and `looks` false one of its own PC for it (machine-proxy.ts). It reads what is
  * known already, unknown where nobody who drives this PC had it looked at: no agent and no shell is run for it.
+ * `begun`: the installs that were begun here (AgentInstaller), which only a device that can begin one is told.
  */
-export async function handleAgentCatalogRequest(request: Request, pathname: string, detector: AgentDetector, platform = catalogPlatform(process.platform), readOnly = false, looks = !readOnly): Promise<Response | null> {
+export async function handleAgentCatalogRequest(request: Request, pathname: string, detector: AgentDetector, platform = catalogPlatform(process.platform), readOnly = false, looks = !readOnly, begun?: () => Promise<AgentCatalogResponse["installs"]>): Promise<Response | null> {
   if (pathname !== "/api/agent-catalog") return null;
   setRequestRoute(pathname);
   if (request.method !== "GET") return badRequest("method_not_allowed", "use GET");
   try {
     const { searchParams } = new URL(request.url);
+    // read before the agents: what an installer that has ended put in place is there by then
+    const installs = looks && hcMachine() === null ? await begun?.().catch(() => undefined) : undefined;
     const catalog: AgentCatalogResponse = hcMachine() !== null
       ? { platform: null, agents: AGENT_CATALOG.map((entry) => ({ ...catalogRow(entry, null, { ...UNKNOWN }), no_install: OTHER_MACHINE })) }
       : !looks ? catalogOf(platform, detector, AGENT_CATALOG.map((entry) => detector.found(entry) ?? { ...UNKNOWN }))
@@ -43,7 +46,7 @@ export async function handleAgentCatalogRequest(request: Request, pathname: stri
       const signIn = agent.sign_in;
       return signIn?.provider == null || known.has(signIn.provider) ? agent : { ...agent, sign_in: { ...signIn, provider: null } };
     });
-    return jsonResponse({ ...catalog, agents }, 200, { "cache-control": "no-store" });
+    return jsonResponse({ ...catalog, agents, ...installs && { installs } }, 200, { "cache-control": "no-store" });
   } catch (error) {
     return errorResponse(error);
   }

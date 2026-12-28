@@ -29,7 +29,7 @@ import { type Outbox, uuid, within } from "./outbox.ts";
 import { OverDialog } from "./over-dialog.tsx";
 import { Mark, matching, shortOf, TOOL, useNarrow as useOnPhone } from "./parts.tsx";
 import { isSaid, type PcView } from "./pc.ts";
-import { agentsFace, beginsIn, isInstaller, isOn, linkTo, linkToNew, ownOf, paneOf, pcOf, panesOf, shownOf, workspacesOf } from "./pcs.ts";
+import { agentsFace, beginsIn, isOn, linkTo, linkToNew, ownOf, paneOf, pcOf, panesOf, shownOf, workspacesOf } from "./pcs.ts";
 import { recall, remember } from "./remember.ts";
 import { countOf } from "./run.ts";
 import { saved, settingsVersion, subscribeSettings, touch } from "./settings.ts";
@@ -520,7 +520,7 @@ function rememberFolder(pc: PcView, folder: string): void {
 const PASSING = /[\\/]\.herdr[\\/]worktrees[\\/]|^(?:\/private)?\/(?:tmp|var\/tmp|var\/folders)(?:\/|$)|[\\/]AppData[\\/]Local[\\/]Temp(?:[\\/]|$)/i;
 
 /** Nobody works there: all that is in it was opened to install an agent. */
-const areInstallers = (pc: PcView, workspace: Workspace): boolean => panesOf(pc, workspace).every((pane) => isInstaller(pc, workspace, pane));
+const areInstallers = (pc: PcView, workspace: Workspace): boolean => panesOf(pc, workspace).every(({ installs }) => installs);
 /** The folders that are open on a PC, the one that was looked at last first, and then those that work was begun in before. */
 function recent(pc: PcView): string[] {
   const all = workspacesOf(pc).filter((one) => !areInstallers(pc, one)).map((one) => ({ folder: workFolder(pc, one), rank: looked(pc, one.panes) })).sort((a, b) => a.rank - b.rank);

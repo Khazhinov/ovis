@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, GitBranch, Monitor, PanelLeft, Pin, Plus, Settings, Smartphone, Undo2 } from "lucide-react";
+import { ChevronDown, ChevronRight, GitBranch, Monitor, PanelLeft, Pin, Plus, Settings, Undo2 } from "lucide-react";
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { COLLIE, isCollie, type Pane, type Status, type Workspace } from "../../protocol/v1-first.ts";
 import { Edge, useSize } from "../edge.tsx";
@@ -10,9 +10,8 @@ import { type Choice, More } from "../more.tsx";
 import { joins } from "../moves.ts";
 import { Clear, Mark, SEARCH, SettingsLink, TOOL, useNarrow, useSigns } from "../parts.tsx";
 import type { PcView } from "../pc.ts";
-import { canBegin, halts, isAway, isBare, isInstaller, isOn, lastLooked, linkTo, ownOf, dogsOf, paneOf, panesOf as panesNow, pcAt, pcOf, pinsIn, shownOf, tabOf, todays, workspacesOf } from "../pcs.ts";
+import { canBegin, halts, isAway, isOn, lastLooked, linkTo, ownOf, dogsOf, paneOf, panesOf as panesNow, pcAt, pcOf, pinsIn, shownOf, tabOf, todays, workspacesOf } from "../pcs.ts";
 import { placings } from "../placing.ts";
-import { askForPhone } from "../phone-asked.ts";
 import { PullMark } from "../pull.tsx";
 import { standOf } from "../read.ts";
 import { oldName, recall, remember } from "../remember.ts";
@@ -39,8 +38,8 @@ import { agentKey, type Held, onTree, orderIn, treeNow, type Twig, Twigs, twigsO
 /** What a right click and a resting finger have for a row, what is left of the accounts, and the line at the foot; main.tsx fetches them after the list, also while that is folded: after an update they are gone, and that line says so. */
 export const useListMenu = later(() => import("./list-menu.tsx")), useUsage = later(() => import("../usage.tsx")), useNotice = later(() => import("../notice.tsx"));
 const useHeldPages = later(() => import("./held-pages.tsx"));
-/** Where a workspace is open and no agent. */
-const useFirstAgent = later(() => import("../first-agent.tsx"));
+/** What the list has while no agent is anywhere. */
+const useFirstRows = later(() => import("../first-rows.tsx"));
 
 /** The half of the list that is Collie's, where a PC has one. */
 const useCollie = later(() => import("./collie.tsx"));
@@ -188,9 +187,9 @@ export function List({ pcs: all, outbox, drafts, read, chosen, covered, hide, ne
 
   const on = pcAt(all, chosen) ?? own, keys = written("search")?.replaceAll("+", " ").replace("Shift", "⇧");
   const plus = isOn(on) && canBegin(all, on) && <button type="button" className={`${BUTTON} text-dim disabled:opacity-50`} disabled={newSpace.busy(on)} aria-label={t.newSpace} title={t.newSpace} onClick={() => newSpace.start(on)}><Plus size={16} /></button>;
-  // no agent is anywhere: a phone has here what the middle of a wide window has, and beside a workspace that has a row for the first one
+  // no agent is anywhere: a phone has here what the middle of a wide window has
   const [starts, setStarts] = useState(false), isFirst = !word && (starts || (plus && !pcOf(on)?.problem && everyone.length === 0)), begins = isFirst && narrow && !away;
-  const worked = isFirst && !narrow && !isCollies ? workspacesOf(on).filter((one) => panesNow(on, one).some((pane) => !isInstaller(on, one, pane))) : [], first = useFirstAgent(worked.length > 0);
+  const first = useFirstRows(isFirst && !isCollies && !(narrow && touch));
   const hides = hide && <button type="button" {...use("sidebar_by_button")} className={`${BUTTON} text-dim`} aria-label={t.hideList} title={written("list", t.hideList)} onClick={hide}><PanelLeft size={16} /></button>;
   if (own.connection === "signed_out") return <section className="list h-full bg-chrome p-2">{hides && <div className="flex justify-end">{hides}</div>}<p className="p-6">{t.signIn} <a className="text-accent" href={whyAt("")}>{t.openOvis}</a></p></section>;
   return (
@@ -256,15 +255,14 @@ export function List({ pcs: all, outbox, drafts, read, chosen, covered, hide, ne
               {!shut && pages && holds(pc) && <pages.HeldPages {...{ pc, chosen }} look={OPENS} />}
             </section>;
           })}
-          {/* the one step of a first start that has no other place in sight */}
-          {!word && !many && plus && isBare(own) && <a className={`${ROW} ${OPENS} min-h-7 touch:hidden`} href={`${HOME}/settings/devices`} onClick={({ metaKey, ctrlKey, shiftKey, altKey }) => { if (!metaKey && !ctrlKey && !shiftKey && !altKey) askForPhone(); }}><span className={SIGN}><Smartphone size={16} className="text-dim" /></span>{t.connectPhone}</a>}
           {begins && <Begin {...{ pcs: all, pc: on, outbox, newSpace }} covered={under} setBusy={setStarts} />}
+          {first && isFirst && !many && <first.Phone pc={own} />}
         </div>
       </div>
       {!isCollies && everyone.length > 0 && tree !== "alone" && <Edge way="down" label={t.agentsHeight} size={height} least={90} most={(room) => room - 90} resize={resize} onMove={() => { if (!isOpen(room)) fold(room, true); }} past={() => { if (isOpen(room)) fold(room, false); }}
         className="relative z-10 h-px flex-none cursor-row-resize bg-line outline-none before:absolute before:inset-x-0 before:-top-1 before:h-2 hover:bg-line-strong focus-visible:bg-accent active:bg-accent touch:before:inset-x-[calc(50%-3rem)] touch:before:-top-6 touch:before:h-8 touch:after:absolute touch:after:top-1/2 touch:after:left-1/2 touch:after:h-1 touch:after:w-8 touch:after:-translate-1/2 touch:after:rounded-full touch:after:bg-line-strong" />}
       {!isCollies && everyone.length > 0 && tree !== "alone" && <Agents places={everyone} searching={word !== ""} open={agents} turn={() => fold(room, !isOpen(room))} {...{ ...given, pinned, isOpen, fold }} />}
-      {first && worked[0] && <first.FirstAgent key={on.address} pc={on} workspace={worked.find(({ panes }) => panes.some((pane) => chosen === `${on.address}|${pane}`)) ?? worked[0]} />}
+      {first && isFirst && !narrow && !isCollies && <first.FirstAgent key={on.address} pc={on} chosen={chosen} />}
       {notice && !away && <notice.Notice pc={own} pcs={all} />}
       <footer className="flex-none border-t border-line pb-safe">
         <div className="relative flex h-9.5 items-center pr-2 pl-1.75 touch:h-14 touch:pl-1">

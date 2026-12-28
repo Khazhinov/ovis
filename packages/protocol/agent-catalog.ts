@@ -158,6 +158,12 @@ export interface AgentCatalogResponse {
    * PATH reads as not installed. Absent when it was read, and from an older server.
    */
   path_problem?: string;
+  /**
+   * the installs begun on this PC in the last 30 minutes, by agent: the pane each runs in, while that is open,
+   * and whether its installer has ended there. On Windows an end is never told. Absent from an older server,
+   * for a watching device, for another machine of the core, and when the runtime did not answer.
+   */
+  installs?: Record<string, { pane_id: string; ended: boolean }>;
 }
 
 export function catalogRow({ install, no_install, ...entry }: AgentCatalogEntry, platform: CatalogPlatform | null, state: AgentInstallState): AgentCatalogRow {

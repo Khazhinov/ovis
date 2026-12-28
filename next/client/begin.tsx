@@ -7,13 +7,13 @@ import { serviceOf } from "./allowance.ts";
 import { get, useAnswer } from "./answer.ts";
 import { beginWords as w } from "./begin-words.ts";
 import { BTN, BTN_PRIMARY } from "./buttons.ts";
-import { agentRuns, InstallButton, NotInstalled, terminalOf, useCatalog, useInstalls } from "./install.tsx";
+import { agentRuns, InstallButton, NotInstalled, useCatalog, useInstalls } from "./install.tsx";
 import { later } from "./later.ts";
 import type { ScreenProps } from "./main.tsx";
 import { draftAt, ShortForm, toAgents } from "./new.tsx";
 import { Mark } from "./parts.tsx";
 import type { PcView } from "./pc.ts";
-import { linkTo } from "./pcs.ts";
+import { beginsFor } from "./pcs.ts";
 import type { NewSpace } from "./screens/plus.tsx";
 import { touch } from "./settings.ts";
 import { isOwn } from "./way.ts";
@@ -52,8 +52,25 @@ function useSignedOut(pc: PcView, asks: boolean, fresh: string): { out: readonly
   return { out: asks ? out : [], not: (agent) => setOut((out) => out && out.filter((id) => id !== agent)) };
 }
 
+type Given = Pick<ScreenProps, "pcs" | "outbox"> & { pc: PcView; newSpace: NewSpace; /** The settings or new work lie over it. */ covered: boolean; /** What was begun here is on its way: until it is there nothing leads away. */ setBusy: (busy: boolean) => void };
+const Waits = () => <p className="m-auto py-6 text-center text-sm text-dim [animation:opens_.2s_.8s_backwards]" role="status">{t.opening}</p>;
+/** So long after the page came a PC that has not answered yet is waited for: what is open there comes before this. */
+const WAIT_PC_MS = 4_000;
+/** What stands where nothing is open, once that is sure. */
+export function Begin(given: Given) {
+  const { pcs, pc } = given, [, look] = useState(0);
+  // an agent that was begun here just now is there in a moment
+  const waits = Math.max(0, pcs.some(({ seen, connection }) => seen === null && connection === "connecting") ? WAIT_PC_MS - performance.now() : 0, ...[...pc.entities.values()].map((one) => one.kind === "pane" && !one.agent ? beginsFor(pc.address, one.id) : 0));
+  useEffect(() => {
+    if (!waits) return;
+    const timer = setTimeout(() => look((times) => times + 1), waits + 1);
+    return () => clearTimeout(timer);
+  });
+  return waits ? <Waits /> : <Place {...given} />;
+}
+
 /** Where nothing is open: new work can be begun right there, or an agent be installed where there is none. It goes by what the PC has now, and is gone as soon as anything is open. */
-export function Begin({ pcs, pc, outbox, newSpace, covered, setBusy }: Pick<ScreenProps, "pcs" | "outbox"> & { pc: PcView; newSpace: NewSpace; /** The settings or new work lie over it. */ covered: boolean; /** What was begun here is on its way: until it is there nothing leads away. */ setBusy: (busy: boolean) => void }) {
+function Place({ pcs, pc, outbox, newSpace, covered, setBusy }: Given) {
   const { closed, seen, written } = useBacks(pc, covered), [asked, askAgain] = useState(0), fresh = `${closed} ${seen} ${asked}`, told = useAnswer<Agents>(pc, "/v1/agents?fresh=1", fresh), agents = told?.agents ?? [], isNone = told?.takes === true && agents.length === 0;
   const { catalog, failed, take } = useCatalog(pc, false, isNone), words = useAgentsWords(isNone);
   /** One that was installed while this stood here. */
@@ -73,11 +90,10 @@ export function Begin({ pcs, pc, outbox, newSpace, covered, setBusy }: Pick<Scre
 
   const where = <p className="mb-1.5 flex items-center gap-1.5 text-xs text-dim wide:justify-center max-wide:px-2"><Monitor size={14} className="flex-none" aria-hidden /><span className="truncate">{pc.name}</span></p>;
   const inside = (): ReactNode => {
-    const waits = <p className="py-6 text-center text-sm text-dim [animation:opens_.2s_.8s_backwards]" role="status">{t.opening}</p>;
-    if (!told) return waits;
+    if (!told) return <Waits />;
     // a plain terminal is left where nobody says what could be installed, and for an agent that is there and that Ovis does not start itself
-    if (isNone && !failed && (comes || !catalog || (catalog.agents.some(({ install }) => install) && !catalog.agents.some(agentRuns)))) return catalog && words ? <>{where}<Install {...{ pc, newSpace }} w={words} agents={catalog.agents} comes={comes?.id} came={(found, id) => { if (comes) return; take(found); setCame({ id, tries: 0 }); again(); }} /></> : waits;
-    if (!out && !late) return waits;
+    if (isNone && !failed && (comes || !catalog || (catalog.agents.some(({ install }) => install) && !catalog.agents.some(agentRuns)))) return catalog && words ? <>{where}<Install {...{ pc, newSpace }} w={words} agents={catalog.agents} comes={comes?.id} came={(found, id) => { if (comes) return; take(found); setCame({ id, tries: 0 }); again(); }} /></> : <Waits />;
+    if (!out && !late) return <Waits />;
     // what was written in the window of new work, which is the same, stands in it once that is closed
     return <>{where}<ShortForm key={written} open={!covered} {...{ pcs, pc, outbox, setBusy, agents, w }} out={out ?? []} above={(agent) => agent && out?.includes(agent.id) && <div className="flex items-center gap-2.5 border-b border-hair bg-well py-2 pr-2.5 pl-4 touch:pr-2 touch:pl-3.5">
       <KeyRound size={16} className="flex-none text-notice" aria-hidden />
@@ -95,15 +111,15 @@ export function Begin({ pcs, pc, outbox, newSpace, covered, setBusy }: Pick<Scre
   </section>;
 }
 
-/** The installer's command, and where there is no room for it what it is fetched from. Nothing of it is cut. */
-const Command = ({ text }: { text: string }) => { const from = /https:\/\/([^\s|"')]+)/.exec(text)?.[1]; return <code className="block text-2xs/5 wrap-anywhere text-dim" title={text}><span className={from ? "max-wide:hidden" : ""}>{text}</span>{from && <span className="wide:hidden">{from}</span>}</code>; };
+/** The installer's command, and where there is no room for it what it is fetched from, which goes on in another line after a slash. Nothing of it is cut. */
+const Command = ({ text }: { text: string }) => { const from = /https:\/\/([^\s|"')]+)/.exec(text)?.[1]; return <code className="block text-2xs/5 wrap-anywhere text-dim" title={text}><span className={from ? "max-wide:hidden" : ""}>{text}</span>{from && <span className="wide:hidden">{from.split("/").flatMap((part, at) => at > 0 ? ["/", <wbr key={at} />, part] : part)}</span>}</code>; };
 
 /** No agent is there: what installs one, and says before what it does. */
 function Install({ pc, newSpace, w: words, agents, comes, came }: { pc: PcView; newSpace: NewSpace; w: NonNullable<ReturnType<typeof useAgentsWords>>; agents: readonly AgentCatalogRow[]; /** One that is there, and is waited for until it can be started. */ comes: string | undefined; came: Parameters<typeof useInstalls>[1] }) {
   const can = agents.filter(({ install }) => install), first = [...new Set([...can.filter(({ id }) => FIRST.includes(id)), ...can])].slice(0, 2);
-  /** Another window has opened the installer of these, or this one before it was loaded again. Whether it still runs nobody says, but its terminal does. */
-  const elsewhere = can.filter((agent) => terminalOf(pc, agent) !== undefined), { of, begin } = useInstalls(pc, came, elsewhere.map(({ id }) => id));
-  const shown = [...new Set([...first, ...can.filter(({ id }) => of(id)), ...elsewhere])], runs = shown.find(({ id }) => { const is = of(id)?.is; return id === comes || is === "runs" || is === "asks"; }), others = can.length - shown.length;
+  // their installers have a terminal there, which another window may have opened, or this one before it was loaded again
+  const { of, begin } = useInstalls(pc, came, [...pc.entities.values()].flatMap((one) => one.kind === "pane" && one.installs ? one.installs : []));
+  const shown = [...new Set([...first, ...can.filter(({ id }) => of(id))])], runs = shown.find(({ id }) => { const is = of(id)?.is; return id === comes || is === "runs" || is === "asks"; }), others = can.length - shown.length;
   return <>
     <header className="mb-4 flex flex-col gap-1.5 wide:mb-5 wide:text-center max-wide:px-2" aria-live="polite">
       <h1 className="text-[1.25rem]/tight font-semibold tracking-tight text-balance text-strong">{runs ? w.installing(runs.name) : w.none}</h1>
@@ -111,11 +127,10 @@ function Install({ pc, newSpace, w: words, agents, comes, came }: { pc: PcView; 
     </header>
     <div className="overflow-hidden rounded-2xl border border-line-strong bg-box shadow-card">
       <ul>{shown.map((agent, at) => {
-        const on = of(agent.id), terminal = on ? undefined : terminalOf(pc, agent);
+        const on = of(agent.id);
         return <li key={agent.id} className="flex items-center gap-3 border-b border-hair py-2.5 pr-2.5 pl-4 touch:pl-3.5"><Mark agent={agent} size={24} tint="text-text" />
           <span className="min-w-0 flex-1"><b className="block text-base/5 font-medium text-strong">{agent.name}</b><Command text={agent.install!.primary.command} /></span>
-          {terminal === undefined ? <InstallButton {...{ pc, agent }} w={words} is={on} look={`${at === 0 && !runs && !on ? BTN_PRIMARY : BTN} flex-none`} onInstall={() => begin(agent.id)} />
-            : <a className={`${BTN} flex-none`} aria-label={`${words.agents.openTerminal} · ${agent.name}`} href={linkTo(pc, terminal, "terminal")}><SquareTerminal size={14} aria-hidden />{words.agents.openTerminal}</a>}</li>;
+          <InstallButton {...{ pc, agent }} w={words} is={on} look={`${at === 0 && !runs && !on ? BTN_PRIMARY : BTN} flex-none`} onInstall={() => begin(agent.id)} /></li>;
       })}</ul>
       <div className="px-4 py-3 text-xs/normal text-dim touch:px-3.5"><p>{w.whatItDoes}</p><NotInstalled {...{ pc, of }} w={words} agents={shown} /></div>
     </div>

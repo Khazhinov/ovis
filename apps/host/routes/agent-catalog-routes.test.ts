@@ -301,6 +301,25 @@ it("runs and looks up nothing for a device that only watches, which gets what is
   });
 });
 
+it("tells of the installs begun here to who can begin one, as they were before the agents were looked for", async () => {
+  const steps: string[] = [], installs = { claude: { pane_id: "w1:p9", ended: true } };
+  const detector = new AgentDetector({ home: "/nonexistent", env: {}, locate: async (binary) => { if (binary === "claude") steps.push("agents"); return null; } });
+  const read = async (readOnly: boolean, looks?: boolean, begun = async (): Promise<AgentCatalogResponse["installs"]> => { await Bun.sleep(5); steps.push("installs"); return installs; }): Promise<AgentCatalogResponse> => {
+    steps.length = 0;
+    return (await handleAgentCatalogRequest(new Request("http://ovis/api/agent-catalog"), "/api/agent-catalog", detector, "linux", readOnly, looks, begun))!.json() as Promise<AgentCatalogResponse>;
+  };
+  expect((await read(false)).installs).toEqual(installs);
+  // an installer that has ended has put its agent in place by then
+  expect(steps).toEqual(["installs", "agents"]);
+  for (const [readOnly, looks] of [[true, undefined], [false, false]] as const) {
+    expect(Object.hasOwn(await read(readOnly, looks), "installs")).toBe(false);
+    expect(steps).toEqual([]);
+  }
+  // a runtime that does not answer takes nothing else away
+  const without = await read(false, undefined, async () => { throw new Error("herdr did not answer"); });
+  expect([Object.hasOwn(without, "installs"), without.agents.length]).toEqual([false, AGENT_CATALOG.length]);
+});
+
 it("logs a failed startup catalog warm-up and keeps serving requests", async () => {
   const root = mkdtempSync(join(tmpdir(), "ovis-catalog-warm-error-"));
   const logged = Promise.withResolvers<void>();
