@@ -3,7 +3,7 @@ import { Awaited } from "../awaited.tsx";
 import { later } from "../later.ts";
 import { beginsFor } from "../pcs.ts";
 
-const useBegin = later(() => import("../begin.tsx"));
+export const useBegin = later(() => import("../begin.tsx"));
 /** So long it waits for a PC that has not answered yet: what is open there comes before it. */
 const WAIT_PC_MS = 3_000;
 /** Where nothing is open what begins the first work stands there itself: in the middle of a wide window, or in the list of a phone. */

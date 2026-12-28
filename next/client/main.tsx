@@ -36,7 +36,7 @@ import { BoxScreen } from "./screens/box.tsx";
 import { fileIn, FileScreen } from "./screens/file.tsx";
 import { List, useListMenu, useNotice, useUsage } from "./screens/list.tsx";
 import { NewScreen } from "./screens/new.tsx";
-import { Begin } from "./screens/nothing.tsx";
+import { Begin, useBegin } from "./screens/nothing.tsx";
 import { PaneScreen, useBoxes, useChat, usePaneMenu, useTerminal } from "./screens/pane.tsx";
 import { usePlus, useSpaces } from "./screens/plus.tsx";
 import { SettingsScreen } from "./screens/settings.tsx";
@@ -441,7 +441,7 @@ async function start(): Promise<void> {
   // the worker of an earlier Ovis says so of an alert too, until this page has brought its own
   if (SERVED) { window.addEventListener("ovis-select-pane", select); navigator.serviceWorker?.addEventListener("message", (event) => { const data = event.data as { type?: unknown; open?: unknown } | null; if (data?.type === "select-pane" && data.open === undefined) select(event); }); }
   const draftsReady = Drafts.open();
-  const isBare = location.pathname === "/" && !location.search, toTapped = SERVED ? tapped() : Promise.resolve(undefined);
+  const isPlain = location.pathname === "/" && !location.search, toTapped = SERVED ? tapped() : Promise.resolve(undefined);
   const [before, outbox, drafts, read, , , alert] = await Promise.all([
     soon(keptUnder<PcKept>("pc:"), STORE_MS, "store").then((all) => all ?? new Map<string, PcKept>()),
     Outbox.open(async (sent) => {
@@ -457,7 +457,7 @@ async function start(): Promise<void> {
     Promise.race([toTapped.then((open) => ({ open })), wait(1_000).then(() => undefined)]),
   ]);
   // whoever was led somewhere meanwhile stays there, and who has touched the page before a slow cache told of the alert
-  if (isBare && location.pathname === "/") if (alert) toAlert(alert.open); else void toTapped.then((open) => { if (!isHere()) toAlert(open); });
+  if (isPlain && location.pathname === "/") if (alert) toAlert(alert.open); else void toTapped.then((open) => { if (!isHere()) toAlert(open); });
   // the first thing that the PC is asked for is known to whom it lets in
   if (key) await useDoor.get().then(({ enter }) => enter(key)).catch((error: unknown) => { console.warn(error); });
   const all = new Pcs(before, settings.usage), begun = screenAt(location.href);
@@ -481,7 +481,8 @@ async function start(): Promise<void> {
     const active = pcs.filter(({ twin }) => !twin).map(({ address }) => address), known = own.connection === "live" ? [...active].sort().join("\0") : null;
     if (known !== knownPcs) { knownPcs = known; outbox.know(known === null ? null : new Set(active)); }
     const now = pcs.filter(({ connection }) => connection === "live").map(({ address }) => `${address}|`).join();
-    if (now !== live) { live = now; outbox.wake(); void first.then(fetchChat); }
+    // where nothing is open somebody waits for what begins there, and nobody for a chat
+    if (now !== live) { live = now; outbox.wake(); void first.then(() => pcs.every(isBare) && isOn(own) && canBegin(pcs, own) ? useBegin.get().catch(() => {}) : null).then(fetchChat); }
     const waiting = own.connection === "signed_out" ? 0 : inNeed(pcs);
     // the PC took no address for alerts from who was out
     if (own.connection === "signed_out") wasOut = true;
