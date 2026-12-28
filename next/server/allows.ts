@@ -23,8 +23,24 @@ const SECRET = new RegExp(SECRETS.filter((path) => !path.includes("_history")).m
 const isHistory = (part: string): boolean => { const at = part.search(/(?<![\w.-])\./); return at >= 0 && /_history(?![\w-])/i.test(part.slice(at)); };
 /** The text as it is written, and with the ways in it made plain: of each word, and of all of it, as a name may have a blank in it. */
 const readings = (text: string): string[] => [text, text.split(/[\s'"=:;|&<>()]+/).map((word) => word && normalize(word)).join(" "), normalize(text)];
+/** What a file of keys is called by: one of these as a word of its own in its name, or two of them side by side. */
+const WORD = /^(?:secrets?|credentials?|creds?|tokens?|passw(?:or)?ds?|passphrases?|apikeys?|privatekeys?|oauth2?|auth)$/, PAIR = /(?:^| )(?:api|private|access|signing|encryption) keys?(?: |$)/;
+/** Endings of code, of what is written for people, and of an address: with a name of such words that is work on a sign-in, and no key. */
+const WORK = /^(?:[cm]?[jt]sx?|vue|svelte|py|pyi|ipynb|rb|go|rs|java|kt|kts|swift|c|cc|cpp|h|hpp|m|mm|cs|fs|php|ex|exs|erl|clj|scala|lua|dart|zig|sh|bash|zsh|fish|ps1|sql|proto|graphql|gql|prisma|snap|map|html?|css|scss|less|mdx?|rst|adoc|pdf|svg|png|jpe?g|gif|webp|ico|com|net|org|dev|io|app|ai|example)$/;
+/** Endings that such a file has: in words of any kind only these make a name of it, as code is full of the like of `process.env.API_TOKEN`. */
+const KEPT = ["json", "yml", "yaml", "toml", "ini", "txt", "env", "conf", "cfg", "properties", "xml", "csv"];
+/** Whether the last name of a place is that of a file of keys. `isFile`: whoever asks knows that it is one. */
+export function isKeyName(place: string, isFile = false): boolean {
+  const name = (place.split("/").findLast(Boolean) ?? "").replace(/\.+$/, "");
+  const end = /[^.]\.([^.]*)$/.exec(name)?.[1]?.toLowerCase();
+  if (name.length > 255 || (end === undefined ? !isFile && !name.startsWith(".") : isFile ? WORK.test(end) : !KEPT.includes(end))) return false;
+  const words = name.replace(/([a-z\d])([A-Z])|([A-Z])(?=[A-Z][a-z])/g, "$1$3 $2").toLowerCase().split(/[^a-z\d]+/).filter(Boolean);
+  return words.some((word) => WORD.test(word)) || PAIR.test(words.join(" "));
+}
+/** The same for Claude's own tools, which go by patterns: with the endings that such a file has. */
+export const KEY_NAMES = ["secret*", "credential*", "passw*", "api*key*", "private*key*", "oauth*", "auth", "token"].flatMap((word) => KEPT.flatMap((end) => [`//**/${word}.${end}`, `//**/*[._-]${word}.${end}`])).concat(["secret", "secrets", "token", "credentials", "password"].map((word) => `//**/.${word}`));
 /** Whether it names one of them. */
-const isSecret = (text: string): boolean => SECRET.test(text) || (/_history/i.test(text) && text.split("/").some(isHistory));
+const isSecret = (text: string): boolean => SECRET.test(text) || text.split(/[\s'"=:;|&<>(),]+/).some((one) => isKeyName(one)) || (/_history/i.test(text) && text.split("/").some(isHistory));
 
 /** Where the person's folders for keys lead to, as some may be links or have one on the way. */
 function elsewhere(): string[] {

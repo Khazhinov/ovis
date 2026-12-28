@@ -592,13 +592,15 @@ The pairing code is a one-time secret: five wrong tries spend it.
 In the new screens, the shield in Collie's message box says what it does without a question. On the card of a question
 you can also choose **Go on allowing such things in this conversation**. That holds for the same kind of thing in the
 same folder and below it, for this conversation and this agent, until you take it back at the shield or choose anew there.
+To look into files by commands holds for this whole PC, as Collie reads files anywhere by itself already, but for places
+of keys.
 
 Some things are asked about each time all the same. (Where you chose at the shield that Collie never asks, only the one
 about keys still is.)
 
 - what sends, publishes or signs in, and what deletes more than one file
 - changing a file that decides what runs, such as `package.json`, a `Makefile`, a script or a settings file of a tool
-- whatever names a place of keys, such as `.env` or `~/.ssh`
+- whatever names a place of keys, such as `.env`, `~/.ssh` or a file called after a secret, a token or a password
 - a command that Ovis cannot read for certain: one with a pipe, a variable or a loop, or an option it does not know
 
 What you allowed goes on also once the files have changed. Ovis reads the command, not the program: what an allowed

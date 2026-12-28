@@ -658,3 +658,11 @@ runs("takes no choice that was made for the conversation before, and gives a con
   expect(await channel.converse(null)).toBe("all");
   expect([channel.such, channel.allow("ask", before, { of: "looks", folder: "/" }), channel.allow("all", before)]).toEqual([[], false, false]);
 });
+
+runs("holds what a person allowed for that conversation of that Collie with that agent, also to look anywhere", async () => {
+  const looks = [{ of: "looks", folder: "/" }], given = { run: undefined, allows: "ask", turn: 5, session: "one", such: [{ conversation: "one", agent: "claude", turn: 5, all: looks }], earlier: [] };
+  const such = async (notes: object) => { const program = there(), first = channelIn(program); program.notes({ ...given, ...notes }); await first.close(); return channelIn(program).such; };
+  expect(await such({ agent: "claude" })).toEqual(looks as never);
+  // another agent, another conversation, a later choice at the shield, and another Collie, which has notes of its own
+  for (const notes of [{ agent: "codex" }, { agent: "claude", session: "two" }, { agent: "claude", session: undefined }, { agent: "claude", turn: 6 }, { agent: "claude", such: undefined }]) expect([notes, await such(notes)]).toEqual([notes, []]);
+});

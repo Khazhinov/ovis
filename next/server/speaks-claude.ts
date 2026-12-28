@@ -1,6 +1,6 @@
 import { basename } from "node:path";
 import * as z from "zod/mini";
-import { SECRETS } from "./allows.ts";
+import { KEY_NAMES, SECRETS } from "./allows.ts";
 import { HAND_ON, TOOL } from "./hands.ts";
 import { type Heard, quoted, type Speaks, type Voice } from "./speaks.ts";
 
@@ -14,7 +14,7 @@ const TOOLS = ["Read", "Grep", "Glob", "Bash", "Edit", "Write", "NotebookEdit", 
  * by its documentation lets nothing through by itself here.
  */
 const settings = (closed: readonly string[]): object => ({
-  permissions: { allow: ["Read", "Grep", "Glob"], ask: ["Bash", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch", HAND_ON], deny: [...SECRETS, ...closed.map((folder) => `/${folder}/**`)].map((path) => `Read(${path})`) },
+  permissions: { allow: ["Read", "Grep", "Glob"], ask: ["Bash", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch", HAND_ON], deny: [...SECRETS, ...KEY_NAMES, ...closed.map((folder) => `/${folder}/**`)].map((path) => `Read(${path})`) },
   sandbox: { autoAllowBashIfSandboxed: false }, disableAllHooks: true, autoMemoryEnabled: false,
 });
 /** What Ovis tells every Collie in the same words, whatever agent it is. */

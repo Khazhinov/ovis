@@ -2,7 +2,7 @@ import { expect, it, spyOn } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import * as os from "node:os";
 import { join } from "node:path";
-import { goesAlone, plainly } from "./allows.ts";
+import { goesAlone, isKeyName, plainly } from "./allows.ts";
 
 const MEMORY = "/x/ovis-collie/MEMORY.md", CLOSED = ["/x/ovis"];
 const alone = (tool: string, input: Record<string, unknown>, allows: "ask" | "small" | "all" = "small", memory: string | null = MEMORY): boolean => goesAlone(allows, { tool, input }, memory, CLOSED) !== null;
@@ -65,10 +65,19 @@ it("does all without a question where the person wants it so, but what names a p
   expect([alone("WebSearch", { query: "what is in ~/.ssh/id_rsa" }, "all"), alone("WebFetch", { url: "https://one.example/?a=/shop/.env" }, "all")]).toEqual([false, false]);
   for (const name of ["auth.json", "service-account.json", "service-account-prod.json", "terraform.tfstate", "a.tfstate.backup", "id_dsa", "a.p12", "a.kdbx"]) expect([name, runs(`cat /shop/${name}`, "all"), alone("Write", { file_path: `/shop/${name}` }, "all")]).toEqual([name, false, false]);
   expect(["cat /etc/shadow", "cat /etc/ssh/a", "cat /etc/hosts"].map((command) => runs(command, "all"))).toEqual([false, false, true]);
-  expect(["cat chat_history.ts", "echo a.b_historyx", "echo monkey", "cat service-account.ts", "cat auth.json.ts2", "cat oauth.jsonx"].map((command) => runs(command, "all"))).toEqual([true, true, true, true, false, true]);
+  expect(["cat chat_history.ts", "echo a.b_historyx", "echo monkey", "cat service-account.ts", "cat auth.json.ts2"].map((command) => runs(command, "all"))).toEqual([true, true, true, true, false]);
   for (const place of ["/x/OVIS/a", "/x//ovis/a", "/x/a/../ovis", "/a b/../x/ovis/a"]) expect([alone("Write", { file_path: place }, "all"), runs(`cat '${place}'`, "all"), alone("WebSearch", { query: place }, "all")]).toEqual([false, false, false]);
   expect(alone("NotebookEdit", { file_path: "/a", notebook_path: "/shop/.env" }, "all")).toBe(false);
   expect(alone("WebSearch", { query: `${os.homedir()}/.config/a b/../gh/hosts.yml` }, "all")).toBe(false);
   expect([alone("Write", { file_path: "/shop/.env" }, "all"), alone("AskUserQuestion", { questions: [] }, "all")]).toEqual([false, false]);
   expect(goesAlone("all", { tool: "Bash", input: { command: "cat ~/state/a" } }, MEMORY, [`${os.homedir()}/state`])).toBeNull();
+});
+
+it("knows a file of keys by the words of its name, and work on a sign-in by its ending", () => {
+  const keys = [".secret", ".token", "secrets.json", "credentials.yml", "token.txt", "oauth.json", "auth.toml", "my-api-key.txt", "apiKey.json", "privateKey.txt", "GITHUB_TOKEN.env", "db_password.txt", "client_secret_123.json", "accessToken.json", "secrets", "auth.config.json"];
+  const work = ["token.ts", "auth.py", "secrets.test.ts", "oauth.md", "AuthToken.tsx", "tokenizer.json", "author.json", "authors.txt", "secretary.txt", "monkey.txt", "keyboard.json", "known_hosts", "package.json", "auth.example.com"];
+  expect([keys.filter((name) => !isKeyName(`/shop/${name}`, true)), work.filter((name) => isKeyName(`/shop/${name}`, true))]).toEqual([[], []]);
+  // a word in a sentence is no file
+  expect(["git commit -m 'mend the auth token'", "echo secrets", "cat src/auth.ts", "node -e 'console.log(process.env.API_TOKEN, config.auth.enabled)'"].map((command) => runs(command, "all"))).toEqual([true, true, true, true]);
+  expect(["cat .secret", "cat secrets.json", "head a/token.txt"].map((command) => runs(command, "all"))).toEqual([false, false, false]);
 });

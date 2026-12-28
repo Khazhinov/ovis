@@ -2,7 +2,7 @@ import { existsSync, lstatSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, resolve, sep } from "node:path";
 import type { Such } from "../protocol/v1.ts";
-import { isOfSystem, opens, placeOf, shut } from "./allows.ts";
+import { isKeyName, isOfSystem, opens, placeOf, shut } from "./allows.ts";
 
 /**
  * What a person allows a Collie for the rest of a conversation, on the card of one question: "such things". `files`: to write and
@@ -101,7 +101,7 @@ type Closed = (path: string) => boolean;
 /** Whether a file has a second name, which may be that of a key, or lie outside. */
 const isShared = (place: string): boolean => { try { const is = statSync(place); return is.isFile() && is.nlink > 1; } catch { return false; } };
 /** Whether what a word may name can be read: nothing of keys, by its name or by where that leads. */
-const mayRead = ({ text }: Word, folder: string, isClosed: Closed): boolean => { const place = placeIn(text, folder); return !isClosed(resolve(folder, text)) && !isClosed(text) && place !== null && !isClosed(place) && !isOfSystem(place) && (!isThere(place) || (opens(place, []) !== null && !isShared(place))); };
+const mayRead = ({ text }: Word, folder: string, isClosed: Closed): boolean => { const place = placeIn(text, folder); return !isClosed(resolve(folder, text)) && !isClosed(text) && place !== null && !isClosed(place) && !isOfSystem(place) && (!isThere(place) || (opens(place, []) !== null && !isShared(place) && (isFolder(place) || !isKeyName(place, true)))); };
 /** Whether a command does no more than tell what is in files, none of which is of keys. */
 function isLook(program: string, args: readonly Word[], folder: string, isClosed: Closed): boolean {
   if (program === "echo" || program === "printf") return program === "echo" || !args[0]?.text.startsWith("-");
@@ -122,7 +122,7 @@ function isLook(program: string, args: readonly Word[], folder: string, isClosed
   return true;
 }
 /** Whether a file at this place may be changed by a yes to change files in `root`, by a command and by its own tool alike. */
-const mayChange = (place: string, root: string, isClosed: Closed): boolean => isIn(place, root) && place !== root && !isShared(place) && !isSet(place, root) && !isClosed(place);
+const mayChange = (place: string, root: string, isClosed: Closed): boolean => isIn(place, root) && place !== root && !isShared(place) && !isSet(place, root) && !isClosed(place) && (isFolder(place) || !isKeyName(place, true));
 /** They make, move and change files, by these options alone. */
 const CHANGES: Readonly<Record<string, RegExp>> = { mkdir: /^-[pv]+$/, touch: /^$/, cp: /^-[pvn]+$/, mv: /^-[nv]+$/, sed: /^(?:-[nEr]*i(?:\.bak)?|-[nEr]+|-e)$/ };
 
