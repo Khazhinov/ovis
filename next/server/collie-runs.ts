@@ -11,10 +11,11 @@ const LOOK_MS = 50, BEGINS_MS = 5_000, ENDS_MS = 4_000;
 /**
  * Runs one command, and stays beside it: only who began it can tell for certain that its number is its own still. It ends all of
  * the command's group once somebody has written `stop`, once it lasts or says too much, also while no Ovis runs, and with the shell
- * that began it. `why` and `code` are there whole or not at all.
+ * that began it, in a group of its own too: whoever ends all of the shell's leaves it there to do that. `why` and `code` are
+ * there whole or not at all.
  */
 const BESIDE = String.raw`
-use POSIX ":sys_wait_h"; delete $ENV{PERL_BADLANG}; my ($c) = @ARGV; my $shell = getppid(); my ($why, $since) = ("", time);
+use POSIX ":sys_wait_h"; delete $ENV{PERL_BADLANG}; my ($c) = @ARGV; my $shell = getppid(); setpgrp(0, 0); my ($why, $since) = ("", time);
 sub puts { my ($name, $text) = @_; open(my $f, ">", "$c/$name.new") or return; print $f $text; close $f; rename("$c/$name.new", "$c/$name"); }
 my $most = do { open(my $f, "<", "$c/seconds") or exit; <$f> + 0 }; my $command = do { local $/; open(my $f, "<", "$c/command") or exit; <$f> };
 defined(my $its = fork) or exit;
