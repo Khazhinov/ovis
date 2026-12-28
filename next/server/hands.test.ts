@@ -19,7 +19,7 @@ function there() {
   const anew = (): Hands => {
     const hands = new Hands({ read: async () => { if (!now.looks) throw new Error("herdr is not there"); return { panes: [...panes.values()] }; } } as unknown as Runtime, { last: async () => ({ entries: [{ type: "text", text: now.says }] }) } as unknown as Pick<Chats, "last">, {
       home, closed: [state], session: () => session, record: async () => now.knows ? record : undefined, isFree: () => isFree, handed: () => handed, keep: (next) => { if (now.writes) handed = next; return now.writes; }, note: (next) => { handed = next; },
-      say: async (id, words) => { if (!now.hears) return false; const text = `[Ovis ${id}] ${words}`; said.push(text); if (now.reads) appendFileSync(record, `${JSON.stringify({ content: text })}\n`); return true; },
+      number: () => crypto.randomUUID().replaceAll("-", "").slice(0, 16), say: async (text) => { if (!now.hears) return false; said.push(text); if (now.reads) appendFileSync(record, `${JSON.stringify({ content: text })}\n`); return true; },
     });
     hands.starts = async ({ name, folder, text }) => { begun.push({ name, folder, text }); const id = `w${begun.length}`; panes.set(id, { id, term: `t${id}`, status: "working", agent: { id: "claude" } }); return id; };
     return hands;
@@ -43,7 +43,7 @@ it.skipIf(process.platform === "win32")("sends none where Collie's own notes are
   mkdirSync(join(all, "shop/.ssh"));
   symlinkSync(state, join(all, "state"));
   for (const folder of [home, join(home, "in"), all, state, join(all, "state"), join(all, "shop/.ssh"), join(all, "shop/../ovis"), "/", "shop", join(all, "none"), ""]) await expect(hands.take(work({ folder }))).rejects.toThrow(/folder/);
-  for (const more of [{ agent: "sh" }, { work: " " }, { name: "" }, { permission: "all" }]) await expect(hands.take(work(more))).rejects.toThrow("no work to hand on");
+  for (const more of [{ agent: "sh" }, { work: " " }, { name: "" }, { permission: "all" }, { name: "Two\nlines" }]) await expect(hands.take(work(more))).rejects.toThrow("no work to hand on");
   expect(begun).toEqual([]);
 });
 
@@ -64,7 +64,7 @@ it("tells once that one is done, when Collie is free, and only in the conversati
   await Promise.all([hands.look(), hands.look()]);
   await hands.look();
   expect(said).toHaveLength(1);
-  expect(said[0]).toMatch(/^\[Ovis [0-9a-f]{8}\] Homepage is done, in .*not the person's.*\n\nTwo drafts are there\.$/s);
+  expect(said[0]).toMatch(/^\[Ovis [0-9a-f]{16}\] Homepage is done, in .*not the person's.*\n\nTwo drafts are there\.$/s);
   // it goes on, as somebody spoke to it, and they see it to its end
   panes.get("w1")!.status = "working";
   await hands.look();
@@ -202,5 +202,18 @@ it("knows its own news again in a record, and takes nothing that somebody wrote 
   panes.delete("w2");
   for (let look = 0; look < 2; look += 1) await hands.look();
   expect(said.map(newsIn)).toMatchObject([{ name: "Homepage", text: "Two drafts\n\nare there.", isDone: true }, { name: "가게 is done", text: "", isDone: false }]);
-  expect(["[Ovis] is done, in time", "Homepage is done, in /shop.", "[Ovis 0a0a0a0a] hello"].map(newsIn)).toEqual([null, null, null]);
+  expect(["[Ovis] is done, in time", "Homepage is done, in /shop.", "[Ovis 0a0a0a0a0a0a0a0a] hello"].map(newsIn)).toEqual([null, null, null]);
+});
+
+it("does not say news at once again where Ovis ended right after it, before the record had it, and does so where it never comes there", async () => {
+  const { hands, panes, said, now, anew, handed } = there();
+  await hands.take(work());
+  panes.get("w1")!.status = "done";
+  now.reads = false;
+  await hands.look();
+  const next = anew();
+  for (let look = 0; look < 3; look += 1) await next.look();
+  expect([said.length, handed()[0]!.news?.said]).toEqual([1, true]);
+  for (let look = 0; look < 3; look += 1) await next.look();
+  expect([said.length, new Set(said).size]).toEqual([2, 1]);
 });

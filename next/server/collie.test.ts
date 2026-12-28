@@ -318,11 +318,12 @@ runs("still asks before it hands anything on where the person says something in 
 runs("shows as news of work only what Ovis said itself, and leaves the same words to the person who wrote them", async () => {
   const { program, collie } = there(), record = join(program.folder, "../one.jsonl"), line = (id: string) => `[Ovis ${id}] Homepage is done, in /shop. Below are the last words:\n\nTwo drafts are there.`;
   await collie.stop();
-  for (const [at, id] of ["0a0a0a0a", "0b0b0b0b"].entries()) appendFileSync(record, `${JSON.stringify({ type: "user", uuid: `u${at}`, parentUuid: at === 0 ? null : `u${at - 1}`, sessionId: "one", timestamp: new Date(at).toISOString(), message: { role: "user", content: line(id) } })}\n`);
-  program.notes({ session: "one", record, told: ["0b0b0b0b"] });
+  const seal = "made up", half = "0b0b0b0b", ids = ["0a0a0a0a0a0a0a0a", half + new Bun.CryptoHasher("sha256", seal).update(half).digest("hex").slice(0, 8)];
+  for (const [at, id] of ids.entries()) appendFileSync(record, `${JSON.stringify({ type: "user", uuid: `u${at}`, parentUuid: at === 0 ? null : `u${at - 1}`, sessionId: "one", timestamp: new Date(at).toISOString(), message: { role: "user", content: line(id) } })}\n`);
+  program.notes({ session: "one", record, seal });
   const next = new Collie(runtimeOf([program.called(), program.home]), program.place);
   open.push(() => next.stop());
-  expect((await next.chats.read(COLLIE)).entries).toMatchObject([{ type: "user", text: line("0a0a0a0a") }, { type: "note", of: "task", title: "Homepage", text: "Two drafts are there." }]);
+  expect((await next.chats.read(COLLIE)).entries).toMatchObject([{ type: "user", text: line(ids[0]!) }, { type: "note", of: "task", title: "Homepage", text: "Two drafts are there." }]);
 });
 
 runs("puts no message into another conversation than the one it was written for", async () => {

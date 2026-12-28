@@ -109,7 +109,8 @@ export class Collie {
     this.questions = new CollieQuestions(this.runtime, this.chats, channel);
     this.#hands = new Hands(own, this.chats, {
       home: place.home, closed: place.closed, session: () => channel.session, record: async () => (await this.#find()).chat?.record, isFree: () => channel.isFree, handed: () => channel.handed, keep: (handed) => channel.hands(handed), note: (handed) => channel.noteHands(handed),
-      say: (id, text, conversation) => channel.tell(id, text, conversation),
+      number: () => channel.number(),
+      say: async (text, conversation) => { const went = await channel.say(text, undefined, conversation, true); return went === "all" || went === "part"; },
     });
     channel.calls = (input) => this.#hands.take(input);
   }

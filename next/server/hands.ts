@@ -7,7 +7,7 @@ import type { Runtime } from "./runtime.ts";
 
 /** What Claude calls the one tool that Ovis gives it, in the pipe they talk through. */
 export const HAND_ON = "mcp__ovis__hand_on";
-const Work = z.strictObject({ name: z.string().check(z.trim(), z.minLength(1), z.maxLength(60)), agent: z.enum(["claude", "codex"]), folder: z.optional(z.string().check(z.maxLength(4_096))), work: z.string().check(z.regex(/\S/), z.maxLength(20_000)) });
+const Work = z.strictObject({ name: z.string().check(z.trim(), z.minLength(1), z.maxLength(60), z.regex(/^.+$/)), agent: z.enum(["claude", "codex"]), folder: z.optional(z.string().check(z.maxLength(4_096))), work: z.string().check(z.regex(/\S/), z.maxLength(20_000)) });
 export type Work = z.infer<typeof Work>;
 export const TOOL = {
   name: "hand_on",
@@ -21,20 +21,20 @@ export const TOOL = {
 /** One piece of work that was handed on. `pane`: null while it is being opened. `term`: the terminal in it, as the id of a pane can be given to another one. `conversation`: Collie's, which is told of it. `ran`: it was seen at work since it was last told of. `news`: what is still to be said there, by its number. */
 export const Handed = z.object({
   name: z.string(), agent: z.string(), id: z.string(), pane: z.nullable(z.string()), term: z.optional(z.string()), folder: z.string(), at: z.number(), conversation: z.optional(z.string()),
-  works: z.optional(z.boolean()), ran: z.optional(z.boolean()), gone: z.optional(z.boolean()), news: z.optional(z.object({ id: z.string(), text: z.string() })),
+  works: z.optional(z.boolean()), ran: z.optional(z.boolean()), gone: z.optional(z.boolean()), news: z.optional(z.object({ id: z.string(), text: z.string(), /** It was said, or was about to be. */ said: z.optional(z.boolean()) })),
 });
 export type Handed = z.infer<typeof Handed>;
 
 /** What a line of Collie's record says of work that was handed on, where it is news of that. */
 export function newsIn(line: string): { id: string; name: string; text: string; isDone: boolean } | null {
-  const [, id = "", name = "", did, text = ""] = /^\[Ovis ([0-9a-f]{8})\] (.{1,60}?) (is done, in|is gone:|is not at work:) [^\n]*(?:\n\n([^]*))?$/.exec(line) ?? [];
+  const [, id = "", name = "", did, text = ""] = /^\[Ovis ([0-9a-f]{16})\] (.{1,60}?) (is done, in|is gone:|is not at work:) [^\n]*(?:\n\n([^]*))?$/.exec(line) ?? [];
   return did === undefined ? null : { id, name, text, isDone: did.startsWith("is done") };
 }
 
 /** Opens a workspace with the agent in it that is told the work, as the page for a new one does. Answers its pane. */
 export type Starts = (work: { name: string; agent: Work["agent"]; folder: string; text: string }) => Promise<string>;
 /** Collie's side of it: what is written down, and its conversation. `keep`: whether it is written down, and nothing is changed where not; `note` holds it in any case. `say`: whether the words went in. */
-interface Own { home: string; closed: readonly string[]; session(): string | null; record(): Promise<string | undefined>; isFree(): boolean; handed(): readonly Handed[]; keep(handed: readonly Handed[]): boolean; note(handed: readonly Handed[]): void; say(id: string, text: string, conversation: string): Promise<boolean> }
+interface Own { home: string; closed: readonly string[]; session(): string | null; record(): Promise<string | undefined>; isFree(): boolean; handed(): readonly Handed[]; keep(handed: readonly Handed[]): boolean; note(handed: readonly Handed[]): void; number(): string; say(text: string, conversation: string): Promise<boolean> }
 
 /** So many work at once, so many are remembered, so much of an answer is told, and so often it is looked how they are. */
 const MOST_AT_WORK = 4, MOST = 30, MOST_WORDS = 4_000, LOOK_MS = 2_000;
@@ -62,7 +62,7 @@ export class Hands {
   /** Does what the tool was called for, and answers in words for Collie. Throws what it did not do. */
   async take(input: unknown): Promise<string> {
     const given = Work.safeParse(input);
-    if (!given.success) throw new Error("This is no work to hand on: it needs a name, an agent (claude or codex) and the work itself.");
+    if (!given.success) throw new Error("This is no work to hand on: it needs a name of one line, an agent (claude or codex) and the work itself.");
     const { name, agent, work } = given.data;
     if (!this.starts) throw new Error("No agent can be started here.");
     if (this.own.handed().filter(({ works, gone }) => works && !gone).length >= MOST_AT_WORK) throw new Error(`${MOST_AT_WORK} are at work already. Wait until one of them is done.`);
@@ -84,6 +84,7 @@ export class Hands {
     return `${name} has begun, in ${folder}. You are told when it is done. Say so to the person in a sentence, and go on.`;
   }
 
+  #news(text: string): { id: string; text: string } { return { id: this.own.number(), text }; }
   #change(id: string, to: (one: Handed) => Handed): void { this.own.note(this.own.handed().map((one) => one.id === id ? to(one) : one)); }
 
   /** Where it works: not where Collie's own notes are, which it would take for its own, nor where something is closed to Collie. */
@@ -114,11 +115,11 @@ export class Hands {
       const { panes } = await this.runtime.read(), changed = new Map<Handed, Handed>();
       for (const one of open.filter(({ gone }) => !gone)) {
         if (one.pane === null) {
-          if (!this.#opens.has(one.id)) changed.set(one, { ...one, gone: true, works: false, news: newsOf(`Ovis was started again while ${one.name} was being opened in ${one.folder}. It may have begun or not: ask the person to look in Work before you hand it on once more.`) });
+          if (!this.#opens.has(one.id)) changed.set(one, { ...one, gone: true, works: false, news: this.#news(`Ovis was started again while ${one.name} was being opened in ${one.folder}. It may have begun or not: ask the person to look in Work before you hand it on once more.`) });
           continue;
         }
         const pane = panes.find(({ id, term }) => id === one.pane && term === one.term);
-        const ends = (why: string): void => void changed.set(one, { ...one, gone: true, works: false, ...one.works && { news: newsOf(`${one.name} ${why}`) } });
+        const ends = (why: string): void => void changed.set(one, { ...one, gone: true, works: false, ...one.works && { news: this.#news(`${one.name} ${why}`) } });
         if (!pane) { ends("is gone: its terminal was closed before it said that it was done."); continue; }
         const bare = pane.agent === null ? (this.#bare.get(one.id) ?? 0) + 1 : 0;
         this.#bare.set(one.id, bare);
@@ -126,7 +127,7 @@ export class Hands {
           if (bare >= BARE && (one.ran || !one.works || Date.now() - one.at > COMES_MS)) ends(`is not at work: its agent ended, or never began, without saying that it was done. Its terminal is still open in Work, in ${one.folder}.`);
         } else if (pane.status === "working" || pane.status === "blocked") { if (!one.works || !one.ran) changed.set(one, { ...one, works: true, ran: true }); }
         // one that has only just begun is idle too, and one that somebody watched to its end is never "done"
-        else if (one.works && (pane.status === "done" || (pane.status === "idle" && one.ran))) changed.set(one, { ...one, works: false, ran: false, news: newsOf(await this.#done(one, pane.id)) });
+        else if (one.works && (pane.status === "done" || (pane.status === "idle" && one.ran))) changed.set(one, { ...one, works: false, ran: false, news: this.#news(await this.#done(one, pane.id)) });
       }
       const news = new Map([...changed].map(([{ id }, one]) => [id, one]));
       if (news.size > 0) this.own.note(this.own.handed().map((one) => news.get(one.id) ?? one));
@@ -143,7 +144,7 @@ export class Hands {
   async #tell(): Promise<void> {
     const session = this.own.session(), one = this.own.handed().findLast(({ news, conversation }) => news && conversation === session);
     if (!one?.news || session === null || !this.own.isFree()) return;
-    const { id, text } = one.news, looks = this.#said.get(id) ?? 0, record = await this.own.record();
+    const { id, text } = one.news, looks = this.#said.get(id) ?? Number(one.news.said ?? false), record = await this.own.record();
     // without its record nobody knows whether it was told: it is said once, and kept
     if (this.own.session() !== session || (looks > 0 && record === undefined)) return;
     const isTold = record !== undefined && isIn(record, id);
@@ -152,8 +153,10 @@ export class Hands {
       this.#said.delete(id);
       return this.#change(one.id, (now) => ({ ...now, news: undefined }));
     }
-    if (looks % LOOKS !== 0 || await this.own.say(id, text, session)) this.#said.set(id, looks + 1);
+    // written down first: an Ovis that starts right after it waits for the record before it says it once more
+    if (looks === 0) this.#change(one.id, (now) => ({ ...now, news: { id, text, said: true } }));
+    if (looks % LOOKS !== 0 || await this.own.say(`[Ovis ${id}] ${text}`, session)) this.#said.set(id, looks + 1);
+    else if (looks === 0) this.#change(one.id, (now) => ({ ...now, news: { id, text } }));
   }
 }
 function isIn(record: string, id: string): boolean { try { return readFileSync(record, "utf8").includes(`[Ovis ${id}]`); } catch { return false; } }
-const newsOf = (text: string): { id: string; text: string } => ({ id: crypto.randomUUID().slice(0, 8), text });
