@@ -21,6 +21,8 @@ export const NAME = "Collie";
 const ROOM_MS = 10_000, START_MS = 20_000, DOES_MS = 120_000, STOP_MS = 5_000, END_MS = 3_000, LAST_MS = 2_000;
 /** So long after it has ended nothing more of what it said is written down. */
 const LATE_MS = 200;
+/** Of so many commands it is kept what they said, until the record has it. */
+const MOST_CAME = 20;
 /** A line no longer than this goes into a pipe whole or not at all, on every system. */
 const WHOLE = 512;
 /** Between two looks at what it said: while it works, and at rest. Whether it is still there is asked no more often than the latter. */
@@ -42,7 +44,6 @@ const without = (all: Record<string, string> = {}, key: string): Record<string, 
 export type Went = "all" | "none" | "part";
 
 /** A line of the record with something that it answered. The message has the number there that it had when it was said. */
-const Answered = z.object({ type: z.literal("assistant"), message: z.object({ id: z.string(), content: z.array(z.object({ text: z.optional(z.string()) })) }) });
 /** The message it is at, and the one that its words are of: with the next it may use a tool without a word. */
 const Message = z.object({ now: z.optional(z.string()), words: z.optional(z.string()) });
 const MARK = /^[0-9a-f]{8}$/;
@@ -99,11 +100,6 @@ const read = (path: string): string => { try { return readFileSync(path, "utf8")
 export function nameIn(folder: string): string | null {
   try { return `${NAME} ${z.object({ run: z.string() }).parse(JSON.parse(read(join(folder, "session.json")))).run}`; } catch { return null; }
 }
-/** Whether it has `text` as words of that message: the same may stand in it elsewhere, as where the person asks to have it said. */
-const hasSaid = (record: string, message: string | undefined, text: string): boolean => message !== undefined && record.split("\n").some((line) => {
-  try { const { id, content } = Answered.parse(line.includes(message) ? JSON.parse(line) : null).message; return id === message && content.some((part) => part.text === text); } catch { return false; }
-});
-
 /** `folder`: where what goes between the two lies. `home`: where it works, and what it remembers; it is in none of the `closed` ones, which it never reads. `born`: when the process with a number began, which tells it from another one that has the number later; null where nobody knows. */
 export interface Place { folder: string; home: string; closed: readonly string[]; born: (pid: number) => number | null; /** The other Collies: the folder that has their homes, and those that there are now. */ others?: { homes: string; now(): readonly string[] }; /** What the person called it, and what it is for. */ about?: () => { name: string; about: string } | undefined }
 
@@ -406,18 +402,24 @@ export class Channel {
   }
   /** Those that run, by the ask: what each is called, and when it has ended. `isOurs`: Ovis does it itself, and nobody can stop it halfway. */
   readonly #running = new Map<string, { name: string; ended: Promise<unknown>; isOurs: boolean }>();
-  /** Tells what came of a command, once: also of one that an Ovis before this one began. */
-  /** What the command of this call has said so far, as its record names the call; null where it does not run now. */
+  /** What came of the last ones, by the call: its record has that only a moment after they ended. */
+  readonly #came = new Map<string, string>();
+  /** What the command of this call has said, as its record names the call; null where nobody knows of one that has begun. */
   saysNow(call: string): string | null {
     const now = [...this.#running].find(([id, { isOurs }]) => !isOurs && id.endsWith(` ${call}`));
-    return now ? new Runs(this.#run).now(now[1].name) : null;
+    return now ? new Runs(this.#run).now(now[1].name) : this.#came.get(call) ?? null;
   }
+  /** Tells what came of a command, once: also of one that an Ovis before this one began. */
   async #awaits(id: string, { name, call, ours }: NonNullable<z.infer<typeof Kept>["commands"]>[string], done?: Promise<void>): Promise<void> {
     if (this.#running.has(id)) return;
     const { run } = this.#known;
     const runs = new Runs(this.#run), ended = Promise.race([done, done && Bun.sleep(DOES_MS)]).then(() => runs.over(name, () => this.#over, ours === true));
     this.#running.set(id, { name, ended, isOurs: ours === true });
     const ran = await ended;
+    if (ran !== null && ours !== true) {
+      this.#came.set(id.slice(id.lastIndexOf(" ") + 1), ran.text);
+      if (this.#came.size > MOST_CAME) this.#came.delete(this.#came.keys().next().value!);
+    }
     this.#running.delete(id);
     // the next Ovis tells it, from what is written down
     if (ran === null || this.#over || this.#known.run !== run) return;
@@ -710,6 +712,7 @@ sh -c 'echo $$ > "$D/pid"; unset D; exec ${id} "$@"' ${id} ${args} <> "$D/in" 2>
     this.#end();
     [this.#file, this.#at, this.#whole, this.#line, this.#long, this.#isBroken, this.#isBegun] = [0, 0, { file: 0, at: 0 }, [], 0, false, true];
     this.#gone = 0;
+    this.#came.clear();
     // a terminal that could not be closed is Collie's still
     // what is left of an answer stands in its files alone until this is written down, as on a disk that was full
     if (!this.#keep({ ...isClosed && { run: undefined, pane: undefined }, began: undefined, cut: false, from: undefined, answered: undefined, given: undefined, called: undefined, agreed: undefined, commands: undefined })) throw new Error("What Collie said last cannot be written down");
@@ -737,7 +740,7 @@ sh -c 'echo $$ > "$D/pid"; unset D; exec ${id} "$@"' ${id} ${args} <> "$D/in" 2>
     this.#asks = [];
     this.words = words && { ...words, text: "", over: true };
     // on a full disk the record may lack also what is whole, or the end of its line
-    const line = known.lastIndexOf(10) + 1, has = (lines: Buffer): boolean => hasSaid(lines.toString(), this.#message.words, text);
+    const line = known.lastIndexOf(10) + 1, message = this.#message.words, has = (lines: Buffer): boolean => message !== undefined && this.program.hasSaid(lines.toString(), message, text);
     const half = { run, at: Date.now(), place: known.length, text: has(known.subarray(0, line)) ? "" : text, line: has(known.subarray(line)) ? line : undefined, stopped: this.#isStopped };
     this.#keep({ from: { ...this.#whole, works: false, asks: [], voice: this.#voice.kept, words: this.words }, answered: [], ...session !== null && { halves: [...this.halves.slice(-4), { ...half, session }] } });
     this.#tell("words");

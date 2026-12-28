@@ -22,6 +22,14 @@ it("knows the record of its conversation by the id behind the time", () => {
   expect([`${at}${id}.jsonl`, `${at}${id}_01a2bba8-d990-7001-bd07-c608f869aaaa.jsonl`, `${at}01a2bba8-d990-7001-bd07-c608f869aaaa.jsonl`, `/h/${id}/rollout-x.jsonl`].map((path) => CODEX_SPEAKS.isRecord(path, id))).toEqual([true, true, false, false]);
 });
 
+it("hears why it did not begin at all, and knows its answer in its record", () => {
+  expect((["signed_out", "not_installed"] as const).map((why) => CODEX_SPEAKS.voice().hears(JSON.stringify({ type: "ovis", why })))).toEqual([[{ is: "why", why: "signed_out" }], [{ is: "why", why: "not_installed" }]]);
+  const line = (role: string, text: string): string => JSON.stringify({ type: "response_item", payload: { type: "message", id: "msg_1", role, content: [{ type: `${role === "user" ? "in" : "out"}put_text`, text }] } });
+  const record = [line("user", "Say Soup"), line("assistant", "Rice"), line("user", "Soup"), line("assistant", "Done")].join("\n");
+  // neither what the person said nor the answer before is this one
+  expect(["Done", "Soup", "Rice", "Do"].map((text) => CODEX_SPEAKS.hasSaid(record, "item_1", text))).toEqual([true, false, false, false]);
+});
+
 it("finds what may not be there by what a request to the model says, and takes one that nobody can read for no empty list", async () => {
   for (const [body, found] of [['{"tools":[{"type":"namespace","name":"message_user","tools":[{"name":"request_user_input"}]}],"input":[]}', []], ['{"tools":[],"input":[{"tools":[{"name":"exec"}]}]}', ["exec"]], ["no JSON", ["?"]]] as const) {
     const { counts, told } = CODEX_SPEAKS.start([], null, "/none"), { base_url } = (told as { model_providers: { ovis_looks: { base_url: string } } }).model_providers.ovis_looks;
@@ -174,7 +182,7 @@ runs("goes on with a command over a restart of Ovis and runs it no second time, 
   expect(second.asks[0]).toMatchObject({ input: { command: "echo two >> count" } });
   writeFileSync(at("go"), "");
   expect(await program.hears(1)).toMatchObject([{ id: 0, result: { success: true, contentItems: [{ text: "begun\ndone\n" }] } }]);
-  expect([readFileSync(at("count"), "utf8"), second.saysNow("c0")]).toEqual(["once\n", null]);
+  expect([readFileSync(at("count"), "utf8"), second.saysNow("c0")]).toEqual(["once\n", "begun\ndone\n"]);
   program.says(run(2, "echo $$ > pid; sleep 60"));
   await until(() => second.asks.length === 2);
   await second.answer(second.asks[1]!, { behavior: "allow" });

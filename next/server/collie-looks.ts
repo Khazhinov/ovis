@@ -1,5 +1,5 @@
-import { constants, type Dirent } from "node:fs";
-import { type FileHandle, open, opendir } from "node:fs/promises";
+import { constants, type Dirent, lstatSync } from "node:fs";
+import { type FileHandle, open, opendir, readlink } from "node:fs/promises";
 import { join } from "node:path";
 import * as z from "zod/mini";
 import { opens, shut } from "./allows.ts";
@@ -23,6 +23,14 @@ export const LOOKS = [
 
 /** The same of all, so that nobody learns what is there. */
 const NO = "This is not there, it is no text or too large, or it is closed to you. Look for no way around that.";
+/** Whether what was opened lies at this place, and that may be read: a folder on the way may have been another one for just that moment. */
+export async function isAt(file: FileHandle, place: string, closed: () => readonly string[]): Promise<boolean> {
+  const isOpen = (): boolean => opens(place, closed()) === place;
+  if (!isOpen() || process.platform === "win32") return isOpen();
+  if (process.platform === "linux") return await readlink(`/proc/self/fd/${file.fd}`) === place;
+  const its = await file.stat({ bigint: true }), there = lstatSync(place, { bigint: true });
+  return its.dev === there.dev && its.ino === there.ino && isOpen();
+}
 /** The file as it is, whatever comes in its place meanwhile: it is judged by where the opened one lies. */
 async function opened(place: string, closed: () => readonly string[]): Promise<{ file: FileHandle; text: string } | null> {
   const file = await open(place, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(() => null);
@@ -30,8 +38,12 @@ async function opened(place: string, closed: () => readonly string[]): Promise<{
   try {
     const is = await file.stat();
     // one with a second name may be a key by its first
-    if (is.isFile() && is.nlink === 1 && is.size <= MOST_FILE && opens(place, closed()) === place) {
-      const bytes = await file.readFile();
+    if (is.isFile() && is.nlink === 1 && is.size <= MOST_FILE && await isAt(file, place, closed)) {
+      // as long as it was: it may grow meanwhile
+      const all = Buffer.alloc(is.size);
+      let got = 0;
+      for (let more = 1; more > 0 && got < all.length; got += more) more = (await file.read(all, got, all.length - got, got)).bytesRead;
+      const bytes = all.subarray(0, got);
       if (!bytes.subarray(0, 8_000).includes(0)) return { file, text: bytes.toString() };
     }
   } catch { /* as if it were not there */ }
@@ -45,9 +57,12 @@ async function textOf(place: string, closed: () => readonly string[]): Promise<s
 }
 /** What is right in a folder that is still the one it was judged to be once all of it is read, without a name of what is closed. */
 async function* inside(place: string, closed: () => readonly string[]): AsyncGenerator<Dirent> {
-  const all: Dirent[] = [];
-  for await (const one of await opendir(place)) if (all.push(one) >= MOST_NAMES) break;
-  if (opens(place, closed()) !== place) return;
+  const all: Dirent[] = [], folder = process.platform === "win32" ? null : await open(place, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+  try {
+    // where the system has a name for what is open, that very one is read
+    for await (const one of await opendir(folder && process.platform === "linux" ? `/proc/self/fd/${folder.fd}` : place)) if (all.push(one) >= MOST_NAMES) break;
+    if (folder ? !await isAt(folder, place, closed) : opens(place, closed()) !== place) return;
+  } finally { await folder?.close(); }
   const isClosed = shut(closed());
   for (const one of all) if (!isClosed(join(place, one.name))) yield one;
 }
