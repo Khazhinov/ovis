@@ -120,6 +120,8 @@ it("takes an agent for its own only in the run of the runtime that it was begun 
   await next.take(work({ name: "Unknown" }));
   panes.get("w4")!.status = "done";
   now.run = "third";
+  // one piece of news at a time: the first look finds that the one before was heard
+  await next.look();
   await next.look();
   expect(said.at(-1)).toContain('"Unknown" is gone: Ovis cannot tell which terminal is its own');
 });
