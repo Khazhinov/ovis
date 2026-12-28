@@ -73,12 +73,12 @@ for await (const line of console) {
     thread = crypto.randomUUID();
     mkdirSync(records, { recursive: true });
     keep("session_meta", { id: thread, session_id: thread, timestamp: new Date().toISOString(), cwd: process.cwd(), originator: "ovis", cli_version: "0.180.0", source: "vscode" });
-    tell({ thread: { id: thread }, ...RULES });
+    tell({ thread: { id: thread, path: pathOf(thread) }, ...RULES });
   } else if (method === "thread/resume") {
     if (!existsSync(pathOf(params.threadId!))) { say({ id, error: { code: -32600, message: `no rollout found for thread id ${params.threadId}` } }); continue; }
     thread = params.threadId!;
     ordinal = readFileSync(pathOf(thread), "utf8").split("\n").length;
-    tell({ thread: { id: thread }, ...RULES });
+    tell({ thread: { id: thread, path: pathOf(thread) }, ...RULES });
   } else if (method === "turn/start" && params.threadId === looks) {
     tell({ turn: { id: crypto.randomUUID() } });
     const tools = [{ type: "namespace", name: "message_user", tools: [{ name: "request_user_input" }] }, { type: "namespace", name: "functions", tools: [...counts!.tools, ...existsSync(join(HOME, "codex-extra")) ? [{ name: "exec" }] : []] }];
