@@ -34,7 +34,7 @@ export const zh: Words = {
   browserFixed: (path) => `那台电脑的 OVIS_CHROME_PATH 已经指定，这里无法更改：${path}`,
   staysIn: (here, opens) => `这个页面仍在 ${here} 中。下一个页面起在 ${opens} 中打开。`, openAnewIn: (opens) => `现在就在 ${opens} 中重新打开`, anewLoses: "页面中填写的内容会丢失。",
   lost: "连接已断开。正在恢复…",
-  notStarted: (name) => `无法在那台电脑上启动 ${name}。请在上方选择其他浏览器，或在那台电脑上安装一个。`,
+  notStarted: (name) => `无法在那台电脑上启动 ${name}。`, takeAnother: "请在上方选择其他浏览器，或在那台电脑上安装一个。",
   failed: {
     browser: "无法在那台电脑上启动浏览器。请检查是否安装了 Chrome、Edge 或 Brave。", full: "那台电脑打开的页面已达上限。请先关闭一个。", address: "这不是网页地址。例如 example.com。",
     gone: "页面已关闭。", stuck: "页面没有响应，因此暂时不再向它发送内容。", file: "未能把该文件交给页面。请检查文件是否存在，以及 Ovis 是否可以打开它。", failed: "未能成功。请重试。",

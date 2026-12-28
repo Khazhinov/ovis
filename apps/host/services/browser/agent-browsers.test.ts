@@ -3,6 +3,7 @@ import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { basename, join } from "node:path";
 import { withTempDir } from "../../../../packages/protocol/fs-test-helpers.ts";
 import { AgentBrowsers } from "./agent-browsers.ts";
+import { NotStarted } from "./controlled-page.ts";
 import { fakePage } from "./page-wire.test-helpers.ts";
 
 const COMMANDS = { chrome: "google-chrome", chromium: "chromium", edge: "microsoft-edge", brave: "brave-browser" };
@@ -119,6 +120,26 @@ it.skipIf(process.platform === "win32")("goes to one that is there when the chos
   // one that comes then is found
   has("brave");
   expect(await opens(pc)).toBe("Brave agent-browser-brave");
+}));
+
+it.skipIf(process.platform === "win32")("tries one that does not start once for each page, and has no other take its place", () => withPc(async ({ env, has, state }) => {
+  has("chrome", "brave");
+  const tried: string[] = [], pc = new AgentBrowsers(state, { platform: "linux", env, apps: "" }, (starts) => ({
+    openPage: async () => {
+      const { name } = starts()!;
+      tried.push(name);
+      throw new NotStarted(name, "it ended at once");
+    },
+  }));
+  pc.choose("brave");
+  for (const pages of [1, 2]) {
+    await expect(pc.openPage(EVENTS)).rejects.toThrow("Brave did not start: it ended at once");
+    expect(tried).toEqual(Array.from({ length: pages }, () => "Brave"));
+  }
+  expect([pc.opens(), pc.choice(none).chosen]).toEqual(["Brave", "brave"]);
+  // a person has another one
+  pc.choose("chrome");
+  await expect(pc.openPage(EVENTS)).rejects.toThrow("Chrome did not start");
 }));
 
 it.skipIf(process.platform === "win32")("has Edge on a folder of its own, and nobody on the one that Edge had, also once that is deleted; and it is told as new to whoever did not choose it", () => withPc(async ({ has, had, ovis, opens, state }) => {

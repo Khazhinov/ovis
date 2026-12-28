@@ -160,7 +160,11 @@ export function Browser({ pc, pane, ends }: BoxProps) {
   const [chooses, setChooses] = useState(false), choice = useChoice(chooses);
   const name = is?.title || url.replace(/^https?:\/\//i, "").replace(/\/.*$/s, "") || t.webPage;
   // nobody else would have it back
-  const own = mine && !page.driven && !agent, /** The address of one that they may open again in another browser: nobody else has it, or a window of it. */ again = mine && !lost && !page.driven && !page.window && !isLeft ? page.url : undefined;
+  const own = mine && !page.driven && !agent, /** The browser in which theirs has not opened, as it did not start. */ unstarted = page === null && failed === "browser" ? browser : undefined;
+  /** The address of one that they may open again in another browser, as nobody else has it or a window of it, or that has not opened in this one. */
+  const again = unstarted ? sent : mine && !lost && !page.driven && !page.window && !isLeft ? page.url : null;
+  // they choose another one right there, unless they are writing somewhere else by then
+  useEffect(() => { if (unstarted && which.current && takes(which.current, wants.current ?? undefined)) setChooses(true); }, [unstarted]);
   useEffect(() => { ends.leaves?.(own ? () => line.ask({ type: "close" }) : null); return () => ends.leaves?.(null); }, [own]);
   return <Frame icon={Globe} name={name} {...ends}>
     {page === undefined && <><div className={BAR} /><div className={ROW} /></>}
@@ -170,7 +174,7 @@ export function Browser({ pc, pane, ends }: BoxProps) {
       <Address url={url} goes={mine || page === null ? open : null} wrong={failed === "address"} changes={() => line.fails(null)} input={address} back={toPage} />
       {browser && <button ref={which} type="button" aria-haspopup="dialog" aria-expanded={chooses} aria-label={t.inBrowser(browser)} title={t.inBrowser(browser)} disabled={lost} className="flex h-7 max-w-40 flex-none items-center gap-1.5 rounded-md px-2 text-xs font-medium text-text hover:bg-hover hover:text-strong aria-expanded:bg-hover aria-expanded:text-strong disabled:opacity-50" onClick={() => setChooses(!chooses)}>
         <Globe size={14} className="flex-none max-wide:hidden" aria-hidden /><span className="truncate">{browser}</span><ChevronDown size={13} className="flex-none text-dim" aria-hidden /></button>}
-      {chooses && choice && <choice.BrowserChoice pc={pc} here={page ? browser : undefined} anew={again ? () => { line.ask({ type: "close" }); open(again); wants.current = which.current; } : null} button={which} close={() => setChooses(false)} />}
+      {chooses && choice && <choice.BrowserChoice pc={pc} here={page ? browser : undefined} failed={unstarted} anew={again ? () => { if (page) line.ask({ type: "close" }); open(again); wants.current = which.current; } : null} button={which} close={() => setChooses(false)} />}
       {mine && page.window && <button type="button" title={t.backToPage} disabled={lost} className={`${BUTTON} ${PLAIN}`} onClick={press({ type: "close_window", window: page.front! }, true)}>{t.closeWindow}</button>}
     </div>}
     {uses && page && (isLeft ? <Whose says={t.terminalClosed}>{act(t.closePage, "close")}</Whose>
@@ -192,7 +196,7 @@ export function Browser({ pc, pane, ends }: BoxProps) {
       {mine && file && <PageFile key={`file ${file.id}`} file={file} pc={pc} pane={pane} isLeft={isLeft} lost={lost} hidden={dialog !== undefined} failed={failed === "file"} takes={takes} back={toPage} gives={(files) => { toPage(); line.ask({ type: "files", file: file.id, files }); }} />}
       {uses && dialog && <PageDialog key={`dialog ${dialog.id}`} dialog={dialog} lost={lost} takes={takes} back={toPage} answers={mine ? (accept, text) => press({ type: "answer", dialog: dialog.id, accept, text }, true)() : null} />}
       {/* over the page: with a room of its own it would give that another size each time. What became of a file stands in the card, whose head tells who asks for one, unless a dialog hides that */}
-      <p role="status" className="pointer-events-none absolute inset-x-0 top-0 border-b border-hair bg-chrome px-3 py-2 text-xs text-dim empty:hidden">{lost ? t.lost : failed && !(failed === "file" && mine && file && !dialog) && (failed === "browser" && browser ? t.notStarted(browser) : t.failed[failed])}</p>
+      <p role="status" className="pointer-events-none absolute inset-x-0 top-0 border-b border-hair bg-chrome px-3 py-2 text-xs text-dim empty:hidden">{lost ? t.lost : failed && !(failed === "file" && mine && file && !dialog) && (unstarted ? `${t.notStarted(unstarted)} ${t.takeAnother}` : t.failed[failed])}</p>
       <div role="status" className="absolute inset-x-0 bottom-0 flex items-center gap-2 border-t border-hair bg-chrome py-1 pr-1 pl-3 text-xs text-text empty:hidden">{uses && note && <Did note={note} pc={pc.name} lost={lost} reads={press({ type: "read", note: note.id }, hears)} />}</div>
       {!uses ? <Note>{t.onlyWatches}</Note> : page === null ? <Note>{isLeft ? t.pageClosed : <><b className="font-semibold text-strong">{t.noPage}</b><br />{t.opensOn(pc.name)}{agent && <><br />{t.showsToo(agent)}</>}</>}</Note> : !drawn && <Note>{t.opening}</Note>}
     </div>

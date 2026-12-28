@@ -9,6 +9,12 @@
  * any more.
  *
  * A page stays in the browser that it was opened in until it is closed: two of them may run at a time.
+ *
+ * One that does not start is tried once for each page that is asked for, and no other takes its place: that has other sign-ins, and an
+ * agent would go on there signed out, with nobody told. Who asked is told its name instead, and a person chooses.
+ *
+ * Two Ovis that share a state folder share these profiles, too. A browser leaves one to the browser that has it (headless-page.ts), so
+ * that the pages of the second do not open then, and its log says who has it.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";

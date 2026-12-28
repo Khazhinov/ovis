@@ -34,7 +34,7 @@ export const ja: Words = {
   browserFixed: (path) => `その PC の OVIS_CHROME_PATH で決まっているため、ここでは変えられません: ${path}`,
   staysIn: (here, opens) => `このページは ${here} のままです。次のページから ${opens} で開きます。`, openAnewIn: (opens) => `今すぐ ${opens} で開き直す`, anewLoses: "ページに入力した内容は失われます。",
   lost: "接続が切れました。再接続中…",
-  notStarted: (name) => `その PC で ${name} を起動できませんでした。上で別のブラウザーを選ぶか、その PC にインストールしてください。`,
+  notStarted: (name) => `その PC で ${name} を起動できませんでした。`, takeAnother: "上で別のブラウザーを選ぶか、その PC にインストールしてください。",
   failed: {
     browser: "その PC でブラウザーを起動できませんでした。Chrome、Edge、Brave のいずれかがインストールされているか確認してください。", full: "その PC で開けるページ数の上限です。先に 1 つ閉じてください。", address: "ウェブページのアドレスではありません。例: example.com",
     gone: "ページは閉じられました。", stuck: "ページが応答しないため、今は何も送っていません。", file: "ページにそのファイルを渡せませんでした。ファイルがあるか、Ovis が開けるファイルか確認してください。", failed: "うまくいきませんでした。もう一度お試しください。",

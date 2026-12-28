@@ -8,8 +8,9 @@
 ### Fixed
 - Web pages open on a Windows PC that has Brave or Chromium alone, and on a Linux PC where Brave's command is `brave` or
   Edge's is `microsoft-edge-stable`. Before this, Ovis did not find them.
-- Where the browser of a PC does not start, the panel of a web page says which one that was and where to choose another.
-  Where it has no sandbox that it can use on a Linux PC, Ovis's log names the setting for that again: it only said that
-  the browser had ended.
+- Where the browser of a PC does not start, the panel of a web page says which one that was and asks for another right
+  there, in which the page opens then. An agent is told its name too. Ovis changes to no other browser by itself, as your
+  sign-ins are not there. Where it has no sandbox that it can use on a Linux PC, Ovis's log names the setting for that
+  again: it only said that the browser had ended.
 - On a Linux PC that has Chromium as a Snap, web pages open in another browser where one is installed. The Snap may not
   write where Ovis keeps its sign-ins, so pages did not open in it.

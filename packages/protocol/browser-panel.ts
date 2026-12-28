@@ -114,6 +114,9 @@ export const BROWSER_REFUSALS = {
 } as const satisfies Record<string, { status: number; message: string }>;
 export type BrowserRefusal = keyof typeof BROWSER_REFUSALS;
 
+/** What `browser_control_unavailable` says instead where there is a browser and it did not start. Ovis takes no other by itself: an agent would go on signed out there, and nobody be told. */
+export const browserNotStarted = (name: string): string => `Pages of this PC open in ${name}, which did not start. Tell the person that it was ${name}: another browser is theirs to choose, above the page or in Settings → Browser. Ovis changes to none by itself, as each keeps sign-ins of its own.`;
+
 export const isBrowserRefusal = (code: unknown): code is BrowserRefusal => typeof code === "string" && Object.hasOwn(BROWSER_REFUSALS, code);
 
 const LOOPBACK_HOST = /^(?:localhost|[^.]+(?:\.[^.]+)*\.localhost|127(?:\.\d{1,3}){3}|0\.0\.0\.0|\[::1?\])$/i;

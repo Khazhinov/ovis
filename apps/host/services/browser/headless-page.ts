@@ -26,7 +26,7 @@ import { basename, dirname, join } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { CONTROL_VIEWPORT } from "../../../../packages/protocol/browser-control.ts";
 import { type Cdp, overPipe } from "./chrome-cdp.ts";
-import { type Browser, type Came, comes, type Made, type OpenPage, openTab, type Screen, type Tab } from "./controlled-page.ts";
+import { type Browser, type Came, comes, type Made, NotStarted, type OpenPage, openTab, type Screen, type Tab } from "./controlled-page.ts";
 import type { Installed } from "./installed-browsers.ts";
 import { Downloads, downloadsFolder } from "./page-downloads.ts";
 
@@ -129,8 +129,7 @@ class OwnScreen implements Screen {
 }
 
 /** That browser, with those `cookies` in it. Its pages save into the folder `saves`, and `holds` keeps it for as long as one is under way there. */
-async function startBrowser(browser: Starts | undefined, mac: boolean, saves: string, holds: () => () => void, cookies: readonly Cookie[]): Promise<Running> {
-  if (!browser) throw new Error("no Chrome, Chromium, Edge or Brave found (set OVIS_CHROME_PATH)");
+async function startBrowser(browser: Starts, mac: boolean, saves: string, holds: () => () => void, cookies: readonly Cookie[]): Promise<Running> {
   const { name, program, profile } = browser, read = join(profile, READ);
   // the profile holds the agent's sign-ins: this user's alone, a folder made by an earlier release or by hand included
   mkdirSync(profile, { recursive: true, mode: 0o700 });
@@ -157,7 +156,7 @@ async function startBrowser(browser: Starts | undefined, mac: boolean, saves: st
   const [output, input] = [child.stdio[3], child.stdio[4]];
   if (output === null || output === undefined || input === null || input === undefined) {
     await gone;
-    throw new Error(`the browser could not be started (${failed?.code ?? "no pipe"})`, { cause: failed });
+    throw new Error(`it could not be run (${failed?.code ?? "no pipe"})`, { cause: failed });
   }
   let said = "";
   child.stderr?.setEncoding("utf8");
@@ -211,12 +210,12 @@ async function startBrowser(browser: Starts | undefined, mac: boolean, saves: st
         const timer = setTimeout(resolve, LAST_WORDS_MS);
         void saidAll.then(() => { clearTimeout(timer); resolve(); });
       });
-      if (/No usable sandbox/.test(said)) throw new Error(`${name} has no usable sandbox here; set OVIS_BROWSER_NO_SANDBOX=1 to run the agent's browser without one`);
+      if (/No usable sandbox/.test(said)) throw new Error("it has no usable sandbox here; set OVIS_BROWSER_NO_SANDBOX=1 to run the agent's browser without one");
       // By that code Chrome left the profile to the browser that has it. Its own lock, had it written one, went as it
       // ended (clearLock): the lock on the profile is that browser's. Without the code a lock there says nothing: one
       // a browser of this PC left behind gives way to the next start, and is still there if that start failed first
       const theirs = code === PROFILE_IN_USE ? linkIn(profile, PROFILE_LOCK) : null;
-      throw new Error(theirs === null ? `${name} ended as it started. It said: ${said.trim().slice(0, 500)}` : `another browser has the agent profile (its lock ${join(profile, PROFILE_LOCK)} reads ${theirs})`);
+      throw new Error(theirs === null ? `it ended at once, and said: ${said.trim().slice(0, 500)}` : `another browser has the agent profile (its lock ${join(profile, PROFILE_LOCK)} reads ${theirs})`);
     }
     // each by itself: one that it does not take keeps out no other
     await Promise.all(cookies.map((cookie) => cdp.call("Storage.setCookies", { cookies: [cookie] }).catch(() => undefined)));
@@ -308,7 +307,11 @@ export class AgentBrowser {
 
   private running(): Promise<Running> {
     if (this.current === null) {
-      const starting = this.previous.then(() => startBrowser(this.browser(), this.mac, this.saves, () => { this.pages += 1; return () => this.release(); }, this.forgotten));
+      const starting = this.previous.then(async () => {
+        const browser = this.browser();
+        if (!browser) throw new Error("no Chrome, Chromium, Edge or Brave found (set OVIS_CHROME_PATH)");
+        try { return await startBrowser(browser, this.mac, this.saves, () => { this.pages += 1; return () => this.release(); }, this.forgotten); } catch (error) { throw new NotStarted(browser.name, error); }
+      });
       this.current = starting;
       // from here on it knows better: a sign-in that ended there does not come back, though it crashes
       void starting.then(() => { this.forgotten = []; }, () => undefined);

@@ -41,9 +41,10 @@ export type PanelRefusal = BrowserRefusal | keyof typeof OTHER_REFUSALS;
 
 export class BrowserPanelRefused extends Error {
   readonly status: number;
-  constructor(readonly code: PanelRefusal) {
+  /** `says`: more than its code has to say. */
+  constructor(readonly code: PanelRefusal, says?: string) {
     const { status, message } = { ...BROWSER_REFUSALS, ...OTHER_REFUSALS }[code];
-    super(message);
+    super(says ?? message);
     this.status = status;
   }
 }

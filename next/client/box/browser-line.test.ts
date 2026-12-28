@@ -446,3 +446,15 @@ it("says what could not be done until somebody goes on, and that the page does n
   await after(0);
   expect(line.now().failed).toBeNull();
 });
+
+it("says that a browser did not start until a page is open in it after all, or pages open in another one", () => {
+  const says = (page: Page | null, browser: string): void => last().says({ type: "page", uses: true, page, browser });
+  for (const [page, browser] of [[PAGE, "Chrome"], [null, "Brave"]] as const) {
+    says(null, "Chrome");
+    last().says({ type: "failed", why: "browser" });
+    says(null, "Chrome");
+    expect(line.now().failed).toBe("browser");
+    says(page, browser);
+    expect(line.now().failed).toBeNull();
+  }
+});

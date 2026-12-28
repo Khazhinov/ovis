@@ -11,14 +11,16 @@ interface Choosing {
   pc: PcView;
   /** The one that the page here is in, where there is one. */
   here: string | undefined;
-  /** Opens it again in the one that is chosen by then. null: it is not theirs to close. */
+  /** The one in which theirs has not opened, as it did not start. */
+  failed: string | undefined;
+  /** Opens it again in the one that is chosen by then, or for the first time. null: it is not theirs to close. */
   anew: (() => void) | null;
   button: RefObject<HTMLButtonElement | null>;
   close: () => void;
 }
 
 /** In which of its browsers the PC opens pages, and where somebody chooses another one: what that does to their sign-ins stands over it, and what becomes of this page under it. */
-export function BrowserChoice({ pc, here, anew, button, close }: Choosing) {
+export function BrowserChoice({ pc, here, failed, anew, button, close }: Choosing) {
   const { told, saves, unsaved, choose, again } = useBrowsers(pc), body = useRef<HTMLDivElement>(null);
   const back = (): void => { close(); button.current?.focus({ preventScroll: true }); };
   const all = typeof told === "object" ? told : null, opens = all && nameIn(all, all.opens), now = saves === undefined ? all?.chosen ?? null : saves, gone = all?.browsers.find(({ gone }) => gone), /** The row that the keyboard comes in by: also where the chosen one is not there to stand on. */ at = gone?.id === now ? null : now;
@@ -27,6 +29,7 @@ export function BrowserChoice({ pc, here, anew, button, close }: Choosing) {
     if (saves !== undefined) return;
     if (chosen === all!.chosen) return back();
     const next = await choose(chosen);
+    if (next && failed) { back(); return anew?.(); }
     // with a page that stays in another one there is more to say
     if (next && (here === undefined || nameIn(next, next.opens) === here)) back();
   };
@@ -44,7 +47,7 @@ export function BrowserChoice({ pc, here, anew, button, close }: Choosing) {
   const settle = (): void => { if (document.activeElement === body.current || document.activeElement === document.body) first()?.focus({ preventScroll: true }); };
   useLayoutEffect(settle, [told]);
   const inside = <div ref={body} tabIndex={-1} className="flex min-h-0 flex-col overflow-y-auto overscroll-contain text-text outline-none" onFocus={settle}>
-    <div className="px-3 pt-2.5 pb-2 text-xs/normal"><p className="font-semibold text-strong">{t.browserOf(pc.name)}</p>{!all?.fixed && <p className="mt-1 text-dim">{t.eachItsOwn}</p>}</div>
+    <div className="px-3 pt-2.5 pb-2 text-xs/normal">{failed && <p className="mb-1.5 text-blocked">{t.notStarted(failed)}</p>}<p className="font-semibold text-strong">{t.browserOf(pc.name)}</p>{!all?.fixed && <p className="mt-1 text-dim">{t.eachItsOwn}</p>}</div>
     {told === null && <p role="status" className="px-3 pb-3 text-xs text-dim">{t.asksBrowsers}</p>}
     {typeof told === "string" && <button type="button" className={`${ROW} mx-1 mb-1 w-auto`} onClick={again}><RotateCw size={14} className="text-dim" aria-hidden />{t.browsersUnread}</button>}
     {all?.fixed && <p className="px-3 pb-3 text-xs/normal text-dim wrap-anywhere">{t.browserFixed(all.fixed)}</p>}

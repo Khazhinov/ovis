@@ -42,7 +42,7 @@ const en = {
   browserFixed: (path: string) => `OVIS_CHROME_PATH on that PC names it, and it cannot be changed here: ${path}`,
   staysIn: (here: string, opens: string) => `This page stays in ${here}. The next one opens in ${opens}.`, openAnewIn: (opens: string) => `Open this one again in ${opens}`, anewLoses: "What you wrote in it is lost.",
   lost: "Connection lost. Coming back…",
-  notStarted: (name: string) => `${name} did not start on that PC. Choose another browser above, or install one there.`,
+  notStarted: (name: string) => `${name} did not start on that PC.`, takeAnother: "Choose another browser above, or install one there.",
   failed: {
     browser: "No browser started there. Check that Chrome, Edge or Brave is installed on that PC.", full: "That PC has as many pages open as it can. Close one first.", address: "This is no address of a web page. One is example.com.",
     gone: "The page was closed.", stuck: "The page does not answer, so nothing more is sent to it just now.", file: "The page did not get that file. Check that it is there and that Ovis may open it.", failed: "That did not work. Try again.",
@@ -88,7 +88,7 @@ const ko: Words = {
   browserFixed: (path) => `그 PC의 OVIS_CHROME_PATH가 정해 두어서 여기서는 바꿀 수 없어요: ${path}`,
   staysIn: (here, opens) => `이 페이지는 ${here}에 그대로 있어요. 다음 페이지부터 ${opens}에서 열려요.`, openAnewIn: (opens) => `지금 ${opens}에서 다시 열기`, anewLoses: "페이지에 적어 둔 내용은 사라져요.",
   lost: "연결이 끊겼어요. 다시 잇는 중…",
-  notStarted: (name) => `그 PC에서 ${name} 브라우저를 시작하지 못했어요. 위에서 다른 브라우저를 고르거나, 그 PC에 하나 설치해 주세요.`,
+  notStarted: (name) => `그 PC에서 ${name} 브라우저를 시작하지 못했어요.`, takeAnother: "위에서 다른 브라우저를 고르거나, 그 PC에 하나 설치해 주세요.",
   failed: {
     browser: "그 PC에서 브라우저를 시작하지 못했어요. Chrome, Edge, Brave 중 하나가 설치되어 있는지 확인해 주세요.", full: "그 PC에서 열 수 있는 페이지를 다 썼어요. 먼저 다른 페이지를 닫아 주세요.", address: "웹 페이지의 주소가 아니에요. 예: example.com",
     gone: "페이지가 닫혔어요.", stuck: "페이지가 대답하지 않아서 지금은 더 보내지 않아요.", file: "페이지에 그 파일을 주지 못했어요. 파일이 있는지, Ovis가 열 수 있는 파일인지 확인해 주세요.", failed: "하지 못했어요. 다시 해 보세요.",

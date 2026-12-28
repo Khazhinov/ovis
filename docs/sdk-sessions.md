@@ -276,7 +276,9 @@ have in it themselves, and does not take over the account of the computer either
 Each of these browsers keeps one profile in Ovis's state folder, so sign-ins last from one control to the next, but are not
 there in another one; `fresh` gives a control an empty profile of its own. A sign-in that its site keeps only until the
 browser closes lasts until Ovis is started again. A page that is open stays in its browser when the person chooses another
-one, and the next one opens in that.
+one, and the next one opens in that. Where that browser does not start, `browser.control` fails with
+`browser_control_unavailable` and names it. It is tried once for each call, and no other takes its place: an agent would go
+on signed out there.
 
 `browser.end` gives up the control and closes nothing: the page stays open in its panel for the person. The agent that had it
 goes on there as it left it, with a `browser.control` in the same conversation. Where Ovis cannot tell that it is the same

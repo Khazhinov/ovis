@@ -236,7 +236,7 @@ export class BrowserLine {
       if (this.#next) this.say({ type: "seen", frames: this.#came });
       this.#next = null;
     }
-    const { failed, browser } = this.#shown, isPast = failed === "file" ? this.#asksElse(word.page) : failed === "browser" && word.browser !== browser;
+    const { failed, browser } = this.#shown, isPast = failed === "file" ? this.#asksElse(word.page) : failed === "browser" && (word.page !== null || word.browser !== browser);
     this.#show({ page: word.page, uses: word.uses, browser: word.browser, lost: false, ...blank && { drawn: null }, /* they are told anew on each connection */ ...(this.#greeted === null || !word.page) && { acts: NO_ACTS }, ...word.page && this.#hasLeft(word.page) && { sent: null }, ...isPast && { failed: null } });
     if (this.#greeted !== null) return;
     this.#greeted = Date.now();

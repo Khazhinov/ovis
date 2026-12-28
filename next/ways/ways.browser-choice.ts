@@ -3,7 +3,7 @@ import type { Locator, Page } from "playwright-core";
 import type { BrowserChoice, Pc } from "../protocol/v1.ts";
 import type { ScriptedPc } from "./server.ts";
 import { address, atWork, browses, button, fills, news, PC, PLACE, SITE, typesThere } from "./ways.browser.ts";
-import { gone, see, until, type Ways } from "./ways.ts";
+import { box, gone, see, until, type Ways } from "./ways.ts";
 
 /** What is installed on a PC of these ways. Nobody has chosen there. */
 const three = (): BrowserChoice => ({ browsers: [{ id: "chrome", name: "Chrome", pages: 0 }, { id: "brave", name: "Brave", pages: 0 }, { id: "edge", name: "Edge", pages: 0 }], chosen: null, auto: "chrome", opens: "chrome" });
@@ -197,16 +197,41 @@ export const BROWSER_CHOICE_WAYS: Ways = {
     answers();
     await isAt(one(page, "Brave"));
     await page.keyboard.press("Escape");
-    // the one that they chose does not start: what is said of it goes as they choose another
-    const fault = page.getByText("Brave did not start on that PC. Choose another browser above, or install one there.");
-    pc.browser("pay").say({ type: "failed", why: "browser" });
-    await see(fault);
+    // the one that they chose does not start. They are asked right there for another, in which the page opens that they wanted
+    const browser = pc.browser("pay"), did = news(browser), asks = async (): Promise<void> => { await address(page).fill(SITE); await page.keyboard.press("Enter"); await did("open"); };
+    browser.stands = true;
+    await asks();
+    browser.say({ type: "failed", why: "browser" });
+    await see(menu(page).getByText("Brave did not start on that PC.", { exact: true }));
+    await isAt(one(page, "Brave"));
+    // Ovis takes none by itself, and tries this one no second time
+    await page.keyboard.press("Escape");
+    await gone(menu(page));
+    await see(page.getByText("Brave did not start on that PC. Choose another browser above, or install one there."));
+    await did();
+    equal(pc.choice.chosen, "brave");
     await button(page, "Browser: Brave").click();
+    // nor does it where the other one is not kept
+    pc.choiceFails = "PUT";
     await one(page, "Chrome").click();
-    await gone(fault);
+    await see(menu(page).getByRole("alert").getByText("That did not work. Try again."));
+    await did();
+    pc.choiceFails = false;
+    await one(page, "Chrome").click();
+    await gone(menu(page));
+    await did("open");
+    deepEqual(browser.did.at(-1), { type: "open", url: SITE });
     equal(await page.getByText("did not start on that PC").count(), 0);
+    // whoever writes to the agent by then goes on with that
+    await page.getByRole("link", { name: "Chat", exact: true }).first().click();
+    await box(page).click();
+    browser.say({ type: "failed", why: "browser" });
+    await see(page.getByText("Chrome did not start on that PC. Choose another browser above, or install one there."));
+    await page.waitForTimeout(100);
+    equal(await menu(page).count(), 0);
+    await isAt(box(page));
     pc.choice = { browsers: [], chosen: null, auto: null, opens: null, fixed: "/opt/thorium/thorium" };
-    pc.browser("pay").put(null);
+    browser.put(null);
     await button(page, "Browser: thorium").click();
     await see(menu(page).getByText("OVIS_CHROME_PATH on that PC names it, and it cannot be changed here: /opt/thorium/thorium"));
     equal(await menu(page).getByRole("radio").count(), 0);
