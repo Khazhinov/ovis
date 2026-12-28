@@ -82,7 +82,7 @@ export class Hands {
       this.#change(id, (one) => ({ ...one, pane, ...found?.term && { term: found.term }, ...told !== true && { untold: true } }));
       if (told !== true) {
         this.#telling.add(id);
-        void told.catch(() => false).then((went) => { this.#telling.delete(id); if (went) this.#change(id, ({ untold: _, ...one }) => one); });
+        void told.catch(() => false).then((went) => { this.#telling.delete(id); if (went) this.#change(id, (one) => ({ ...one, untold: false })); });
       }
     } catch (error) {
       this.#change(id, (one) => ({ ...one, works: false, gone: true }));
