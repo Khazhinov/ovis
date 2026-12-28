@@ -1,4 +1,4 @@
-import { Changed } from "../protocol/v1-first.ts";
+import { Changed } from "../protocol/v1-first-lite.ts";
 import type { Change } from "../protocol/v1.ts";
 import { within } from "./outbox.ts";
 import { refused } from "./refused.ts";

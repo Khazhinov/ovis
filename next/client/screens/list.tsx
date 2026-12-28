@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronRight, Download, GitBranch, Monitor, PanelLeft, Pin, Plus, Settings, Smartphone, Undo2 } from "lucide-react";
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { COLLIE, type Pane, type Status, type Workspace } from "../../protocol/v1-first.ts";
+import { COLLIE } from "../../protocol/v1-first-lite.ts";
+import type { Pane, Status, Workspace } from "../../protocol/v1-first.ts";
 import { Edge, useSize } from "../edge.tsx";
 import { go } from "../go.ts";
 import { composes, useKey, written } from "../keys.ts";

@@ -21,6 +21,7 @@ export const chatSettings = {
   get thinking() { return all["showThinking"] === true; },
   get thoughtsOpen() { return saved("ovis:expand-thinking") === true; },
   /** The pages that Claude put on the web are listed at the message box. */
+  get handed() { return saved("ovis:show-delegated-tasks") === true; },
   get artifacts() { return saved("ovis:composer-artifacts") === true; },
 };
 

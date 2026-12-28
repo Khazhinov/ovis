@@ -21,7 +21,7 @@ export function Talks({ address, pane: { id, earlier = [] } }: { address: string
     setGoing(true);
     const receipt = await act(`${address}/v1/panes/${encodeURIComponent(id)}/conversation`, { request: uuid(), to }).catch(() => null);
     setGoing(false);
-    if (receipt?.result !== "delivered") say(receipt?.result !== "refused" ? WORDS.unsure : receipt.why === "working" || receipt.why === "question" ? WORDS[receipt.why] : WORDS.failed);
+    if (receipt?.result !== "delivered") say(receipt?.result !== "refused" ? WORDS.unsure : receipt.why === "working" || receipt.why === "question" ? WORDS[receipt.why as "working" | "question"] : WORDS.failed);
   };
   return <>
     <p role="status" className="absolute top-full right-2 z-10 mt-1.5 max-w-85 rounded-md border border-hair-strong bg-pop px-3 py-2 text-xs text-text shadow-menu empty:hidden" onClick={() => say("")}>{said}</p>

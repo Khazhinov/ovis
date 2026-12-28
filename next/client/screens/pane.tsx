@@ -1,7 +1,8 @@
 import { ArchiveRestore, Bot, CircleHelp, Ellipsis, FolderOpen, GitBranch, GitCompare, GitPullRequest, Globe, Link, type LucideIcon, Menu, MessageCircle, Monitor, Search, SquareTerminal } from "lucide-react";
 import { type ComponentType, type MouseEvent, type ReactNode, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { panesIn } from "../../protocol/shape.ts";
-import { COLLIE, type Pane } from "../../protocol/v1-first.ts";
+import { COLLIE } from "../../protocol/v1-first-lite.ts";
+import type { Pane } from "../../protocol/v1-first.ts";
 import { AlertButton, useAlerts } from "../alert-switch.tsx";
 import { fixed, linkToFile, nameOf } from "../box/first.ts";
 import type { Beside } from "../box/agent.tsx";

@@ -29,10 +29,11 @@ export const words: SettingsWords = {
     uiFontSize: "インターフェースの文字サイズ", uiFont: "インターフェースのフォント", uiFontCustom: "カスタムのインターフェースフォント", custom: "カスタム", terminalFont: "ターミナルのフォント",
     terminalLineHeight: "ターミナルの行の高さ", terminalFontSize: "ターミナルの文字サイズ", chatFont: "チャットのフォント", chatFontSize: "チャットの文字サイズ", fileFontSize: "ファイルの文字サイズ", density: "表示密度", comfortable: "ゆったり", compact: "コンパクト",
     language: "言語", pcLoad: "ステータスバーに PC の負荷を表示", showUsage: "プランの使用量を表示", dec: (label) => `${label}を小さくする`, inc: (label) => `${label}を大きくする`,
+    handed: "このエージェントがほかのペインのエージェントに委任した、または受け取ったタスクを、入力欄のタスク一覧に表示します。",
   },
   chat: {
     defaultView: "ペインを開く表示", auto: "自動", chat: "チャット", terminal: "ターミナル", thinking: "思考を表示", hidden: "非表示", folded: "折りたたみ", expanded: "展開",
-    width: "チャットの幅", narrow: "狭い", wide: "広い", full: "全幅", keepScreenOn: "画面をオンのままにする", enterSends: "Enter で送信", returnNewLine: "Return で改行",
+    width: "チャットの幅", handed: "委任したタスクを表示", narrow: "狭い", wide: "広い", full: "全幅", keepScreenOn: "画面をオンのままにする", enterSends: "Enter で送信", returnNewLine: "Return で改行",
     composerButtons: "入力欄のボタン", artifacts: "アーティファクト（Claude Code）", suggestion: "提案", longPaste: "長い貼り付けをファイルにする", showReplies: "入力欄の上に表示",
     addReply: "返信を追加", restoreReplies: "既定に戻す", reply: (n) => `クイック返信 ${n}`, removeReply: (n) => `クイック返信 ${n} を削除`, wrapCode: "長い行を折り返す",
   },

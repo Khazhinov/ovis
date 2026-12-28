@@ -14,10 +14,11 @@ export const words = {
     uiFontSize: "Interface font size", uiFont: "Interface font", uiFontCustom: "Custom interface font", custom: "Custom", terminalFont: "Terminal font",
     terminalLineHeight: "Terminal line height", terminalFontSize: "Terminal font size", chatFont: "Chat font", chatFontSize: "Chat font size", fileFontSize: "File text size", density: "Density", comfortable: "Comfortable", compact: "Compact",
     language: "Language", pcLoad: "PC load in the status bar", showUsage: "Plan limits", dec: (label: string) => `Decrease ${label}`, inc: (label: string) => `Increase ${label}`,
+    handed: "Tasks this agent hands to agents in other panes, or gets from them, in the list at the message box.",
   },
   chat: {
     defaultView: "Panes open in", auto: "Auto", chat: "Chat", terminal: "Terminal", thinking: "Show thinking", hidden: "Hidden", folded: "Folded", expanded: "Expanded",
-    width: "Chat width", narrow: "Narrow", wide: "Wide", full: "Full", keepScreenOn: "Keep screen on", enterSends: "Enter sends", returnNewLine: "Return inserts a new line",
+    width: "Chat width", handed: "Show delegated tasks", narrow: "Narrow", wide: "Wide", full: "Full", keepScreenOn: "Keep screen on", enterSends: "Enter sends", returnNewLine: "Return inserts a new line",
     composerButtons: "Composer buttons", artifacts: "Artifacts (Claude Code)", suggestion: "Suggestion", longPaste: "Attach long pastes", showReplies: "Show above the message box",
     addReply: "Add reply", restoreReplies: "Restore defaults", reply: (n: number) => `Quick reply ${n}`, removeReply: (n: number) => `Remove quick reply ${n}`, wrapCode: "Wrap long lines",
   },

@@ -136,6 +136,14 @@ export function ringsOf(page: Page) {
 }
 
 export const WAYS: Ways = {
+  "a PC that answers with made-up first entities keeps the known picture and refuses nothing twice": { async walk({ page, pc, open }) {
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    (pc.entities as Map<string, unknown>).set("made-up", { kind: "newer-kind", id: "made-up" });
+    await open();
+    await see(page.getByText("결제 중복 막기"));
+    deepEqual(errors, []);
+  } },
   "answers, stops and model changes name the conversation on the screen": { async walk({ page, pc, open }) {
     const sent = (action: string): Promise<string> => page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith(`/panes/pay/${action}`))
       .then((r) => (r.postDataJSON() as { conversation: string }).conversation);

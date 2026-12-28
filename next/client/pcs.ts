@@ -1,5 +1,5 @@
 import { panesIn } from "../protocol/shape.ts";
-import { COLLIE } from "../protocol/v1-first.ts";
+import { COLLIE } from "../protocol/v1-first-lite.ts";
 import type { Pane, Pc, Pin, Question, Stopped, Tab, Workspace } from "../protocol/v1.ts";
 import { onClosed } from "./closed.ts";
 import { keep } from "./kept.ts";

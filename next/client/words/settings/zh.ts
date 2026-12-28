@@ -29,10 +29,11 @@ export const words: SettingsWords = {
     uiFontSize: "界面字号", uiFont: "界面字体", uiFontCustom: "自定义界面字体", custom: "自定义", terminalFont: "终端字体",
     terminalLineHeight: "终端行高", terminalFontSize: "终端字号", chatFont: "聊天字体", chatFontSize: "聊天字号", fileFontSize: "文件字号", density: "密度", comfortable: "宽松", compact: "紧凑",
     language: "语言", pcLoad: "在状态栏显示电脑负载", showUsage: "显示套餐用量", dec: (label) => `减小${label}`, inc: (label) => `增大${label}`,
+    handed: "在输入框的任务列表中显示此 Agent 委派给其他窗格的 Agent 或从它们收到的任务。",
   },
   chat: {
     defaultView: "窗格默认视图", auto: "自动", chat: "聊天", terminal: "终端", thinking: "显示思考过程", hidden: "隐藏", folded: "折叠", expanded: "展开",
-    width: "聊天宽度", narrow: "窄", wide: "宽", full: "全宽", keepScreenOn: "保持屏幕常亮", enterSends: "按 Enter 发送", returnNewLine: "按 Return 换行",
+    width: "聊天宽度", handed: "显示委派的任务", narrow: "窄", wide: "宽", full: "全宽", keepScreenOn: "保持屏幕常亮", enterSends: "按 Enter 发送", returnNewLine: "按 Return 换行",
     composerButtons: "输入框按钮", artifacts: "Artifact（Claude Code）", suggestion: "建议", longPaste: "将长文本粘贴为附件", showReplies: "显示在输入框上方",
     addReply: "添加回复", restoreReplies: "恢复默认值", reply: (n) => `快捷回复 ${n}`, removeReply: (n) => `删除快捷回复 ${n}`, wrapCode: "长行自动换行",
   },

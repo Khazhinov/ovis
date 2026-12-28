@@ -1,4 +1,5 @@
-import { COLLIE, type Status } from "../../protocol/v1-first.ts";
+import { COLLIE } from "../../protocol/v1-first-lite.ts";
+import type { Status } from "../../protocol/v1-first.ts";
 import type { Sent } from "../outbox.ts";
 import { Mark } from "../parts.tsx";
 import type { PcView } from "../pc.ts";

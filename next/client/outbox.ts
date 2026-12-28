@@ -1,4 +1,5 @@
-import { Failure, Receipt, type Question } from "../protocol/v1-first.ts";
+import { Failure, Receipt } from "../protocol/v1-first-lite.ts";
+import type { Question, Receipt as ReceiptType } from "../protocol/v1.ts";
 import { atOnce, inTime, keep, keptUnder, onKept, STORE_MS, write } from "./kept.ts";
 import { recall, remember } from "./remember.ts";
 import { soon } from "./soon.ts";
@@ -38,7 +39,7 @@ export interface Sent {
   held?: true | undefined;
   /** Its files are there and its words went after them, maybe from another tab: from then on nobody can take it back. */
   went?: true;
-  why?: Extract<Receipt, { result: "refused" }>["why"];
+  why?: Extract<ReceiptType, { result: "refused" }>["why"];
   /** The words that stood in that line, where a message can take their place. */
   draft?: string | undefined;
   /** Of a message: its conversation and the entry it was there, once the record had it. Somebody may take it back there later. */
@@ -465,7 +466,7 @@ export function stopsWith(chat: string, request: string, gave: Promise<boolean>)
  * when it surely did not arrive, `far` as its files do, and `goes` before the words go out, which says whether they still are to. `gone` ends once it is no longer `open`.
  * `stopped`: the stop whose words this one takes the place of in the line of the terminal.
  */
-async function ask({ request, address, pane, what }: Sent, open: () => boolean, gone: Promise<null>, never: () => void, far: (part: number) => void, goes: () => Promise<boolean>, stopped: () => Promise<string | undefined>): Promise<Receipt | null> {
+async function ask({ request, address, pane, what }: Sent, open: () => boolean, gone: Promise<null>, never: () => void, far: (part: number) => void, goes: () => Promise<boolean>, stopped: () => Promise<string | undefined>): Promise<ReceiptType | null> {
   const at = `${address}/v1/panes/${encodeURIComponent(pane)}`;
   // it is here already where files were chosen; a page that was loaded again waits for it as for the PC
   const sends = what.kind === "message" && what.files.length > 0 ? await soon(import("./upload.ts"), PATIENCE_MS, "parts").catch(() => undefined) : null;
@@ -487,7 +488,7 @@ async function ask({ request, address, pane, what }: Sent, open: () => boolean, 
 }
 
 /** Asks a PC for something that types, and gives its receipt; null where the PC was not reached, an error where nobody knows. */
-export async function act(url: string, body: { request: string; [more: string]: unknown }): Promise<Receipt | null> {
+export async function act(url: string, body: { request: string; [more: string]: unknown }): Promise<ReceiptType | null> {
   const answer = await post(url, JSON.stringify(body), PATIENCE_MS);
   if (!answer) return null;
   if (!answer.ok) return { request: body.request, result: "refused", why: "failed" };

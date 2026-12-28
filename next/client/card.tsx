@@ -1,5 +1,6 @@
 import { type PointerEvent, useLayoutEffect, useRef, useState } from "react";
-import { COLLIE, type Question } from "../protocol/v1-first.ts";
+import { COLLIE } from "../protocol/v1-first-lite.ts";
+import type { Question } from "../protocol/v1-first.ts";
 import { t } from "./card-words.ts";
 import type { Sent } from "./outbox.ts";
 

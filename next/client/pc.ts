@@ -1,4 +1,5 @@
-import { COLLIE, entitiesIn, type Entity, Event, keyOf, type OtherPc, type Pc } from "../protocol/v1-first.ts";
+import { COLLIE, entitiesIn, Event, keyOf } from "../protocol/v1-first-lite.ts";
+import type { Entity, OtherPc, Pc } from "../protocol/v1-first.ts";
 import { Stream } from "../protocol/stream.ts";
 import { without } from "./closed.ts";
 import { overSocket } from "./over-socket.ts";
@@ -128,7 +129,7 @@ export class PcConnection {
 
   /** Collie has its name from here: the PC does not know in which language somebody reads. */
   #byKey(entities: readonly unknown[]): Map<string, Entity> {
-    return new Map(entitiesIn(entities).map((entity) => [keyOf(entity), entity.kind === "pane" && entity.id === COLLIE ? { ...entity, title: this.collie, agent: { id: COLLIE, name: this.collie } } : entity]));
+    return new Map(entitiesIn(entities).map((entity: Entity) => [keyOf(entity), entity.kind === "pane" && entity.id === COLLIE ? { ...entity, title: this.collie, agent: { id: COLLIE, name: this.collie } } : entity]));
   }
 
   #at(address: string): PcView {

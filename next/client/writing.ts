@@ -1,11 +1,12 @@
-import { MOST_LOOKS, Writing } from "../protocol/v1-first.ts";
+import { MOST_LOOKS, Writing } from "../protocol/v1-first-lite.ts";
+import type { Writing as WritingType } from "../protocol/v1-first.ts";
 import { within } from "./outbox.ts";
 import { fetch, isReached } from "./way.ts";
 
 /** What the agent of a pane writes now, and after which entry of its conversation; or that it makes that shorter. */
-export type Words = Pick<Writing, "conversation" | "after" | "text" | "compacts">;
+export type Words = Pick<WritingType, "conversation" | "after" | "text" | "compacts">;
 /** Nobody tells what it writes. */
-const UNTOLD: Words = { conversation: null, after: null, text: "" };
+const UNTOLD: Words = { conversation: null, after: null, text: "", compacts: undefined };
 
 /** The chats on the screen, by the address of their PC and their pane. */
 const looks = new Map<string, { address: string; pane: string; hear: (words: Words) => void }>();

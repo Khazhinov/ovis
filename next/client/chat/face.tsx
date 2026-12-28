@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Broken } from "../broken.tsx";
 import { type Back, Composer } from "../composer.tsx";
-import { COLLIE, type Pane } from "../../protocol/v1-first.ts";
+import { COLLIE } from "../../protocol/v1-first-lite.ts";
+import type { Pane } from "../../protocol/v1-first.ts";
 import { type Draft, isSame } from "../drafts.ts";
 import { isCovered } from "../back.ts";
 import { go, led } from "../go.ts";
@@ -140,7 +141,7 @@ export function Chat({ pc, pane, outbox, drafts, front, behind, covered, offer, 
     const all = messages.map(({ request, text }): Draft => {
       const { what, why } = outbox.items().find((item) => item.request === request) ?? {};
       outbox.forget(request);
-      if (why) setLacks(t.why[why]);
+      if (why) setLacks(t.why[String(why) as keyof typeof t.why]);
       return what?.kind === "message" ? asDraft(what) : { text, files: [] };
     });
     all.push(drafts.of(draftKey));
