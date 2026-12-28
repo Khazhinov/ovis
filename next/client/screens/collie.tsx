@@ -28,7 +28,7 @@ export const Halves = ({ isCollies, turn }: { isCollies: boolean; turn: (collies
 
 /** Collie's half: those that wait for somebody, with what they ask, and then the others, the last that did something first. A phone has room for the last words of each. */
 export function Collies({ pcs, collies, sent, statusOf, chosen }: { pcs: readonly PcView[]; collies: readonly PcView[]; sent: readonly Sent[]; statusOf: (place: Omit<Place, "workspace">) => Status; chosen: string | undefined }) {
-  const narrow = useNarrow(), [makes, setMakes] = useState(false), window = useWindow(makes), many = collies.length > 1;
+  const narrow = useNarrow(), /** On which PCs one can be made, as somebody began to: the window stays where one of them is lost for a moment, and the same press makes no second one then. */ [makes, setMakes] = useState<readonly PcView[] | null>(null), window = useWindow(makes !== null), many = collies.length > 1;
   const all = collies.flatMap((pc) => dogsOf(pc).map((pane) => ({ pc, pane, status: statusOf({ pc, pane }) }))), waits = all.filter(({ status }) => status === "blocked"), others = all.filter(({ status }) => status !== "blocked").sort((a, b) => (b.pane.since ?? 0) - (a.pane.since ?? 0));
   // an older Ovis knows of one alone, and says nothing of it
   const open = collies.filter((pc) => { const its = paneOf(pc, COLLIE)?.collie; return isOn(pc) && canBegin(pcs, pc) && its && !its.unread; }), unread = collies.filter((pc) => { const its = paneOf(pc, COLLIE)?.collie; return its?.unread || its?.lost; });
@@ -47,9 +47,9 @@ export function Collies({ pcs, collies, sent, statusOf, chosen }: { pcs: readonl
     </a></li>;
   };
   return <>
-    {open.length > 0 && <div className="mb-1 flex-none px-2"><button type="button" onClick={() => setMakes(true)} className={`${ROW} min-h-9 text-dim hover:bg-row-hover hover:text-strong touch:min-h-12`}><Plus size={16} className="mx-0.75 flex-none max-wide:mx-1.75" />{WORDS.anew}</button></div>}
+    {open.length > 0 && <div className="mb-1 flex-none px-2"><button type="button" onClick={() => setMakes(open)} className={`${ROW} min-h-9 text-dim hover:bg-row-hover hover:text-strong touch:min-h-12`}><Plus size={16} className="mx-0.75 flex-none max-wide:mx-1.75" />{WORDS.anew}</button></div>}
     {unread.map((pc) => <p key={pc.address} role="status" className="mx-4 mb-2 flex-none text-xs text-dim">{WORDS.unread(many ? pc.name : null)}</p>)}
     <ul className="scrolls min-h-0 flex-1 pb-2 pl-2">{waits.map(row)}{waits.length > 0 && others.length > 0 && <li aria-hidden className="h-2" />}{others.map(row)}</ul>
-    {makes && window && open.length > 0 && <window.CollieWindow pcs={open} onClose={() => setMakes(false)} />}
+    {makes && window && <window.CollieWindow pcs={makes} onClose={() => setMakes(null)} />}
   </>;
 }
