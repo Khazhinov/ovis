@@ -62,8 +62,8 @@ export interface Voice {
   /** The first lines that are said to it. Once all is done that has to be before a message, by what it `wants` in between, `id` is `heard`. */
   hello(id: string, start: { session: string | null; home: string; told: object }): readonly object[];
   says(text: string): object;
-  /** Ends its turn. */
-  stops(id: string): object;
+  /** Ends its turn; nothing where it says that itself, once the turn has a name. */
+  stops(id: string): readonly object[];
   answers(id: string, reply: Reply): object;
   /** What came of a call. */
   tells(call: Call, text: string, isError: boolean): object;

@@ -83,7 +83,7 @@ const VOICE: Voice = {
   kept: undefined, hears,
   hello: (id) => [{ type: "control_request", request_id: id, request: { subtype: "initialize", sdkMcpServers: ["ovis"] } }],
   says: (text) => ({ type: "user", message: { role: "user", content: text }, parent_tool_use_id: null }),
-  stops: (id) => ({ type: "control_request", request_id: id, request: { subtype: "interrupt" } }),
+  stops: (id) => [{ type: "control_request", request_id: id, request: { subtype: "interrupt" } }],
   answers: answer,
   // it asks before it calls: that a call comes is no yes by itself
   tells: ({ request, call }, text, isError) => inMcp(request, call, { content: [{ type: "text", text }], ...isError && { isError } }),

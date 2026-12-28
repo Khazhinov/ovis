@@ -388,7 +388,7 @@ export class Channel {
     const turn = this.#turns, end = Date.now() + STOP_MS;
     this.#isStopped = true;
     try {
-      void this.#put(this.#voice.stops(crypto.randomUUID()), 0, access);
+      for (const line of this.#voice.stops(crypto.randomUUID())) void this.#put(line, 0, access);
       this.#wake();
       while (this.#turns === turn && Date.now() < end && !this.#over) await Bun.sleep(WORKS_MS);
       if (this.#turns !== turn) return "all";
@@ -646,7 +646,7 @@ sh -c 'echo $$ > "$D/pid"; exec ${id} "$@"' ${id} ${args} <> "$D/in" 2> "$D/err"
   async #kill(): Promise<void> {
     const { began } = this.#known;
     const all = (await new Response(Bun.spawn(["ps", "-axww", "-o", "pid=,ppid=,command="], { stdin: "ignore", stdout: "pipe", stderr: "ignore" }).stdout).text()).split("\n").map((line) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line)).filter((line) => line !== null);
-    const its = all.filter(([, pid, , command]) => Number(pid) === began?.pid && command!.includes(join(this.#run, "settings.json"))).map(([, pid]) => pid!);
+    const its = all.filter(([, pid, , command]) => Number(pid) === began?.pid && command!.includes(this.#run)).map(([, pid]) => pid!);
     for (const parent of its) its.push(...all.filter(([, , of]) => of === parent).map(([, pid]) => pid!));
     // asked last of all: it may have ended since, and its number be somebody's
     if (began && this.#born(began.pid) === began.born) for (const pid of its) try { process.kill(Number(pid), "SIGKILL"); } catch { /* it ended by itself */ }

@@ -15,7 +15,7 @@ You are Collie, who helps the owner of this PC in Ovis. They write to you from a
 - What you want to know of them you ask in your answer, in words. You have no other way to ask.
 `;
 /** It asks the person with this one: it is told to do that in words. */
-const ASKS = "message_user/request_user_input";
+const ASKS = "message_user/request_user_input", ASKS_BY = "item/tool/requestUserInput";
 const PROFILE = "collie", LOOKS = "ovis_looks";
 
 /** What of a request to a model says which tools it has: they stand in two places. */
@@ -32,7 +32,7 @@ export function toolsIn(request: unknown): string[] {
 const Id = z.union([z.string(), z.number()]);
 const Line = z.object({
   id: z.optional(Id), method: z.optional(z.string()), error: z.optional(z.object({ message: z.string() })),
-  result: z.optional(z.object({ thread: z.optional(z.object({ id: z.string() })), turn: z.optional(z.object({ id: z.string() })), model: z.optional(z.string()), approvalPolicy: z.optional(z.unknown()), sandbox: z.optional(z.object({ type: z.string(), networkAccess: z.optional(z.boolean()) })), activePermissionProfile: z.nullish(z.object({ id: z.string() })) })),
+  result: z.optional(z.object({ thread: z.optional(z.object({ id: z.string() })), turn: z.optional(z.object({ id: z.string() })), model: z.optional(z.string()), approvalPolicy: z.optional(z.unknown()), sandbox: z.optional(z.object({ type: z.string(), networkAccess: z.optional(z.boolean()) })), activePermissionProfile: z.nullish(z.object({ id: z.string() })), config: z.optional(z.object({ mcp_servers: z.nullish(z.record(z.string(), z.unknown())) })) })),
   params: z.optional(z.object({
     threadId: z.optional(z.string()), itemId: z.optional(z.string()), delta: z.optional(z.unknown()), turn: z.optional(z.object({ id: z.string() })), item: z.optional(z.object({ type: z.string(), id: z.string() })),
     callId: z.optional(z.string()), tool: z.optional(z.string()), arguments: z.optional(z.unknown()), error: z.optional(z.object({ codexErrorInfo: z.optional(z.unknown()) })),
@@ -48,21 +48,32 @@ const LOOK = "Answer with nothing.";
 /** One thread and the turn that it is in. Beside it there is another one for a moment, in which nothing is said: ./speaks.ts, `counts`. */
 class CodexVoice implements Voice {
   #known: Known;
-  /** Said of both threads. Of use in the start alone, which no other Ovis goes on with. */
-  #settings: object = {};
+  /** What is said of both threads, while this one starts it. An Ovis that reads the lines of a start again, which another one said, goes on with none of it. */
+  #starts: { session: string | null; home: string; told: object } | undefined;
+  /** It is to end the turn that it does not know yet. */
+  #stops: string | undefined;
   constructor(kept: unknown) { this.#known = Known.safeParse(kept).data ?? {}; }
   get kept(): unknown { return this.#known; }
 
-  hello(id: string, { session, home, told }: { session: string | null; home: string; told: object }): readonly object[] {
-    this.#settings = told;
-    const its = { cwd: home, config: told, approvalPolicy: "untrusted", permissions: PROFILE };
-    return [
-      ask("initialize", "initialize", { clientInfo: { name: "ovis", title: "Ovis", version: "1" }, capabilities: { experimentalApi: true, requestAttestation: false } }), { method: "initialized" },
-      session === null ? ask(`thread ${id}`, "thread/start", its) : ask(`thread ${id}`, "thread/resume", { ...its, threadId: session, excludeTurns: true }),
-    ];
+  hello(id: string, start: { session: string | null; home: string; told: object }): readonly object[] {
+    this.#starts = start;
+    // the person's own servers of tools are begun with a thread, so they are to be known by their names before
+    return [ask("initialize", "initialize", { clientInfo: { name: "ovis", title: "Ovis", version: "1" }, capabilities: { experimentalApi: true, requestAttestation: false } }), { method: "initialized" }, ask(`config ${id}`, "config/read", { cwd: start.home, includeLayers: false })];
   }
   says(text: string): object { return ask(`turn ${crypto.randomUUID()}`, "turn/start", { threadId: this.#known.thread, input: [{ type: "text", text, text_elements: [] }] }); }
-  stops(id: string): object { return ask(`stop ${id}`, "turn/interrupt", { threadId: this.#known.thread, turnId: this.#known.turn ?? "" }); }
+  stops(id: string): readonly object[] {
+    const { thread, turn } = this.#known;
+    if (turn === undefined) this.#stops = id;
+    return turn === undefined ? [] : [ask(`stop ${id}`, "turn/interrupt", { threadId: thread, turnId: turn })];
+  }
+  /** The turn it is in, which somebody may have stopped before it had a name. */
+  #in(turn: string | undefined): readonly Heard[] {
+    this.#known = { ...this.#known, turn };
+    const id = this.#stops;
+    if (id === undefined || turn === undefined) return [];
+    this.#stops = undefined;
+    return this.stops(id).map((line) => ({ is: "wants", line }));
+  }
   // it has nothing of its own to ask for, and no tool of Ovis's yet
   answers(id: string): object { return no(JSON.parse(id) as string | number); }
   tells({ call }: { call: string | number }, text: string, isError: boolean): object { return { id: call, result: { success: !isError, contentItems: [{ type: "inputText", text }] } }; }
@@ -73,10 +84,15 @@ class CodexVoice implements Voice {
     const { id, method, result, error, params } = said, { thread, look } = this.#known;
     if (method === undefined) return typeof id === "string" ? this.#answered(id, result, error?.message) : [];
     // what the other thread does is nobody's to hear, but nothing that is asked stays without an answer
-    if (id !== undefined) return [{ is: "wants", line: no(id) }];
+    if (id !== undefined) return [{ is: "wants", line: no(id) }, ...method === ASKS_BY || this.#known.turn === undefined ? [] : this.stops(`no ${id}`).map((line): Heard => ({ is: "wants", line }))];
     if (params?.threadId === undefined || params.threadId !== thread || thread === look) return [];
-    if (method === "turn/started") { this.#known = { ...this.#known, turn: params.turn?.id }; return [{ is: "begins", session: thread }]; }
-    if (method === "turn/completed") { this.#known = { ...this.#known, turn: undefined }; return [{ is: "over" }]; }
+    if (method === "turn/started") return [{ is: "begins", session: thread }, ...this.#in(params.turn?.id)];
+    if (method === "turn/completed") {
+      if (params.turn?.id !== this.#known.turn) return [];
+      this.#known = { ...this.#known, turn: undefined };
+      this.#stops = undefined;
+      return [{ is: "over" }];
+    }
     if (method === "item/started" && params.item?.type === "agentMessage") return [{ is: "message", id: params.item.id }, { is: "words" }];
     if (method === "item/agentMessage/delta") return [{ is: "more", text: typeof params.delta === "string" ? params.delta : "" }];
     if (method === "item/completed" && params.item?.type === "agentMessage") return [{ is: "whole" }];
@@ -87,19 +103,27 @@ class CodexVoice implements Voice {
     const [what, of = ""] = id.split(" ", 2);
     // whoever is too old for a part of what is asked here says so, and a thread that is not there any more too
     if (error !== undefined) return what === "turn" ? [{ is: "over" }] : what === "stop" ? [] : [{ is: "why", why: /no rollout found|thread not found/i.test(error) ? "lost" : /experimentalApi|unknown (?:field|variant)|missing field|method not found/i.test(error) ? "too_old" : undefined }];
+    if (what === "config" && this.#starts) {
+      const { session, home, told } = this.#starts, mcp_servers = Object.fromEntries(Object.keys(result?.config?.mcp_servers ?? {}).map((name) => [name, { enabled: false }]));
+      this.#starts.told = { ...told, mcp_servers };
+      const its = { cwd: home, config: this.#starts.told, approvalPolicy: "untrusted", permissions: PROFILE };
+      return [{ is: "wants", line: session === null ? ask(`thread ${of}`, "thread/start", its) : ask(`thread ${of}`, "thread/resume", { ...its, threadId: session, excludeTurns: true }) }];
+    }
     if (what === "thread") {
       const its = result?.thread?.id, { approvalPolicy, sandbox, activePermissionProfile, model } = result ?? {};
       // what it was told and what it does are two things: somebody's own settings may have gone before
-      if (!its || !model || approvalPolicy !== "untrusted" || sandbox?.type !== "readOnly" || sandbox.networkAccess === true || activePermissionProfile?.id !== PROFILE) return [{ is: "why", why: "other_rules" }];
+      if (!its || !model || approvalPolicy !== "untrusted" || sandbox?.type !== "readOnly" || sandbox.networkAccess !== false || activePermissionProfile?.id !== PROFILE) return [{ is: "why", why: "other_rules" }];
       this.#known = { ...this.#known, hello: of, thread: its };
-      return [{ is: "wants", line: ask(`look ${of}`, "thread/start", { ephemeral: true, model, modelProvider: LOOKS, config: this.#settings, approvalPolicy: "untrusted", permissions: PROFILE, baseInstructions: LOOK, developerInstructions: LOOK }) }];
+      if (!this.#starts) return [];
+      return [{ is: "wants", line: ask(`look ${of}`, "thread/start", { ephemeral: true, model, modelProvider: LOOKS, config: this.#starts.told, approvalPolicy: "untrusted", permissions: PROFILE, baseInstructions: LOOK, developerInstructions: LOOK }) }];
     }
     if (what === "look" && result?.thread) {
       this.#known = { ...this.#known, look: result.thread.id };
+      if (!this.#starts) return [{ is: "heard", id: of }];
+      this.#starts = undefined;
       return [{ is: "wants", line: ask(`count ${of}`, "turn/start", { threadId: result.thread.id, input: [{ type: "text", text: LOOK, text_elements: [] }] }) }, { is: "heard", id: of }];
     }
-    if (what === "turn" && result?.turn) this.#known = { ...this.#known, turn: result.turn.id };
-    return [];
+    return what === "turn" && result?.turn ? this.#in(result.turn.id) : [];
   }
 }
 const no = (id: string | number): object => ({ id, error: { code: -32601, message: "This is not to be had here. Say in words what you want of the person." } });
@@ -126,12 +150,14 @@ export const CODEX_SPEAKS: Speaks = {
   start(_closed, _session, folder) {
     const look = counts([ASKS]), told = {
       features: Object.fromEntries(OFF.map((name) => [name, false])), web_search: "disabled", default_permissions: PROFILE, model_catalog_json: join(folder, "models.json"),
+      // nothing of a person's can be read by it, whatever tool it had: what is not named is closed
       permissions: { [PROFILE]: { filesystem: { ":minimal": "read" } } },
       model_providers: { [LOOKS]: { name: LOOKS, base_url: `http://127.0.0.1:${look.port}/v1`, wire_api: "responses", request_max_retries: 0, stream_max_retries: 0 } },
     };
     return {
       files: {}, before: `codex debug models 2> /dev/null | sed ${BARE.map(([from, to]) => `-e ${quoted(`s/${from}/${to}/g`)}`).join(" ")} > "$D/models.json"`,
-      with: "app-server", told,
+      // its folder stands in its command line, by which it is known for the one that was started here
+      with: `app-server -c "log_dir=\\"$D\\""`, told,
       counts: look,
     };
   },
