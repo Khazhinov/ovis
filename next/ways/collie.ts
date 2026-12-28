@@ -478,6 +478,8 @@ const WAYS: Way[] = [
   { name: "20 a Collie is made with Codex, runs a command by the same card, shows what that says as it comes, and is another agent with a new conversation", codex: true, async walk(walk) {
     const { page, ovis, file, step } = walk, made = page.getByRole("dialog", { name: "새 콜리" }), agent = (name: string): Locator => page.getByRole("dialog").getByRole("radio", { name }), count = join(ovis.home, "go-on");
     const more = async (name: string | RegExp): Promise<void> => { await main(page).getByRole("button", { name: "더 보기", exact: true }).click(); await page.getByRole("menuitem", { name }).click(); };
+    // what goes through that in WebKit nobody here holds back
+    await page.addInitScript("delete Navigator.prototype.serviceWorker");
     step("Collie is opened"); await openCollie(walk);
     step("nobody is signed in with Codex"); file("codex-signed-out"); await page.getByRole("button", { name: "새 콜리", exact: true }).click();
     await see(made.getByText("이 PC에서 로그인 필요"), "why Codex cannot be taken");
@@ -496,6 +498,9 @@ const WAYS: Way[] = [
     const row = main(page).getByRole("button", { name: /echo 첫 줄/ }).last(); await see(row, "the row of the command");
     if (await row.getAttribute("aria-expanded") !== "true") await row.click();
     await see(main(page).getByText("첫 줄", { exact: true }), "what it has said so far"); same("Whether it is over", existsSync(count), false);
+    step("two looks at it are lost on the way"); let lost = 0, after = 0; const looks = /\/chat\/[^/?]+(?:\?.*)?$/;
+    await page.route(looks, (route) => { if (lost < 2) { lost += 1; return route.abort(); } after += 1; return route.continue(); });
+    await until(() => after > 0, "it is looked at once more", 20_000); await see(main(page).getByText("첫 줄", { exact: true }), "what it had said, still"); same("Looks that were lost", lost, 2); await page.unroute(looks);
     step("Ovis is started again meanwhile"); await ovis.restart(); await page.reload(); file("go-on");
     await see(words(page, /명령의 답: 첫 줄\s*둘째 줄/), "what came of it, once", 30_000);
     step("it is Claude from now on"); await more("이름, 맡길 일, 에이전트"); await see(page.getByText("에이전트를 바꾸면 새 대화로 시작해요."), "what a change does");
