@@ -454,6 +454,8 @@ const WAYS: Way[] = [
 
   { name: "19b a new Collie whose answer was lost with the connection is made once, and what one waits for is not the other's", async walk(walk) {
     const { page, ovis, step } = walk, list = page.locator(".list"), anew = list.getByText("새 콜리", { exact: true }), made = page.getByRole("dialog", { name: "새 콜리" }), homes = join(ovis.home, "ovis-collies");
+    // what goes through that in WebKit nobody here holds back
+    await page.addInitScript("delete Navigator.prototype.serviceWorker");
     step("Collie is opened"); await openCollie(walk); await answersStill(walk, "첫째에게");
     step("a new one is made, and the answer is lost"); await anew.click(); await made.getByLabel("이름").fill("홈페이지 담당");
     let isLost = false;
