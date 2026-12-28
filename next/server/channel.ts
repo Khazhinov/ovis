@@ -395,14 +395,15 @@ export class Channel {
     void this.#awaits(id, its);
     return "all";
   }
-  /** Those that run, by the ask: what each is called. */
-  readonly #running = new Map<string, string>();
+  /** Those that run, by the ask: what each is called, and when it has ended. */
+  readonly #running = new Map<string, { name: string; ended: Promise<unknown> }>();
   /** Tells what came of a command, once: also of one that an Ovis before this one began. */
   async #awaits(id: string, { name, call }: NonNullable<z.infer<typeof Kept>["commands"]>[string]): Promise<void> {
     if (this.#running.has(id)) return;
     const { run } = this.#known;
-    this.#running.set(id, name);
-    const ran = await new Runs(this.#run).over(name, () => this.#over);
+    const ended = new Runs(this.#run).over(name, () => this.#over);
+    this.#running.set(id, { name, ended });
+    const ran = await ended;
     this.#running.delete(id);
     if (ran === null || this.#known.run !== run) return;
     if (await this.#put(this.#voice.tells({ call }, ran.text, ran.isError), 0) !== "none") this.#keep({ commands: Object.fromEntries(Object.entries(this.#known.commands ?? {}).filter(([one]) => one !== id)) });
@@ -426,12 +427,14 @@ export class Channel {
     if (!this.#works && this.#asks.length === 0) return "all";
     const turn = this.#turns, end = Date.now() + STOP_MS;
     this.#isStopped = true;
-    for (const name of this.#running.values()) new Runs(this.#run).stop(name);
+    const commands = [...this.#running.values()], ended = Promise.all(commands.map((one) => one.ended)).then(() => true);
+    for (const { name } of commands) new Runs(this.#run).stop(name);
     try {
       for (const line of this.#voice.stops(crypto.randomUUID())) void this.#put(line, 0, access);
       this.#wake();
       while (this.#turns === turn && Date.now() < end && !this.#over) await Bun.sleep(WORKS_MS);
-      if (this.#turns !== turn) return "all";
+      // it is over once what it had run is
+      if (this.#turns !== turn) return await Promise.race([ended, Bun.sleep(Math.max(0, end - Date.now())).then(() => false)]) ? "all" : "part";
       if (this.#over) return "part";
       return await this.#clear().then(() => "all", () => this.#lives() ? "part" : "all");
     } finally { this.#isStopped = false; }
