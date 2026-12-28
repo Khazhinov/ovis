@@ -1956,10 +1956,13 @@ export const TERMINAL_WAYS: Ways = {
     await until(() => terminal.sizes.length > 0);
     await tap(canvas(page));
     await until(() => typing(page));
-    for (const [what, height] of [["the app first", 844], ["the page first", 844], ["half a screen", 600]] as const) {
+    const writes = (on: boolean): Promise<void> => page.locator("textarea.xterm-helper-textarea").evaluate((field, on) => { if (on) field.focus(); else field.blur(); }, on);
+    let without: number[] = [], measured = 0;
+    for (const [what, height, takes] of [["the app first", 844, 250], ["the page first", 844, 250], ["the page on its way first", 844, 250], ["with the buttons of the phone", 844, 290], ["half a screen", 600, 250]] as const) {
       await tall(height);
-      const without = await rows();
-      if (what === "the page first") { await tall(height - 250); await says(250); } else { await says(250); await tall(height - 250); }
+      if (measured !== height) [without, measured] = [await rows(), height];
+      if (what === "the page on its way first") { await writes(false); await tall(height - 100); await writes(true); }
+      if (what === "the page first") { await tall(height - 250); await says(takes); } else { await says(takes); await tall(height - 250); }
       await see(page.getByRole("button", { name: "Hide keyboard" }));
       const up = await rows();
       ok(up.every((n, at) => Math.abs(n - without[at]!) <= 1), `${what}: ${up.join()} rows with the keyboard up, and ${without.join()} without`);

@@ -7,6 +7,8 @@ import { terminalSettings as settings } from "./settings.ts";
 export const keyboard = new KeyboardControlStore();
 const OWNER = "terminal";
 const LEAST_PX = 120;
+/** Android's own buttons under the page, which go as the keyboard comes, are no higher. */
+const BUTTONS_PX = 56;
 const view = window.visualViewport;
 
 export const keyboardIsUp = (): boolean => keyboard.view(OWNER).direction === "hide";
@@ -40,8 +42,8 @@ const measure = (): void => {
   const turned = wasUp && types === true && before === undefined;
   least = turned ? Math.min(least, view.height) : Infinity;
   const native = said(), up = native === undefined ? hidden > LEAST_PX || (turned && view.height < least + LEAST_PX) : native > 0;
-  // the page may be told before it is made shorter or after that, and in half a screen that half is missing too
-  takes = !up ? 0 : native === undefined ? hidden : hidden > 0 ? Math.min(native, hidden) : native;
+  // the app counts its buttons in, which had their room before. Where the window lacks much less than that or more, it is not known as it is without a keyboard: it was measured on its way, or half a screen is gone
+  takes = !up ? 0 : native === undefined || (hidden <= native && native - hidden <= BUTTONS_PX) ? hidden : native;
   // one that comes up slowly makes the page a little shorter many times
   if (!up && !(types && before !== undefined && height < before)) whole.set(width, height);
   keyboard.measure(up);
