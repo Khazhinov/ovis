@@ -36,9 +36,15 @@ export class CollieList {
     this.#write({ ...this.#known, others: [...this.#known.others, row] });
     return row;
   }
-  change(id: string, about: About): void {
-    if (id === COLLIE) return this.#write({ ...this.#known, first: { ...this.#known.first, ...about } });
+  /** Answers what takes just this back again. */
+  change(id: string, about: About): () => void {
+    const before = this.about(id);
+    if (id === COLLIE) {
+      this.#write({ ...this.#known, first: { ...this.#known.first, ...about } });
+      return () => { this.#write({ ...this.#known, first: before }); };
+    }
     this.#put(id, about);
+    return () => { this.#put(id, { name: before!.name, about: before!.about, face: before!.face, agent: before!.agent }); };
   }
   turn(id: string, state: Row["state"]): void { this.#put(id, { state }); }
   /** One whose folders could not be made. */

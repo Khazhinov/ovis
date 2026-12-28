@@ -11,7 +11,7 @@ import { HAND_ON, Handed, TOOL } from "./hands.ts";
 import { writePrivate } from "./private.ts";
 import type { Runtime } from "./runtime.ts";
 import { isAllowed, same, suchOf } from "./such.ts";
-import { type Ask, Asked, type Call, type Missing, quoted, type Reply, type Speaks, type Voice } from "./speaks.ts";
+import { type Ask, Asked, type Call, type Missing, quoted, type Reply, type Speaks, USUAL_PLACES, type Voice } from "./speaks.ts";
 import { speaksOf } from "./speaks-all.ts";
 import { CLAUDE_SPEAKS } from "./speaks-claude.ts";
 import { begin } from "./work.ts";
@@ -618,7 +618,7 @@ export class Channel {
     const { id, places, signedIn } = this.program, { run } = this.#known;
     for (const [name, text] of Object.entries(files)) writePrivate(join(this.#run, name), text);
     writePrivate(join(this.#run, "start"), `export D=${quoted(this.#run)}
-PATH=${["$PATH", ...places].join(":")}:/usr/local/bin:/opt/homebrew/bin
+PATH=${["$PATH", ...places, ...USUAL_PLACES].join(":")}
 not() { printf '{"type":"ovis","why":"%s"}\\n' "$1" > "$D/0"; exit; }
 command -v ${id} > /dev/null || not not_installed
 ${signedIn} < /dev/null > /dev/null 2>&1 || not signed_out
