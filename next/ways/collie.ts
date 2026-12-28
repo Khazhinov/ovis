@@ -481,9 +481,13 @@ const WAYS: Way[] = [
     // what goes through that in WebKit nobody here holds back
     await page.addInitScript("delete Navigator.prototype.serviceWorker");
     step("Collie is opened"); await openCollie(walk);
-    step("nobody is signed in with Codex"); file("codex-signed-out"); await page.getByRole("button", { name: "새 콜리", exact: true }).click();
+    step("the PC has not said yet which agents it has"); file("codex-signed-out"); const tells = Promise.withResolvers<void>(), all = /\/v1\/collies$/; await page.route(all, async (route) => { await tells.promise; await route.continue(); });
+    await page.getByRole("button", { name: "새 콜리", exact: true }).click(); await see(made, "the window"); await made.getByLabel("이름").fill("너무 이른 이름"); await made.getByLabel("이름").press("Enter");
+    same("Whether one can be made before that", await made.getByRole("button", { name: "만들기" }).isEnabled(), false); tells.resolve();
+    step("nobody is signed in with Codex");
     await see(made.getByText("이 PC에서 로그인 필요"), "why Codex cannot be taken");
     same("Whether each can be taken, and is", await Promise.all(["Claude", "Codex"].map(async (name) => [await agent(name).isEnabled(), await agent(name).isChecked()])), [[true, true], [false, false]]);
+    same("Collies that were made too early", readdirSync(ovis.home).includes("ovis-collies"), false); await page.unroute(all);
     await page.keyboard.press("Escape"); await gone(made, "the window"); rmSync(join(ovis.home, "codex-signed-out"));
     step("one is made with Codex"); await page.getByRole("button", { name: "새 콜리", exact: true }).click();
     await made.getByLabel("이름").fill("코덱스 담당"); await see(made.getByText("Codex", { exact: true }), "Codex to choose"); await agent("Codex").check({ force: true });
