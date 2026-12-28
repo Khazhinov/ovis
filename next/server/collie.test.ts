@@ -248,7 +248,7 @@ runs("begins what was handed on once, however often that is read, asks for it in
   program.notes({ called: { one: { text: "" }, two: null, three: { text: "There is no claude on this PC", isError: true } }, allows: "all", turn: 1, news: true });
   const next = new Collie(runtimeOf([program.called(), program.home]), program.place);
   open.push(() => next.stop());
-  next.hands(async ({ text }) => { called.push(text); return "w9:p2"; });
+  next.hands(async ({ text }) => { called.push(text); return { pane: "w9:p2", told: true }; });
   program.says(call("two"), call("three"), program.asks("a", "mcp__ovis__hand_on", { name: "Shop", agent: "codex", work: "Mend it" }), program.asks("b", "Bash", { command: "rm -r build" }));
   // it reads again what was said before, and says no to the same
   const later = await program.hears(6);

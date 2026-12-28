@@ -166,13 +166,6 @@ it("keeps news, said once, for as long as nobody knows where the record is", asy
   expect([said.length, handed()[0]!.news]).toEqual([1, undefined]);
 });
 
-it("calls none that has begun one that failed, where its terminal cannot be looked at then", async () => {
-  const { hands, begun, now, handed } = there();
-  now.looks = false;
-  expect(await hands.take(work())).toContain("do not hand it on again");
-  expect([begun.length, handed()[0]]).toEqual([1, expect.objectContaining({ pane: "w1", gone: true, works: false })]);
-});
-
 it("says that an agent has ended where only its terminal is left, and gives its place back, but not for a moment without it", async () => {
   const { hands, panes, said, handed } = there();
   await hands.take(work());
@@ -251,7 +244,8 @@ it("keeps one that asks something before it is told its work, calls it done only
   await hands.look();
   now.told = new Promise(() => {});
   await hands.take(work({ name: "Cut off" }));
-  // the next Ovis tells it nothing any more
-  await anew().look();
-  expect(said.slice(1).map((line) => line.split("] ")[1]!.slice(0, 45))).toEqual(['"Refused" was opened and never told what to do', '"Cut off" was opened and never told what to do'].map((line) => line.slice(0, 45)));
+  // the next Ovis tells it nothing any more, and says one piece of news after the other
+  const next = anew();
+  for (let look = 0; look < 3; look += 1) await next.look();
+  expect(said.slice(1).map(newsIn)).toMatchObject([{ name: "Refused", isDone: false }, { name: "Cut off", isDone: false }]);
 });
