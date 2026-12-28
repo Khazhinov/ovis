@@ -16,7 +16,7 @@ const ASKED = new Set(("sudo doas su pkexec ssh scp sftp rsync curl wget nc ncat
   + "keyctl secret-tool pwsafe bw lpass vault doppler sops age gopass kwallet-query certutil stripe paypal chown chgrp install setfacl ssh-keygen ssh-add docker podman systemctl launchctl service crontab at kill pkill killall dd mkfs mount umount shutdown reboot halt open xdg-open osascript claude codex agy gemini omo tmux screen herdr herdr-core ovis psql mysql redis-cli").split(" "));
 /** These run another command, or change what the next ones mean: what that is nobody reads here. */
 const HIDES = new Set("if then else elif fi for while until do done case esac select in function coproc repeat foreach end noglob nocorrect hash enable type autoload zmodload emulate disown jobs fg bg wait exit return break continue shift read mapfile printenv sh bash zsh fish dash ksh csh tcsh eval exec source . env xargs nohup time timeout nice ionice setsid watch parallel command builtin trap alias unalias export set unset shopt function coproc script expect awk gawk mawk busybox perl ruby php lua osascript pwsh powershell cmd find fd entr direnv nix-shell chroot unshare strace gdb".split(" "));
-const isSent = /(?:^|[:_\-./])(?:push|publish|unpublish|deploy|release|ship|upload|submit|login|logout|adduser|whoami|token|pay|payments?|charge|transfer|buy|checkout-session|send|mail|post|tweet|sync-up|secrets?|credentials?|auth|exec|dlx|x)(?:$|[:_\-./])/i;
+const isSent = /(?:^|[^a-z])(?:push|publish|unpublish|deploy|release|ship|upload|submit|login|logout|adduser|whoami|token|pay|payments?|charge|transfer|buy|checkout-session|send|mail|post|tweet|sync-up|secrets?|credentials?|auth|exec|dlx|x)(?:$|[^a-z])/i;
 /** What these do is said by their first word, or by the two where the first is one of `RUNS`. */
 const VERBS = new Set("git npm pnpm yarn bun deno cargo go uv poetry pip pip3 pipenv rustup gradle gradlew mvn dotnet swift composer bundle mix flutter dart turbo nx just task hatch rye pdm conda brew apt apt-get dnf pacman".split(" ")), RUNS = new Set(["run", "run-script", "tool", "compose", "workspace"]);
 /** They run a file that is named to them. */
@@ -234,12 +234,12 @@ function doesOf([first, ...rest]: readonly Word[], folder: string, isFed: boolea
   if (FILES.has(name) && (isFed || !verb || verb.startsWith("-")) && !/^--(?:test|check|version)$/.test(verb)) return null;
   if (!VERBS.has(name) && !FILES.has(name)) {
     // a word that is no file may be what it is to do
-    const does = /^[a-z][a-z:-]*$/.test(verb) && !existsSync(resolve(folder, verb)) ? verb : "";
-    return isSent.test(name) || isSent.test(does) ? null : does ? `${program} ${does}` : program;
+    const does = /^[^-./][^/.]*$/.test(verb) && !existsSync(resolve(folder, verb)) ? verb : "";
+    return isSent.test(name) || isSent.test(does.replace(/([a-z])([A-Z])/g, "$1-$2")) ? null : does ? `${program} ${does}` : program;
   }
   // an option before the verb may be a setting that runs something
   if (!verb || (verb.startsWith("-") && !/^--(?:test|check|version)$/.test(verb)) || isSent.test(verb)) return null;
-  if (args.some((arg) => /^(?:-g|--global|--user|--system|--location=global)$/.test(arg)) && FETCHES.has(verb)) return null;
+  if (args.some((arg) => /^(?:-[a-zA-Z]*g[a-zA-Z]*|--(?:global|user|system|location|prefix|root|target|break-system-packages)(?:=.*)?)$/.test(arg)) && FETCHES.has(verb)) return null;
   if (name === "git") return !GIT_OWN.has(verb) || GIT_ASKED.has(verb) || args.some((arg) => GIT_HIDES.test(arg)) || (verb === "reset" && args.includes("--hard")) || (verb === "clean") ? null : `git ${verb}`;
   // a file that is run is the thing itself: another one of the folder is no other
   if (FILES.has(name) && /[./]/.test(verb)) return name;
