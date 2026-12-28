@@ -934,6 +934,35 @@ it("reports an unavailable CLI instead of opening a dead sign-in tab", async () 
   expect((await response.json()).error.code).toBe("cli_unavailable");
 });
 
+it.skipIf(process.platform === "win32")("signs in with a CLI that was installed after this server started, on the PATH where it was found", async () => {
+  const home = mkdtempSync(join(root, "later-"));
+  const found = join(home, "found");
+  mkdirSync(found);
+  // what runs it lies on that PATH alone, as nvm's node does
+  writeFileSync(join(found, "runs-it"), '#!/bin/sh\nexec /bin/sh "$@"\n', { mode: 0o755 });
+  writeFileSync(join(found, "claude"), `#!/usr/bin/env runs-it
+if [ "$2" = --help ]; then echo login; exit 0; fi
+printf '%s\\n' "$*" "$PATH" "\${TEST_LOGIN_SECRET-none}" > "$HOME/ran"
+`, { mode: 0o755 });
+  const path = [found, "/usr/bin", "/bin"].join(":");
+  const asked: string[] = [];
+  const local = new UsageLoginService(home, { PATH: "", TEST_LOGIN_SECRET: "fixture-secret" }, { ...ctx, home, find: async (command) => {
+    asked.push(command);
+    return command === "claude" ? { executable: join(found, "claude"), path } : null;
+  } });
+  const login = (body: object) => local.handle(new Request("http://localhost/api/usage/login", { method: "POST", body: JSON.stringify(body) }), undefined, "owner");
+  const response = await login({ provider: "claude", default: true, follow: true });
+  expect(response.status).toBe(200);
+  const { login_id: id } = await response.json() as { login_id: string };
+  await loginEvent(local.settled(id));
+  expect(readFileSync(join(home, "ran"), "utf8")).toBe(`auth login\n${path}\nnone\n`);
+  const listed: { providers: { id: string; installed: boolean }[] } = await (await local.handle(new Request("http://localhost/api/usage/login?providers=claude,codex"))).json();
+  expect(listed.providers.map(({ id, installed }) => [id, installed])).toEqual([["claude", true], ["codex", false]]);
+  // one that is nowhere is still not there
+  expect((await (await login({ provider: "codex", default: true, follow: true })).json()).error.code).toBe("cli_unavailable");
+  expect(asked).toEqual(["claude", "claude", "codex", "codex"]);
+});
+
 it("omits device auth when the installed Grok help does not list it", async () => {
   const local = new UsageLoginService(root, { PATH: bin, TEST_LOGIN_NO_DEVICE: "1" }, ctx);
   const signal = Promise.withResolvers<void>();
