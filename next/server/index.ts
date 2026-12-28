@@ -316,15 +316,18 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
   collie?.hands(async ({ name, agent, folder: place, text }) => {
     const never = new AbortController().signal, first = { request: crypto.randomUUID(), text };
     const went: Parameters<Tells["went"]>[1][] = [];
-    // of before it is opened: in the next one its pane and its terminal may be another agent's
-    const run = host?.run();
+    // in the next one its pane and its terminal may be another agent's
+    const before = host?.run();
     const pane = await begin(inOrder, { do: "new_workspace", folder: place, name, start: { agent, first } }, turns, never, asking(folder, (one) => host?.asks?.(one) ?? true), { place: firstsIn, went: (_, how) => void went.push(how) });
     void list.news();
     if (!pane) throw new Error("No terminal was opened for it.");
+    const run = host?.run() ?? before;
     /** The terminal in the pane, null where that is gone and undefined where it cannot be seen now. */
     const termNow = (): Promise<string | null | undefined> => runtime.read().then(({ panes }) => panes.find(({ id }) => id === pane)?.term ?? null, () => undefined);
     let term = await termNow();
     for (let look = 0; look < 5 && term === undefined && !isOver; look += 1) { await Bun.sleep(ASKED_MS); term = await termNow(); }
+    // started anew while it was being opened: nobody knows in which of the two it is
+    if (before !== undefined && run !== before) term = null;
     const opened = { pane, ...term && { term }, ...run !== undefined && { run } };
     if (went.includes("told")) { talk.begun(first.request, true); return { ...opened, told: true }; }
     /** What it asks first, as whether to trust the folder, is the person's to answer: it is told once that is gone. */

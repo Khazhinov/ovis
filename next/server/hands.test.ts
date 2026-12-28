@@ -15,9 +15,9 @@ function there() {
   for (const folder of [home, state, shop]) mkdirSync(folder);
   const panes = new Map<string, { id: string; term: string; status: string; agent: { id: string } | null }>(), begun: { name: string; folder: string; text: string }[] = [], said: string[] = [];
   let handed: readonly Handed[] = [], isFree = true, session: string | null = "one";
-  const now = { hears: true, writes: true, reads: true, looks: true, knows: true, says: "Two drafts are there.", told: true as true | Promise<boolean>, run: undefined as string | undefined };
+  const now = { hears: true, writes: true, reads: true, looks: true, knows: true, says: "Two drafts are there.", told: true as true | Promise<boolean>, run: undefined as string | undefined, reading: () => {} };
   const anew = (): Hands => {
-    const hands = new Hands({ read: async () => { if (!now.looks) throw new Error("herdr is not there"); return { panes: [...panes.values()] }; } } as unknown as Runtime, { last: async () => ({ entries: [{ type: "text", text: now.says }] }) } as unknown as Pick<Chats, "last">, {
+    const hands = new Hands({ read: async () => { if (!now.looks) throw new Error("herdr is not there"); return { panes: [...panes.values()] }; } } as unknown as Runtime, { last: async () => { now.reading(); return { entries: [{ type: "text", text: now.says }] }; } } as unknown as Pick<Chats, "last">, {
       home, closed: [state], session: () => session, record: async () => now.knows ? record : undefined, isFree: () => isFree, handed: () => handed, keep: (next) => { if (now.writes) handed = next; return now.writes; }, note: (next) => { handed = next; },
       number: () => crypto.randomUUID().replaceAll("-", "").slice(0, 16), say: async (text) => { if (!now.hears) return false; said.push(text); if (now.reads) appendFileSync(record, `${JSON.stringify({ content: text })}\n`); return true; },
     });
@@ -105,6 +105,15 @@ it("takes an agent for its own only in the run of the runtime that it was begun 
   for (let n = 0; n < 4; n += 1) await next.look();
   expect(said.toSorted()).toEqual([expect.stringMatching(/"(Asks first|Homepage)" is gone: the terminals of this PC were started anew/), expect.stringMatching(/"(Asks first|Homepage)" is gone: the terminals of this PC were started anew/)]);
   expect(handed().map(({ gone }) => gone)).toEqual([true, true]);
+  // it is started anew while the last words are read, which are another one's then
+  now.told = true;
+  await next.take(work({ name: "Late" }));
+  panes.get("w3")!.status = "done";
+  now.reading = () => { now.run = "third"; };
+  await next.look();
+  expect(said).toHaveLength(2);
+  await next.look();
+  expect(said.at(-1)).toContain('"Late" is gone: the terminals of this PC were started anew');
 });
 
 it("takes another terminal in the same place for none of its own, and four at once for enough", async () => {
