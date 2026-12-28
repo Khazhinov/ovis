@@ -583,8 +583,9 @@ sh -c 'echo $$ > "$D/pid"; exec ${id} "$@"' ${id} ${args} <> "$D/in" 2> "$D/err"
   /** Lets nothing go to one that has a tool which Ovis does not know, or of which nobody could count them. */
   async #counted(counts: ReturnType<Speaks["start"]>["counts"], end: number, access: AbortSignal): Promise<Missing | null> {
     if (!counts) return null;
-    const late = Promise.withResolvers<null>(), timer = setTimeout(() => late.resolve(null), Math.max(0, end - Date.now()));
-    const more = await Promise.race([counts.found, late.promise]).finally(() => clearTimeout(timer));
+    const late = Promise.withResolvers<null>(), ends = (): void => late.resolve(null), timer = setTimeout(ends, Math.max(0, end - Date.now()));
+    access.addEventListener("abort", ends, { once: true });
+    const more = await Promise.race([counts.found, late.promise]).finally(() => { clearTimeout(timer); access.removeEventListener("abort", ends); });
     access.throwIfAborted();
     if (more?.length === 0) { this.#keep({ counted: this.#known.run }); return null; }
     console.error(more ? `Collie does not start: ${this.program.id} has tools that Ovis does not know: ${more.join(", ")}` : `Collie does not start: ${this.program.id} told nobody which tools it has`);
