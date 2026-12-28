@@ -150,6 +150,10 @@ const PROGRAMS: Readonly<Record<string, Table>> = {
   pytest: { "-": "-q|-qq|-x|-v|-vv|-s|-k|-m|--lf|--ff|--maxfail=\\d+|--tb=\\w+|--durations=\\d+" }, ruff: { check: ":--fix", format: ":--check" }, mypy: { "-": "--strict" }, pyright: { "-": "" }, black: { "-": "-q:--check" }, isort: { "-": "-q:--check|--check-only" },
   gofmt: { "-": "-s:-l|-w" }, rustfmt: { "-": ":--check" }, shellcheck: { "-": "-x" }, shfmt: { "-": "-i:-l|-w" },
 };
+/** Options by which a program says more or less, and does the same. */
+const SHOWS = /^(?:-q|-qq|-v|-vv|-s|--quiet|--silent|--pretty|--listFiles|--json|--no-audit|--no-fund|--tb=\w+|--durations=\d+|--max-warnings=\d+)$/;
+/** And those that surely have no value behind them. */
+const ALONE = /^(?:-q|-qq|-v|-vv|-s|-x|-b|-w|-l|--(?:quiet|silent|pretty|json|check|write|fix|noEmit|build|cache|run|coverage|bail|release|list-different|strict))$/;
 /** Of these each word is one more thing to do. */
 const TASKS = words("make gmake gradle gradlew mvn turbo nx just task mix");
 /** They run a file that is named to them: the yes is for that file. */
@@ -211,8 +215,8 @@ function doesOf([first, ...rest]: readonly Word[], folder: string, root: string,
   const program = first?.text ?? "", args = rest.map(({ text }) => text);
   if (!rest.every((word) => staysIn(word, folder) && !isClosed(resolve(folder, word.text))) || args.some((arg) => (arg.includes(":") && !/^\w[\w:-]*$/.test(arg)) || /* what a program makes several names of may be `..` then */ /[{}()[\]]/.test(arg)) || rest.flatMap(readings).some((one) => !/\s/.test(one) && isGuide(from(resolve(folder, one), root)))) return null;
   const options = args.filter((arg) => arg.startsWith("-")), plain = args.filter((arg) => !arg.startsWith("-"));
-  /** Words that are no file or folder there say what is to be done, or with what: with another one it is another thing. Each with the option that it may be the value of. */
-  const says = (from: number): string[] => args.flatMap((arg, i) => arg.startsWith("-") || i < from || isThere(resolve(folder, arg)) || arg === "./..." ? [] : args[i - 1]?.startsWith("-") ? [`${args[i - 1]} ${arg}`] : [arg]);
+  /** All that is said to it but files and folders there, and options of which nothing but its own words depends: with another one it is another thing. What stands behind an option may be its value, however it is called. */
+  const says = (from: number): string[] => args.filter((arg, i) => i >= from && (arg.startsWith("-") ? !SHOWS.test(arg) : (args[i - 1]?.startsWith("-") === true && !ALONE.test(args[i - 1]!)) || (!isThere(resolve(folder, arg)) && arg !== "./...")));
   /** A file of the folder that is run: which one, by its whole place, as another folder may have one that is called so. */
   const file = (text: string): string | null => { const place = placeIn(text, folder); return /[./]/.test(text) && place !== null && isIn(place, root) && isThere(place) && !isFolder(place) && !isClosed(place) && !isGuide(from(place, root)) && !isSent(text) ? place : null; };
   if (program.includes("/")) { const own = file(program); return own === null || options.length > 0 || plain.some(isSent) ? null : [own, ...args].join(" "); }
@@ -235,7 +239,7 @@ function doesOf([first, ...rest]: readonly Word[], folder: string, root: string,
   if (program.startsWith("ts") && plain.some((arg) => /\.json$/i.test(arg))) return null;
   // without one of these they print all that they are given
   if (["prettier", "gofmt", "shfmt"].includes(program) && marks.length === 0) return null;
-  if (table !== NODE) return [program, ...key === "-" ? [] : [key], ...marks.filter((mark) => !says(0).some((one) => one.startsWith(`${mark} `))), ...says(key === "-" ? 0 : 1)].join(" ");
+  if (table !== NODE) return [program, ...key === "-" ? [] : [key], ...says(key === "-" ? 0 : 1)].join(" ");
   // what is brought by its name is another thing each time
   if (/^(?:install|i|ci)$/.test(key) && plain.length > 1) return null;
   if (key !== "run" && key !== "run-script") return plain.slice(1).some((arg) => !/[./]/.test(arg) && isSent(arg)) ? null : [program, verb, ...says(1)].join(" ");
