@@ -1,4 +1,4 @@
-import { Plus } from "lucide-react";
+import { Check, LoaderCircle, Plus } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { COLLIE, type Status } from "../../protocol/v1-first.ts";
 import { later } from "../later.ts";
@@ -11,10 +11,10 @@ import { openIn, type Place, ROW, SMALL, troubleIn } from "./rows.tsx";
 
 const useWindow = later(() => import("./collie-window.tsx"));
 const WORDS = {
-  en: { halves: "What the list shows", work: "Work", anew: "New Collie", unread: (pc: string | null) => `Not every Collie${pc === null ? "" : ` on ${pc}`} can be read now. Nothing of theirs is lost.`, now: { working: "Working", blocked: "Waits for you", done: "Has answered", idle: "", unknown: "" } satisfies Record<Status, string> },
-  ja: { halves: "一覧に表示するもの", work: "作業", anew: "新しいコリー", unread: (pc: string | null) => `${pc === null ? "" : `${pc} の`}今は読み取れないコリーがいます。何も失われていません。`, now: { working: "作業中", blocked: "応答待ち", done: "返事あり", idle: "", unknown: "" } satisfies Record<Status, string> },
-  zh: { halves: "列表显示的内容", work: "工作", anew: "新柯利", unread: (pc: string | null) => `${pc === null ? "" : `${pc} 上的`}有柯利现在无法读取。没有丢失任何内容。`, now: { working: "工作中", blocked: "需回应", done: "已回复", idle: "", unknown: "" } satisfies Record<Status, string> },
-  ko: { halves: "목록에 보일 것", work: "작업", anew: "새 콜리", unread: (pc: string | null) => `${pc === null ? "" : `${pc}의 `}지금은 읽을 수 없는 콜리가 있어요. 잃은 것은 없어요.`, now: { working: "일하는 중", blocked: "답을 기다려요", done: "답했어요", idle: "", unknown: "" } },
+  en: { halves: "What the list shows", needs: "Needs your yes", asked: "Asks you something", work: "Work", anew: "New Collie", unread: (pc: string | null) => `Not every Collie${pc === null ? "" : ` on ${pc}`} can be read now. Nothing of theirs is lost.`, now: { working: "Working", blocked: "Waits for you", done: "Has answered", idle: "", unknown: "" } satisfies Record<Status, string> },
+  ja: { halves: "一覧に表示するもの", needs: "許可が必要", asked: "質問が届きました", work: "作業", anew: "新しいコリー", unread: (pc: string | null) => `${pc === null ? "" : `${pc} の`}今は読み取れないコリーがいます。何も失われていません。`, now: { working: "作業中", blocked: "応答待ち", done: "返事あり", idle: "", unknown: "" } satisfies Record<Status, string> },
+  zh: { halves: "列表显示的内容", needs: "需要许可", asked: "有问题", work: "工作", anew: "新柯利", unread: (pc: string | null) => `${pc === null ? "" : `${pc} 上的`}有柯利现在无法读取。没有丢失任何内容。`, now: { working: "工作中", blocked: "需回应", done: "已回复", idle: "", unknown: "" } satisfies Record<Status, string> },
+  ko: { halves: "목록에 보일 것", needs: "허락 필요", asked: "질문 도착", work: "작업", anew: "새 콜리", unread: (pc: string | null) => `${pc === null ? "" : `${pc}의 `}지금은 읽을 수 없는 콜리가 있어요. 잃은 것은 없어요.`, now: { working: "일하는 중", blocked: "답을 기다려요", done: "답했어요", idle: "", unknown: "" } },
 }[language];
 const ICON = <Mark agent={{ id: COLLIE, name: t.collie }} size={16} />;
 
@@ -34,13 +34,16 @@ export function Collies({ pcs, collies, sent, statusOf, chosen }: { pcs: readonl
   const open = collies.filter((pc) => { const its = paneOf(pc, COLLIE)?.collie; return isOn(pc) && canBegin(pcs, pc) && its && !its.unread; }), unread = collies.filter((pc) => { const its = paneOf(pc, COLLIE)?.collie; return its?.unread || its?.lost; });
   const row = ({ pc, pane, status }: typeof all[number]): ReactNode => {
     const place = { pc, pane }, away = isAway(pcs, pc), trouble = troubleIn(sent, place), question = questionIn(pc, pane.id), asks = status === "blocked" && question ? (question.about ?? question.text).split("\n")[0] : undefined;
-    const now = trouble ? t.notHandedOver : openIn(sent, place) ? t.unsent : away ? t.connection.lost : pane.failed ? t.stopped : WORDS.now[status], under = asks ?? (narrow ? pane.said ?? pane.collie?.about : undefined);
+    const word = trouble ? t.notHandedOver : openIn(sent, place) ? t.unsent : away ? t.connection.lost : pane.failed ? t.stopped : null, under = asks ?? (narrow ? pane.said ?? pane.collie?.about : undefined), needs = trouble || status === "blocked";
+    // a word where somebody is to do something, else a sign
+    const sign = word === null && status === "working" ? <LoaderCircle size={13} className="animate-spin text-working motion-reduce:animate-none" /> : word === null && status === "done" ? <Check size={15} className="text-done" /> : null;
+    const now = word ?? (status === "blocked" && question ? question.tool ? WORDS.needs : WORDS.asked : WORDS.now[status]);
     return <li key={`${pc.address}|${pane.id}`}><a href={linkTo(pc, pane.id)} aria-current={chosen === `${pc.address}|${pane.id}` ? "page" : undefined} title={pane.collie?.about || undefined}
-      className={`${ROW} min-h-9 py-1 text-text hover:bg-row-hover aria-[current]:bg-row aria-[current]:font-semibold aria-[current]:text-strong touch:min-h-14 ${away ? "opacity-60" : ""}`}>
-      <Mark agent={pane.agent} size={narrow ? 30 : 22} />
-      <span className="min-w-0 flex-1"><span className="flex items-baseline gap-2"><span className="min-w-0 flex-1 truncate">{pane.title}{many && <small className={`${SMALL} text-dim`}> {pc.name}</small>}</span>
-        {now && <small className={`flex-none ${SMALL} ${trouble || status === "blocked" ? "text-blocked" : "text-dim"}`}>{now}</small>}</span>
-        {under && <small className={`block truncate ${SMALL} text-dim`}>{under}</small>}</span>
+      className={`${ROW} min-h-9 py-1 hover:bg-row-hover aria-[current]:bg-row aria-[current]:font-semibold aria-[current]:text-strong touch:min-h-15 ${needs || narrow ? "text-strong" : "text-dim"} ${needs ? "font-semibold" : "font-medium"} ${away ? "opacity-60" : ""}`}>
+      <Mark agent={pane.agent} size={narrow ? 32 : 22} />
+      <span className="min-w-0 flex-1"><span className="flex items-center gap-2"><span className="min-w-0 flex-1 truncate">{pane.title}{many && <small className={`${SMALL} text-dim`}> {pc.name}</small>}</span>
+        {sign ? <span className="flex-none">{sign}<span className="sr-only">{now}</span></span> : now && <small className={`flex flex-none items-center gap-1.5 ${SMALL} ${needs ? "text-blocked" : "text-dim"}`}>{needs && <i aria-hidden className="size-1.5 rounded-full bg-blocked" />}{now}</small>}</span>
+        {under && <small className={`block truncate font-normal ${SMALL} text-dim`}>{under}</small>}</span>
     </a></li>;
   };
   return <>

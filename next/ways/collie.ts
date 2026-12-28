@@ -415,7 +415,8 @@ const WAYS: Way[] = [
     step("the first one is told something"); await answersStill(walk, "첫째에게");
     step("a new one is made"); await page.getByRole("button", { name: "새 콜리", exact: true }).click();
     const made = page.getByRole("dialog", { name: "새 콜리" });
-    await made.getByLabel("이름").fill("홈페이지 담당"); await made.getByLabel("하는 일").fill("가게 홈페이지와 메뉴판을 돌봐요");
+    await made.getByRole("button", { name: "가계부 정리" }).click(); same("The name that was chosen", await made.getByLabel("이름").inputValue(), "가계부 정리"); await made.getByLabel("회색").check({ force: true });
+    await made.getByLabel("이름").fill("홈페이지 담당"); await made.getByLabel("맡길 일").fill("가게 홈페이지와 메뉴판을 돌봐요");
     await shot("new-pc");
     await made.getByRole("button", { name: "만들기" }).click();
     await see(main(page).locator("header").getByText("홈페이지 담당"), "its name over its chat");
@@ -438,8 +439,8 @@ const WAYS: Way[] = [
     await dogs("홈페이지 담당").click();
     await (await asked(walk, "rm -r build"))(YES);
     await see(words(page, "허락을 받아 지웠습니다."), "what it says after Yes");
-    step("it gets another name"); await main(page).getByRole("button", { name: "더 보기", exact: true }).click(); await page.getByRole("menuitem", { name: "이름, 하는 일, 얼굴" }).click();
-    const change = page.getByRole("dialog", { name: "이름, 하는 일, 얼굴" });
+    step("it gets another name"); await main(page).getByRole("button", { name: "더 보기", exact: true }).click(); await page.getByRole("menuitem", { name: "이름, 맡길 일, 얼굴" }).click();
+    const change = page.getByRole("dialog", { name: "이름, 맡길 일, 얼굴" });
     await change.getByLabel("이름").fill("가게 담당"); await change.getByRole("button", { name: "저장" }).click();
     await see(dogs("가게 담당"), "its other name in the list");
     step("it is put away"); await main(page).getByRole("button", { name: "더 보기", exact: true }).click(); await page.getByRole("menuitem", { name: "치우기…" }).click();
