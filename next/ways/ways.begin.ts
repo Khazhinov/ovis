@@ -241,10 +241,29 @@ export const BEGIN_WAYS: Ways = {
     await why(other).getByRole("button", { name: "Open terminal" }).click();
     await until(() => path(other) === "/pane/count/terminal");
     await other.goBack();
-    // another try from there is seen here as well
+    await see(why(other));
+    // what the PC says of the first one is no word on another try, where it comes after the press, or after the answer to that
+    const looks = async (): Promise<() => void> => { const asked = other.waitForRequest(/\/api\/agent-catalog$/), answers = pc.hold(/^agent-catalog$/); await asked; return answers; }, begins = pc.hold(/^agent-catalog\/install$/);
+    const first = await looks();
     await button(other, "Try installing Claude Code again").click();
+    first();
+    await until(() => pc.installs.length === 2);
+    // nor while the PC still opens a terminal for that
+    await other.waitForRequest(/\/api\/agent-catalog$/).then((request) => request.response());
+    const second = await looks();
+    await see(button(other, "Installing Claude Code…"));
+    equal(await why(other).count(), 0);
+    begins();
+    await see(button(other, "Installing Claude Code… Open terminal"));
+    pc.begun = { claude: { pane_id: "count", ended: true } };
+    second();
+    await Bun.sleep(300);
+    equal(await why(other).count(), 0);
+    // that one is seen here as well, and that it ended too
+    pc.begun = { claude: { pane_id: "count", ended: false } };
     for (const each of [page, other]) await see(place(each).getByRole("heading", { name: "Installing Claude Code…", level: 1 }));
-    deepEqual(pc.installs, ["claude", "claude"]);
+    pc.begun = { claude: { pane_id: "count", ended: true } };
+    for (const each of [page, other]) await see(why(each));
     closes(pc);
     for (const each of [page, other]) { await see(button(each, "Install Claude Code")); await see(none(each)); equal(await place(each).getByRole("alert").count(), 0); }
     // what somebody puts right in the terminal itself is known here
