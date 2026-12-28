@@ -66,7 +66,8 @@ const withHalves = (records: Records, channel: Channel): Records => ({
 function strays(others: Others): string[] {
   let ids: string[];
   try { ids = readdirSync(others.homes).filter((id) => id !== COLLIE && isCollie(id)); } catch { return []; }
-  return ids.flatMap((id) => nameIn(others.make(id).folder) ?? []);
+  // one that is a file or a link is no Collie, and keeps the first one from nothing
+  return ids.flatMap((id) => { try { return nameIn(others.make(id).folder) ?? []; } catch { return []; } });
 }
 
 /** One Collie: Claude without a screen (./channel.ts), with a folder, a memory and conversations of its own, and what it handed to other agents. `id`: that of its pane. */
@@ -84,7 +85,7 @@ class Collie {
       return channel.follow((what) => { if (what === "words") hear(channel.words); });
     } };
     this.hands = new Hands(own, chats, {
-      home: place.home, beside, atWork, get closed() { return [...place.closed, ...place.others?.now() ?? []]; }, session: () => channel.session, record: async () => (await this.find()).chat?.record, isFree: () => channel.isFree, handed: () => channel.handed, keep: (handed) => channel.hands(handed), note: (handed) => channel.noteHands(handed),
+      home: place.home, beside, atWork, get closed() { return [...place.closed, ...place.others ? [place.others.homes, ...place.others.now()] : []]; }, session: () => channel.session, record: async () => (await this.find()).chat?.record, isFree: () => channel.isFree, handed: () => channel.handed, keep: (handed) => channel.hands(handed), note: (handed) => channel.noteHands(handed),
       number: () => channel.number(),
       say: async (text, conversation) => { const went = await channel.say(text, undefined, conversation, true); return went === "all" || went === "part"; },
     });
@@ -256,12 +257,22 @@ export class Collies {
     // an Ovis before this one had begun with that, and where it did not go it is tried again
     const left = [...this.#leaving].find(([{ id: own }]) => own === id);
     if (left) await left[1].catch(() => this.#leaves(left[0]));
+    // what it handed on goes on, and nobody would hear what came of it
+    if (one?.channel.handed.some(({ works, gone }) => works && !gone)) return "working";
     return (one && await this.#end(one)) ?? this.#away(row);
   }
   /** Those that were put away, the last first. */
   get away(): PutAway[] { return (this.#list?.others ?? []).filter(({ id, state }) => (state === "away" || state === "gone") && !this.#all.has(id)).toReversed().map((row) => this.#away(row)); }
   #away({ id, name }: Row): PutAway { return { id, name, folder: this.others!.home(id) }; }
-  async #end(one: Collie, now = false): Promise<"working" | "question" | null> {
+  #end(one: Collie, now = false): Promise<"working" | "question" | null> {
+    const over = this.#ends(one, now);
+    this.#ending.add(over);
+    void over.catch(() => {}).finally(() => this.#ending.delete(over));
+    return over;
+  }
+  /** Those that are being ended, each of which writes into the list last of all. */
+  readonly #ending = new Set<Promise<unknown>>();
+  async #ends(one: Collie, now: boolean): Promise<"working" | "question" | null> {
     let isBegun = false;
     try {
       const busy = await one.channel.leave({ now, begins: () => { this.#list!.turn(one.id, "away"); isBegun = true; } });
@@ -293,7 +304,7 @@ export class Collies {
   /** Calls `changed` whenever the pane of one has another status, or name, and whenever there is one more or less. */
   follow(changed: () => void): () => void { this.#readers.add(changed); return () => { this.#readers.delete(changed); }; }
   /** Ends nothing that they do: they go on without Ovis, and the next one finds them, once this one writes nothing any more. */
-  async stop(): Promise<void> { await Promise.all([...this.#all.values(), ...this.#leaving.keys()].map(({ hands, channel }) => { hands.end(); return channel.close(); })); this.leave(); }
+  async stop(): Promise<void> { await Promise.all([...this.#all.values(), ...this.#leaving.keys()].map(({ hands, channel }) => { hands.end(); return channel.close(); })); await Promise.allSettled(this.#ending); this.leave(); }
 }
 /** The Collie whose pane that is; undefined for any other pane. */
 type Of = (pane: string) => Collie | undefined;
