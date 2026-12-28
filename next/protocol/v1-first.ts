@@ -148,8 +148,8 @@ export const isCollie = (id: string): boolean => id === COLLIE || /^collie-[0-9a
 export const Allows = z.enum(["ask", "small", "all"]);
 export type Allows = z.infer<typeof Allows>;
 
-/** A kind of thing that a person allowed a Collie for the rest of a conversation. `files`: to change files in `folder` and below it. `command`: what `does` names there, as `git commit`. */
-export const Such = z.object({ of: z.enum(["files", "command"]), folder: z.string(), does: z.optional(z.string()) });
+/** A kind of thing that a person allowed a Collie for the rest of a conversation. `looks`: to read files by a command, but none of keys. `files`: to change files in `folder` and below it. `command`: what `does` names there, as `git commit`. */
+export const Such = z.object({ of: z.enum(["looks", "files", "command"]), folder: z.string(), does: z.optional(z.string()) });
 export type Such = z.infer<typeof Such>;
 
 export const Pane = z.object({

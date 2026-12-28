@@ -605,7 +605,7 @@ runs("goes on with such things as a person allowed, in that conversation and unt
   wants("b", "git add pages/one");
   wants("c", "rm -rf pages");
   await waits(channel, "rm -rf pages");
-  expect(channel.asks.map((ask) => channel.offers(ask)?.map(({ does }) => does) ?? null)).toEqual([["mkdir", "git add"], ["git add"], null]);
+  expect(channel.asks.map((ask) => channel.offers(ask)?.map(({ does }) => does) ?? null)).toEqual([[undefined, "git add"], ["git add"], null]);
   const [one] = channel.asks;
   expect([channel.gives(one!), await channel.answer(one!, { behavior: "allow" })]).toEqual([true, "all"]);
   // the one like it that waited goes too, and the other one waits still
@@ -619,7 +619,7 @@ runs("goes on with such things as a person allowed, in that conversation and unt
   expect((await program.hears(1)).map(told)).toEqual(["d"]);
   // one is taken back, and then all
   expect(next.allow("ask", next.turn, next.such[1])).toBe(true);
-  expect(next.such.map(({ does }) => does)).toEqual(["mkdir"]);
+  expect(next.such.map(({ of }) => of)).toEqual(["files"]);
   wants("e", "git add two");
   await waits(next, "git add two");
   wants("f", "mkdir two");
