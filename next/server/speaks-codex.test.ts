@@ -64,7 +64,7 @@ const runs = it.skipIf(process.platform === "win32"), open: (() => unknown)[] = 
 afterEach(async () => { for (const ends of open.splice(0).reverse()) await ends(); });
 /** Codex, played by the test: it begins as the real one does, up to and with the step `until`, and offers its model `tools`. */
 function codex() {
-  const program = collieFolder(), now = { tools: [] as string[], until: "count" }, reached = [Promise.withResolvers<void>()];
+  const program = collieFolder(), now = { tools: [] as string[], until: "count", path: "/h/.codex/rollout-t1.jsonl" }, reached = [Promise.withResolvers<void>()];
   open.push(program.clear);
   program.ends();
   program.notes({ run: undefined, allows: "small" });
@@ -78,7 +78,7 @@ function codex() {
     let url = "";
     const steps: Record<string, () => Promise<unknown>> = {
       config: async () => { program.says({ ...CONFIG, id }); const [{ params }] = await program.hears(1); url = params.config.model_providers.ovis_looks.base_url; },
-      thread: async () => { program.says({ ...began(), id: `thread ${of}` }); await program.hears(1); },
+      thread: async () => { program.says({ ...began({ thread: { id: "t1", path: now.path } }), id: `thread ${of}` }); await program.hears(1); },
       look: async () => { program.says({ id: `look ${of}`, result: { thread: { id: "t2" } } }); await program.hears(1); },
       count: () => fetch(`${url}/responses`, { method: "POST", body: JSON.stringify({ input: [{ tools: now.tools.map((name) => ({ name })) }] }) }),
     };
@@ -273,7 +273,10 @@ runs("goes over to another agent with a new conversation and the same notes, and
 }, 20_000);
 
 runs("knows after a restart that a conversation is with Codex, whomever the Collie is made with by now", async () => {
-  const { program, runtime, anew } = codex(), first = anew();
+  const { program, now, runtime, anew } = codex(), first = anew();
+  // one without its record is not gone back to
+  now.path = join(program.folder, "../rollout-t1.jsonl");
+  writeFileSync(now.path, "");
   await first.say("Hello");
   await program.hears(1);
   program.says(on("turn/started", { turn: { id: "u1" } }), on("turn/completed", { turn: { id: "u1" } }));
