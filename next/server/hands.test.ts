@@ -95,10 +95,11 @@ it("takes an agent for its own only in the run of the runtime that it was begun 
   await hands.take(work());
   now.told = new Promise(() => {});
   await hands.take(work({ name: "Asks first" }));
-  // nobody can say which run it is
+  // nobody can say now which run it is, and whoever is there may be another one
   now.run = undefined;
+  panes.get("w1")!.status = "done";
   await hands.look();
-  expect(said).toEqual([]);
+  expect([said, handed()[1]!.works]).toEqual([[], true]);
   now.run = "second";
   for (const pane of panes.values()) pane.status = "done";
   const next = anew();
@@ -114,6 +115,13 @@ it("takes an agent for its own only in the run of the runtime that it was begun 
   expect(said).toHaveLength(2);
   await next.look();
   expect(said.at(-1)).toContain('"Late" is gone: the terminals of this PC were started anew');
+  // nobody could say it as that was begun
+  now.run = undefined;
+  await next.take(work({ name: "Unknown" }));
+  panes.get("w4")!.status = "done";
+  now.run = "third";
+  await next.look();
+  expect(said.at(-1)).toContain('"Unknown" is gone: Ovis cannot tell which terminal is its own');
 });
 
 it("takes another terminal in the same place for none of its own, and four at once for enough", async () => {
