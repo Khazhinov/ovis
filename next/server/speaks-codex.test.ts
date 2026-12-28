@@ -41,6 +41,8 @@ it("hears its own thread alone, ends a turn that asks for what it has not, and s
     on("turn/started", { turn: { id: "u1" } }), on("item/started", { item: { type: "agentMessage", id: "m1" } }), on("item/agentMessage/delta", { delta: "Hel" }), on("item/agentMessage/delta", { delta: "lo" }), on("item/completed", { item: { type: "agentMessage", id: "m1" } }),
     { id: 7, ...on("item/commandExecution/requestApproval", { itemId: "c1" }) });
   expect(heard.slice(3)).toMatchObject([{ is: "begins", session: "t1" }, { is: "message", id: "m1" }, { is: "words" }, { is: "more", text: "Hel" }, { is: "more", text: "lo" }, { is: "whole" }, { is: "wants", line: { id: 7, error: {} } }, { is: "wants", line: { method: "turn/interrupt", params: { threadId: "t1", turnId: "u1" } } }]);
+  // before there is a thread nobody of its own can call for anything
+  expect(said({ id: 1, method: "item/tool/call" }).heard).toMatchObject([{ is: "wants", line: { id: 1, error: {} } }]);
   // the Ovis after this one goes on with what is kept
   const next = CODEX_SPEAKS.voice(JSON.parse(JSON.stringify(voice.kept)));
   expect([next.stops("s")[0], next.says("Go on")]).toMatchObject([{ method: "turn/interrupt", params: { threadId: "t1", turnId: "u1" } }, { method: "turn/start", params: { threadId: "t1", input: [{ type: "text", text: "Go on" }] } }]);

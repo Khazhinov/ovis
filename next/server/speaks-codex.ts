@@ -90,7 +90,7 @@ class CodexVoice implements Voice {
     try { said = Line.parse(JSON.parse(line)); } catch { return ovis(line); }
     const { id, method, result, error, params } = said, { thread, look } = this.#known;
     if (method === undefined) return typeof id === "string" ? this.#answered(id, result, error?.message) : [];
-    if (id !== undefined && method === "item/tool/call" && params?.threadId === thread && params.turnId === this.#known.turn && params.callId && params.tool) return [{ is: "calls", call: { request: `${params.turnId} ${params.callId}`, call: id, use: undefined, tool: params.tool, input: params.arguments } }];
+    if (id !== undefined && method === "item/tool/call" && thread !== undefined && params?.threadId === thread && params.turnId && params.turnId === this.#known.turn && params.callId && params.tool) return [{ is: "calls", call: { request: `${params.turnId} ${params.callId}`, call: id, use: undefined, tool: params.tool, input: params.arguments } }];
     // what the other thread does is nobody's to hear, but nothing that is asked stays without an answer
     if (id !== undefined) return [{ is: "wants", line: no(id) }, ...method === ASKS_BY || this.#known.turn === undefined ? [] : this.stops(`no ${id}`).map((line): Heard => ({ is: "wants", line }))];
     if (params?.threadId === undefined || params.threadId !== thread || thread === look) return [];
