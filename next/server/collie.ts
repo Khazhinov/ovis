@@ -102,7 +102,7 @@ export class Collie {
       watched: async (pane) => pane !== COLLIE && await own.watched(pane),
       // the list keeps that itself
       seen: async (pane, since) => pane !== COLLIE && await own.seen(pane, since),
-      type: async (pane, input, access) => pane === COLLIE ? none() : own.type(pane, input, access),
+      type: async (pane, input, access, still) => pane === COLLIE ? none() : own.type(pane, input, access, still),
       open: async (pane, wanted, take) => pane === COLLIE ? none() : own.open(pane, wanted, take),
     };
     this.chats = new CollieChats(this.runtime, () => this.#find());
@@ -115,7 +115,7 @@ export class Collie {
     channel.calls = (input) => this.#hands.take(input);
   }
   /** Who starts an agent for it, and from then on it is looked how those are that were started. */
-  hands(starts: Starts): void { this.#hands.starts = starts; this.#hands.begin(); }
+  hands(starts: Starts, run?: Hands["run"]): void { this.#hands.starts = starts; if (run) this.#hands.run = run; this.#hands.begin(); }
 
   /** The agent in this pane, called `id` there. */
   agentIn = (pane: string, id: string): Agent | undefined => pane === COLLIE ? this.#agent : agentOf(id);
