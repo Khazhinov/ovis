@@ -587,6 +587,23 @@ A token is a credential on the wire as much as a cookie is: on plain `http://`, 
 
 The pairing code is a one-time secret: five wrong tries spend it.
 
+### What Collie asks you
+
+In the new screens, the shield in Collie's message box says what it does without a question. On the card of a question
+you can also choose **Go on allowing such things in this conversation**. That holds for the same kind of thing in the
+same folder and below it, for this conversation and this agent, until you take it back at the shield or choose anew there.
+
+Some things are asked about each time all the same. (Where you chose at the shield that Collie never asks, only the one
+about keys still is.)
+
+- what sends, publishes or signs in, and what deletes more than one file
+- changing a file that decides what runs, such as `package.json`, a `Makefile`, a script or a settings file of a tool
+- whatever names a place of keys, such as `.env` or `~/.ssh`
+- a command that Ovis cannot read for certain: one with a pipe, a variable or a loop, or an option it does not know
+
+What you allowed goes on also once the files have changed. Ovis reads the command, not the program: what an allowed
+program does by itself is not held back.
+
 ### On your LAN over HTTPS
 
 A phone on the same network as the PC can reach Ovis directly over HTTPS, beside the address it uses today (a tunnel, `tailscale serve`, loopback). It is off unless you set `OVIS_LAN_HTTPS_PORT` (for example `7318`) where Ovis starts, as with `HOST` and `PORT` ([Configuration](#configuration)).
