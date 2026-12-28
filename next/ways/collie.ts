@@ -459,7 +459,7 @@ const WAYS: Way[] = [
     let isLost = false;
     await page.route(/\/v1\/collies$/, async (route) => { if (route.request().method() !== "POST" || isLost) return route.continue(); isLost = true; await route.fetch(); await route.abort(); });
     await made.getByRole("button", { name: "만들기" }).click(); await see(made.getByRole("alert"), "that nobody knows whether it was made");
-    step("the PC is away for a moment"); await page.context().setOffline(true); await gone(anew, "the button of a PC that is away", 60_000); await page.context().setOffline(false); await see(anew, "the PC again", 40_000);
+    step("the PC is away for a moment"); await page.context().setOffline(true); await ovis.restart(); await gone(anew, "the button of a PC that is away", 60_000); await page.context().setOffline(false); await see(anew, "the PC again", 40_000);
     same("What was written in the window", await made.getByLabel("이름").inputValue({ timeout: 2_000 }), "홈페이지 담당");
     step("the same is pressed again"); await made.getByRole("button", { name: "만들기" }).click(); await see(main(page).locator("header").getByText("홈페이지 담당"), "its name over its chat", 30_000);
     same("How many were made", readdirSync(homes).length, 1);
