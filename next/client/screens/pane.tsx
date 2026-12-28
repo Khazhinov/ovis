@@ -12,6 +12,7 @@ import { copyTold } from "../copy.ts";
 import { oldName } from "../remember.ts";
 import { hasUnsent } from "../whose.ts";
 import { ASK_UNSENT, askUnsent, useLeft } from "../drafts.ts";
+import { useEarlyMenu } from "../early.ts";
 import { go, isOver } from "../go.ts";
 import { Held } from "../held.tsx";
 import { inFront, isHere, onUse } from "../here.ts";
@@ -165,7 +166,9 @@ export function PaneScreen(props: ScreenProps) {
     });
   }
 
-  const menu = usePaneMenu(false), unsentPane = pc && unsentOf?.startsWith(`${address}|`) ? paneOf(pc, unsentOf.slice(address.length + 1)) : undefined;
+  const menu = usePaneMenu(false);
+  useEarlyMenu(menu !== null, usePaneMenu.get, () => `${address}|${pc && countOf(pc)}`, "tab", "pane");
+  const unsentPane = pc && unsentOf?.startsWith(`${address}|`) ? paneOf(pc, unsentOf.slice(address.length + 1)) : undefined;
 
   const changes = useChanges(pc, pc?.watch || covered || collie ? undefined : pane, ""), changed = changes && "files" in changes ? changes.files.length : 0;
   const other = FACES.find(({ face }) => face !== shown)!;
@@ -249,7 +252,7 @@ export function PaneScreen(props: ScreenProps) {
           <span className={`contents ${narrow ? TO_TWO : ""} wide:*:order-2`}>{pc && pane && !collie && (narrow
             ? !isShell(address, pane) && FACES.map(({ face, icon: Icon, label }) => face !== shown && <a key={face} className={TOOL} href={linkTo(pc, pane.id, face)} data-replace {...shows("view_switch_header")} {...views(face)} aria-label={label} title={label}><Icon size={18} /></a>)
             : <>{switchOf(pane)}{turnOf(pane, `${TOOL} @min-[38rem]:hidden`, 16)}{files && <a {...files.uses} className={TOOL} href={files.href} aria-label={files.label} title={files.label}><FolderOpen size={16} /></a>}</>)}
-          {talks && collie && pc && pane.earlier && !pc.watch && <talks.Talks key={address} address={address} pane={pane} />}
+          {talks && collie && pc && pane.earlier && !pc.watch && <talks.Talks key={`${address}|${pane.id}`} address={address} pane={pane} />}
           {roomy && <AlertButton {...alerts} />}</span>
           <span className={`contents ${narrow ? TO_ACTS : ""} wide:*:order-2`}>{more}</span>
         </div>

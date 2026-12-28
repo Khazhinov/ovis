@@ -485,14 +485,16 @@ function two() {
   other.ends();
   other.notes({ run: "0b0b0b0b" });
   other.begins();
-  const homes = join(first.home, "../ovis-collies"), others: Others = { list, homes, home: (of) => of === id ? other.home : join(first.home, "..", of), make: () => ({ folder: other.folder, home: other.home }) };
+  /** What the list says as it is given to the next Ovis. */
+  const left: string[] = [];
+  const homes = join(first.home, "../ovis-collies"), others: Others = { list, homes, home: (of) => of === id ? other.home : join(first.home, "..", of), make: (of) => { if (of === "collie-00000000") throw new Error(`${of} is no folder`); return { folder: other.folder, home: other.home }; } };
   // as they are started: with the home of the other one closed
   for (const [one, its] of [[first, other], [other, first]] as const) writeFileSync(join(one.run(), "settings.json"), JSON.stringify({ permissions: { deny: [its.home, ...strangers(homes, one.home)].map((path) => `Read(/${path}/**)`) } }));
   const row = { id, name: "Shop", about: "Orders and refunds", face: "tan", at: 1, state: "there", request: "one" };
   writeFileSync(list, JSON.stringify({ others: [row] }));
-  const anew = (runtime: Runtime = runtimeOf([first.called(), first.home], [other.called(), other.home])) => { const collies = new Collies(runtime, first.place, () => {}, others); open.push(() => collies.stop()); return { collies, talk: collies.talk(collies.runtime, collies.questions, collies.chats, new Receipts(null), new Turns()) }; };
+  const anew = (runtime: Runtime = runtimeOf([first.called(), first.home], [other.called(), other.home])) => { const collies = new Collies(runtime, first.place, () => { if (existsSync(list)) left.push(readFileSync(list, "utf8")); }, others); open.push(() => collies.stop()); return { collies, talk: collies.talk(collies.runtime, collies.questions, collies.chats, new Receipts(null), new Turns()) }; };
   open.push(first.clear, other.clear);
-  return { first, other, id, list, row, anew, kept: () => JSON.parse(readFileSync(list, "utf8")).others };
+  return { first, other, id, list, row, anew, left, homes, kept: () => JSON.parse(readFileSync(list, "utf8")).others };
 }
 
 runs("says what is meant for one Collie to that one alone: words, an answer, Stop and what it may do, also after a restart", async () => {
@@ -543,7 +545,8 @@ runs("starts one anew with its next message where it began before there was anot
 runs("puts one away only at rest, ends its program and leaves all it wrote, and an Ovis that starts anew knows", async () => {
   const { first, other, id, anew, kept } = two(), spaces: [string, string][] = [[first.called(), first.home], [other.called(), other.home]], own = runtimeFor(other);
   own.workspaces.push(...spaces);
-  const { collies } = anew(own), panes = async (of = collies) => (await of.runtime.read()).panes.map(({ id }) => id), of = async () => (await collies.runtime.state(id))!.status;
+  let { collies } = anew(own);
+  const panes = async (of = collies) => (await of.runtime.read()).panes.map(({ id }) => id), of = async () => (await collies.runtime.state(id))!.status;
   other.says({ type: "system", subtype: "init", session_id: "one" });
   await until(async () => await of() === "working");
   expect(await collies.putAway(id)).toBe("working");
@@ -552,6 +555,13 @@ runs("puts one away only at rest, ends its program and leaves all it wrote, and 
   expect([await collies.putAway(id), kept()[0].state]).toEqual(["question", "there"]);
   other.says({ type: "result", subtype: "success" });
   await until(async () => await of() === "done");
+  // nobody would hear what came of the work it handed on
+  await collies.stop();
+  const handed = { id: "h", name: "Page", agent: "codex", pane: "w9:p1", term: "t", folder: "/shop", at: Date.now(), conversation: "one", works: true };
+  other.notes({ handed: [handed] });
+  expect(await anew(own).collies.putAway(id)).toBe("working");
+  other.notes({ handed: [{ ...handed, works: false }] });
+  collies = anew(own).collies;
   expect(await collies.putAway(id)).toEqual({ id, name: "Shop", folder: other.home });
   expect([await panes(), kept()[0].state, existsSync(other.home), own.workspaces]).toEqual([[COLLIE], "gone", true, [spaces[0]!]]);
   expect(collies.away).toEqual([{ id, name: "Shop", folder: other.home }]);
@@ -563,7 +573,7 @@ runs("puts one away only at rest, ends its program and leaves all it wrote, and 
 
 runs("ends one that an Ovis before it had put away and not ended yet, and finishes one that was only made", async () => {
   for (const state of ["away", "made"]) {
-    const { first, other, id, list, row, anew, kept } = two(), own = runtimeFor(other);
+    const { first, other, id, list, row, anew, kept, left } = two(), own = runtimeFor(other);
     own.workspaces.push([first.called(), first.home], [other.called(), other.home]);
     writeFileSync(list, JSON.stringify({ others: [{ ...row, state }] }));
     const { collies } = anew(own), read = () => collies.runtime.read();
@@ -572,20 +582,40 @@ runs("ends one that an Ovis before it had put away and not ended yet, and finish
     if (state === "away") expect([await collies.putAway(id), kept()[0].state]).toMatchObject([{ id }, "gone"]);
     await until(() => kept()[0].state === (state === "away" ? "gone" : "there"));
     expect((await read()).panes.map(({ id }) => id)).toEqual(state === "away" ? [COLLIE] : [COLLIE, id]);
+    // an Ovis that ends right as it begins with that gives the list away once it writes into it no more
+    if (state === "away") {
+      writeFileSync(list, JSON.stringify({ others: [{ ...row, state }] }));
+      const { collies: brief } = anew(own), before = left.length;
+      await brief.stop();
+      await Bun.sleep(0);
+      expect(left[before]).toBe(readFileSync(list, "utf8"));
+    }
   }
 }, 20_000);
 
 runs("goes on with the first one alone where the list cannot be read, and changes nothing of it then", async () => {
-  const { first, other, id, list, anew } = two();
+  const { first, other, id, list, anew, homes } = two();
   writeFileSync(list, "{");
-  mkdirSync(join(first.home, "../ovis-collies", id), { recursive: true });
+  mkdirSync(join(homes, id), { recursive: true });
+  // no Collie at all
+  writeFileSync(join(homes, "collie-00000000"), "");
   // what the other one runs in stays out of Work, and somebody's own that is only called like it stands there
-  const { collies } = anew(runtimeOf([first.called(), first.home], [other.called(), other.home], ["Collie deadbeef", "/shop"])), { panes, workspaces } = await collies.runtime.read();
+  const { collies, talk } = anew(runtimeOf([first.called(), first.home], [other.called(), other.home], ["Collie deadbeef", "/shop"])), { panes, workspaces } = await collies.runtime.read();
   expect(workspaces.map(({ name }) => name)).toEqual(["Collie deadbeef"]);
   expect(panes.filter(({ id }) => isCollie(id)).map(({ id, collie }) => [id, collie])).toEqual([[COLLIE, { agent: "claude", unread: true }]]);
   await expect(collies.make({ request: "two", name: "Blog", about: "", face: "tan" })).rejects.toThrow();
   expect(() => collies.change(COLLIE, { name: "Bori", about: "", face: "tan" })).toThrow();
   expect(readFileSync(list, "utf8")).toBe("{");
+  // nobody is sent into the home of one that the list does not name now
+  const begun: string[] = [];
+  collies.hands(async ({ folder }) => { begun.push(folder); return { pane: "w9:p1", term: "t", told: true }; });
+  first.says(first.asks("a", "mcp__ovis__hand_on", { name: "Shop", agent: "codex", folder: join(homes, id), work: "Mend it" }));
+  await until(async () => (await collies.questions.look(COLLIE))?.question != null);
+  await talk.answer(COLLIE, { request: "yes", question: (await collies.questions.look(COLLIE))!.question!.id, options: ["yes"], text: null });
+  await first.hears(1);
+  first.says({ type: "control_request", request_id: "call", request: { subtype: "mcp_message", server_name: "ovis", message: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "hand_on", arguments: { name: "Shop", agent: "codex", folder: join(homes, id), work: "Mend it" }, _meta: { "claudecode/toolUseId": "use-a" } } } } });
+  expect(await first.hears(1)).toMatchObject([{ response: { response: { mcp_response: { result: { isError: true } } } } }]);
+  expect(begun).toEqual([]);
 });
 
 runs("makes one for a request and no second one, over the address too, and says where one is not there any more", async () => {

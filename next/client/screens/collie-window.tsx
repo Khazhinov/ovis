@@ -36,6 +36,9 @@ export function CollieWindow({ pcs, pane, onClose }: { pcs: readonly PcView[]; p
   const request = useRef(uuid());
   useEffect(() => {
     let left = false;
+    // those of the PC before are not this one's
+    setAway([]);
+    setAgents([]);
     void ask(at, "").then((answer) => {
       if (left) return;
       const { away = [], agents = [] } = answer && "said" in answer ? PutAways.safeParse(answer.said).data ?? {} : {};

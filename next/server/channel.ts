@@ -686,8 +686,11 @@ sh -c 'echo $$ > "$D/pid"; unset D; exec ${id} "$@"' ${id} ${args} <> "$D/in" 2>
     const its = this.#known;
     let isClosed = false as boolean;
     const closes = async (): Promise<void> => {
-      const { workspaces } = await this.runtime.read();
-      for (const { id, name, panes } of workspaces) if (this.owns(name, panes, its)) await this.runtime.change({ do: "close_workspace", workspace: id });
+      const left = async (): Promise<string[]> => (await this.runtime.read()).workspaces.flatMap(({ id, name, panes }) => this.owns(name, panes, its) ? [id] : []);
+      for (const id of await left()) await this.runtime.change({ do: "close_workspace", workspace: id }).catch(async (error: unknown) => {
+        // it goes by itself once its program has ended, also between the look and this
+        if ((await left()).includes(id)) throw error;
+      });
       isClosed = true;
     };
     // a runtime that is not there closes nothing, but the program can be ended all the same
