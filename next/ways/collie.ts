@@ -483,8 +483,9 @@ const WAYS: Way[] = [
     // what goes through that in WebKit nobody here holds back
     await page.addInitScript("delete Navigator.prototype.serviceWorker");
     step("Collie is opened"); await openCollie(walk);
-    step("the PC has not said yet which agents it has"); file("codex-signed-out"); const tells = Promise.withResolvers<void>(), all = /\/v1\/collies$/; await page.route(all, async (route) => { await tells.promise; await route.continue(); });
+    step("the PC has not said yet which agents it has"); file("codex-signed-out"); let isLost = false; const tells = Promise.withResolvers<void>(), all = /\/v1\/collies$/; await page.route(all, async (route) => { if (!isLost) { isLost = true; return route.abort(); } await tells.promise; await route.continue(); });
     await page.getByRole("button", { name: "새 콜리", exact: true }).click(); await see(made, "the window"); await made.getByLabel("이름").fill("너무 이른 이름"); await made.getByLabel("이름").press("Enter");
+    await see(made.getByText("PC에 어떤 에이전트가 있는지 아직 몰라요. 다시 묻고 있어요."), "that the PC is asked again");
     same("Whether one can be made before that", await made.getByRole("button", { name: "만들기" }).isEnabled(), false); tells.resolve();
     step("nobody is signed in with Codex");
     await see(made.getByText("이 PC에서 로그인 필요"), "why Codex cannot be taken");
@@ -494,7 +495,7 @@ const WAYS: Way[] = [
     step("one is made with Codex"); await page.getByRole("button", { name: "새 콜리", exact: true }).click();
     await made.getByLabel("이름").fill("코덱스 담당"); await see(made.getByText("Codex", { exact: true }), "Codex to choose"); await agent("Codex").check({ force: true });
     if (SHOTS) { await Bun.sleep(600); await page.screenshot({ path: join(SHOTS, "20-new-pc.png") }); }
-    await made.getByRole("button", { name: "만들기" }).click(); await see(main(page).locator("header").getByText("코덱스 담당"), "its name over its chat");
+    await made.getByRole("button", { name: "만들기" }).click(); await see(main(page).locator("header").getByText("코덱스 담당"), "its name over its chat"); await see(page.getByRole("link", { name: /코덱스 담당\s*codex/ }), "its row, which says which agent it is");
     step("it is told something"); await write(page, "안녕"); await see(words(page, "코덱스가 들은 말: 안녕"), "what Codex says", 30_000);
     const [id] = readdirSync(join(ovis.home, "ovis-collies")), home = join(ovis.home, "ovis-collies", id!), build = join(home, "build");
     step("it wants to run a command"); mkdirSync(build); await write(page, "치워 줘 [run]");
@@ -757,6 +758,6 @@ await Promise.all(([["chromium", chromium], ["webkit", webkit]] as const).filter
   }));
   await browser.close();
 }));
-rmSync(programs, { recursive: true, force: true });
+for (const folder of [programs, both]) rmSync(folder, { recursive: true, force: true });
 console.log(`${walked} walked with ${runtime}, ${failed} failed`);
 process.exit(failed > 0 || walked === 0 ? 1 : 0);

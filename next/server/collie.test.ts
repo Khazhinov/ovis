@@ -635,3 +635,12 @@ runs("makes one for a request and no second one, over the address too, and says 
   // never taken for a pane of Work
   for (const path of [`panes/${id}/message`, `panes/${id}/stop`, `collies/${id}`, `collies/${id}/gone`]) expect(await post(path, { request: crypto.randomUUID(), text: "Hello", files: [] })).toMatchObject([404, { error: { code: "gone" } }]);
 }, 10_000);
+
+runs("makes one no other agent where that cannot be written down", async () => {
+  const { id, list, anew } = two(), { collies } = anew(), agent = async (): Promise<string | undefined> => (await collies.runtime.read()).panes.find((one) => one.id === id)?.collie?.agent;
+  const before = await agent();
+  rmSync(list);
+  mkdirSync(list);
+  await expect(collies.change(id, { name: "Blog", about: "", face: "grey", agent: "codex" })).rejects.toThrow();
+  expect([before, await agent()]).toEqual(["claude", "claude"]);
+});

@@ -33,6 +33,8 @@ export type Heard =
   | { is: "over" };
 
 /** How Ovis speaks with the program of an agent that has no screen (./channel.ts): what it is started with, and what its lines mean. */
+/** Where programs lie that a shell without the person's own settings may not find, beside the `places` of each agent. */
+export const USUAL_PLACES = ["/usr/local/bin", "/opt/homebrew/bin"] as const;
 export interface Speaks {
   /** As ../agents/ calls it, and the command that starts it. */
   readonly id: string;

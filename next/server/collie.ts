@@ -88,7 +88,11 @@ class Collie {
 
   /** `list`: what a person has said of it. `beside`: where new folders for work are made. `atWork`: so many work for all of them. */
   constructor(readonly id: string, own: Runtime, place: Place, chats: Pick<Chats, "last">, private readonly list: CollieList | null, { beside, atWork }: { beside: string; atWork: () => number }) {
-    const channel = this.channel = new Channel(own, place, speaksOf(list?.about(id)?.agent), async () => list?.about(id)?.agent === undefined ? (await agentsHere()).find(({ why }) => !why)?.id : undefined);
+    const channel = this.channel = new Channel(own, place, speaksOf(list?.about(id)?.agent), async () => {
+      const isOpen = (): boolean => list?.about(id)?.agent === undefined, found = isOpen() ? (await agentsHere()).find(({ why }) => !why)?.id : undefined;
+      // somebody may have chosen while they were asked
+      return isOpen() ? found : undefined;
+    });
     this.#agentBy = (program) => { const its = agentOf(program.id)!, { records } = its; return { id: COLLIE, name: NAME, staysAtWork: true, ...records && { records: withHalves(records, channel) }, names: (path) => its.names?.(path) ?? path, ...program.hasAside && its.aside && { aside: its.aside }, commands: async () => [{ name: "clear", about: "Start a new conversation" }], tells: (_record, hear) => {
       hear(channel.words);
       return channel.follow((what) => { if (what === "words") hear(channel.words); });
@@ -262,12 +266,14 @@ export class Collies {
   async change(id: string, { agent, ...about }: CollieAbout): Promise<"working" | "question" | null> {
     const list = this.#whole(), { channel } = this.#all.get(id)!;
     if (agent !== undefined && speaksOf(agent) === undefined) throw new Error(`No Collie can be ${agent}`);
+    // written down first: where that fails nothing has changed, and where it does not become the other one all is as it was
+    const undo = list.change(id, { ...about, ...agent !== undefined && { agent } });
     if (agent !== undefined && agent !== channel.program.id) {
-      const went = await channel.converse(null, agent);
+      const went = await channel.converse(null, agent).catch((error: unknown) => { undo(); throw error; });
+      if (went !== "all") undo();
       if (went === "working" || went === "question") return went;
       if (went !== "all") throw new Error("This Collie could not be made another agent");
     }
-    list.change(id, { ...about, ...agent !== undefined && { agent } });
     this.#tell();
     return null;
   }

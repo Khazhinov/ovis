@@ -23,7 +23,8 @@ if (first !== "app-server") { console.error("The stand-in is an app-server alone
 
 const say = (line: object): void => { for (let rest = Buffer.from(`${JSON.stringify(line)}\n`); rest.length > 0;) rest = rest.subarray(writeSync(1, rest)); };
 const day = new Date().toISOString().slice(0, 10), records = join(HOME, ".codex/sessions", ...day.split("-"));
-const pathOf = (thread: string): string => join(records, `rollout-${day}T00-00-00-${thread}.jsonl`);
+/** Also of a thread that was begun on another day. */
+const pathOf = (thread: string): string => { const root = join(HOME, ".codex/sessions"), [known] = existsSync(root) ? new Bun.Glob(`*/*/*/rollout-*-${thread}.jsonl`).scanSync(root) : []; return known ? join(root, known) : join(records, `rollout-${day}T00-00-00-${thread}.jsonl`); };
 let ordinal = 0;
 const keep = (type: string, payload: object): void => appendFileSync(pathOf(thread), `${JSON.stringify({ timestamp: new Date().toISOString(), ordinal: ordinal++, type, payload })}\n`);
 const RULES = { model: MODEL, approvalPolicy: "untrusted", sandbox: { type: "readOnly", networkAccess: false }, activePermissionProfile: { id: "collie", extends: null } };
