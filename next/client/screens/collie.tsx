@@ -30,7 +30,8 @@ export const Halves = ({ isCollies, turn }: { isCollies: boolean; turn: (collies
 export function Collies({ pcs, collies, sent, statusOf, chosen }: { pcs: readonly PcView[]; collies: readonly PcView[]; sent: readonly Sent[]; statusOf: (place: Omit<Place, "workspace">) => Status; chosen: string | undefined }) {
   const narrow = useNarrow(), [makes, setMakes] = useState(false), window = useWindow(makes), many = collies.length > 1;
   const all = collies.flatMap((pc) => dogsOf(pc).map((pane) => ({ pc, pane, status: statusOf({ pc, pane }) }))), waits = all.filter(({ status }) => status === "blocked"), others = all.filter(({ status }) => status !== "blocked").sort((a, b) => (b.pane.since ?? 0) - (a.pane.since ?? 0));
-  const open = collies.filter((pc) => isOn(pc) && canBegin(pcs, pc) && !paneOf(pc, COLLIE)?.collie?.unread), unread = collies.filter((pc) => { const its = paneOf(pc, COLLIE)?.collie; return its?.unread || its?.lost; });
+  // an older Ovis knows of one alone, and says nothing of it
+  const open = collies.filter((pc) => { const its = paneOf(pc, COLLIE)?.collie; return isOn(pc) && canBegin(pcs, pc) && its && !its.unread; }), unread = collies.filter((pc) => { const its = paneOf(pc, COLLIE)?.collie; return its?.unread || its?.lost; });
   const row = ({ pc, pane, status }: typeof all[number]): ReactNode => {
     const place = { pc, pane }, away = isAway(pcs, pc), trouble = troubleIn(sent, place), question = questionIn(pc, pane.id), asks = status === "blocked" && question ? (question.about ?? question.text).split("\n")[0] : undefined;
     const now = trouble ? t.notHandedOver : openIn(sent, place) ? t.unsent : away ? t.connection.lost : pane.failed ? t.stopped : WORDS.now[status], under = asks ?? (narrow ? pane.said ?? pane.collie?.about : undefined);

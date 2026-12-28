@@ -38,8 +38,8 @@ export function Talks({ address, pane: { id, earlier = [] } }: { address: string
 const useWindow = later(() => import("./collie-window.tsx"));
 /** What somebody does with this Collie itself, from the menu of its chat. */
 export type Does = "change" | "away";
-/** The first one stays, and of a list that cannot be read nothing is changed. */
-export const choicesFor = ({ id, collie }: Pane, act: (does: Does) => void): Choice[] => collie?.unread ? [] : [
+/** The first one stays, and of a list that cannot be read nothing is changed, nor by an older Ovis, which knows of one alone. */
+export const choicesFor = ({ id, collie }: Pane, act: (does: Does) => void): Choice[] => !collie || collie.unread ? [] : [
   { icon: Pencil, label: WORDS.change, part: "", act: () => act("change") },
   ...id === COLLIE ? [] : [{ icon: Archive, label: WORDS.away, act: () => act("away") }],
 ];

@@ -94,7 +94,7 @@ class Collie {
   /** As the runtime would tell of its pane. */
   get pane(): Pane {
     const { id, channel, list } = this, about = list?.about(id);
-    return { kind: "pane", id, ...(about || list?.isWhole === false) && { collie: { ...about && { name: about.name, about: about.about, face: about.face }, ...list?.isWhole === false && { unread: true as const } } }, agent: { id: COLLIE, name: NAME }, status: channel.status, folder: channel.home, given: about?.name ?? NAME, titled: null, terminal: `${id}.${channel.session}`, allows: { now: channel.allows, turn: channel.turn }, earlier: channel.earlier, hands: channel.handed.filter(({ works, conversation }) => works && conversation === channel.session).map(({ id, name, agent, pane }) => ({ id, name, agent, pane })) };
+    return { kind: "pane", id, ...list && { collie: { ...about && { name: about.name, about: about.about, face: about.face }, ...!list.isWhole && { unread: true as const } } }, agent: { id: COLLIE, name: NAME }, status: channel.status, folder: channel.home, given: about?.name ?? NAME, titled: null, terminal: `${id}.${channel.session}`, allows: { now: channel.allows, turn: channel.turn }, earlier: channel.earlier, hands: channel.handed.filter(({ works, conversation }) => works && conversation === channel.session).map(({ id, name, agent, pane }) => ({ id, name, agent, pane })) };
   }
   get state(): State { return { agent: COLLIE, status: this.channel.status, mark: this.channel.mark, since: null }; }
   get processes(): { pid: number; argv: string[] }[] { const { pid } = this.channel; return pid === null ? [] : [{ pid, argv: ["claude"] }]; }
