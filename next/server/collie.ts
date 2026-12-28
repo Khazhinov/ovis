@@ -63,10 +63,10 @@ const withHalves = (records: Records, channel: Channel): Records => ({
   },
 });
 
-function strays({ homes, make }: Others): string[] {
+function strays(others: Others): string[] {
   let ids: string[];
-  try { ids = readdirSync(homes).filter((id) => id !== COLLIE && isCollie(id)); } catch { return []; }
-  return ids.flatMap((id) => nameIn(make(id).folder) ?? []);
+  try { ids = readdirSync(others.homes).filter((id) => id !== COLLIE && isCollie(id)); } catch { return []; }
+  return ids.flatMap((id) => nameIn(others.make(id).folder) ?? []);
 }
 
 /** One Collie: Claude without a screen (./channel.ts), with a folder, a memory and conversations of its own, and what it handed to other agents. `id`: that of its pane. */
