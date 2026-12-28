@@ -1,8 +1,9 @@
 import { afterEach, expect, it } from "bun:test";
-import { linkSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, linkSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { open } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { look } from "./collie-looks.ts";
+import { isAt, look } from "./collie-looks.ts";
 
 const made: string[] = [];
 afterEach(() => { for (const one of made.splice(0)) rmSync(one, { recursive: true, force: true }); });
@@ -36,6 +37,19 @@ it.skipIf(process.platform === "win32")("opens no place of keys and none that is
   for (const name of ["shop/.ssh", "other", "shop/friend"]) expect([name, await said("list", at(name))]).toEqual([name, await said("list", at("none"))]);
   expect(await said("read", "shop/menu.md")).toBe(none);
   expect(await said("read", "/proc/self/environ")).toBe(none);
+});
+
+it.skipIf(process.platform === "win32")("judges what it has opened and not only the name, and reads no more of a file than it had then", async () => {
+  const { at } = there(), closed = (): string[] => [at("other")];
+  // for a moment another folder stood there
+  for (const [name, inOther] of [["shop/pages/MEMORY.md", "MEMORY.md"], ["shop/pages", ""]] as const) {
+    if (inOther) writeFileSync(at(name), "mine");
+    const own = await open(at(name)), theirs = await open(at("other", inOther));
+    try { expect([await isAt(own, at(name), closed), await isAt(theirs, at(name), closed)]).toEqual([true, false]); } finally { await own.close(); await theirs.close(); }
+  }
+  let judged = 0;
+  const grows = (): string[] => { if ((judged += 1) === 2) appendFileSync(at("shop/menu.md"), "Grown\n"); return closed(); };
+  expect(await look("read", { path: at("shop/menu.md") }, grows)).toBe("1\tSoup\n2\tHerbs of spring\n3\tRice");
 });
 
 it("finds words as they are written, in the files that are called so, and nothing where it may not look", async () => {

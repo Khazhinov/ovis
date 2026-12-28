@@ -10,7 +10,7 @@ const LOOK_MS = 50, BEGINS_MS = 15_000, LATE_MS = 8_000, ENDS_MS = 4_000;
 
 /**
  * Runs one command, and stays beside it: only who began it can tell for certain that its number is its own still. It ends all of
- * the command's group once somebody has written `stop`, once it lasts or says too much, also while no Ovis runs, and with the shell
+ * the command's group once the command itself has ended, for nobody would hold what it left there any more, and once somebody has written `stop`, once it lasts or says too much, also while no Ovis runs, and with the shell
  * that began it, in a group of its own too: whoever ends all of the shell's leaves it there to do that. `why` and `code` are
  * there whole or not at all. The pipe `beside` is open as long as it lives: a number would seem to live on until the shell looks.
  */
@@ -27,7 +27,7 @@ while (waitpid($its, WNOHANG) == 0) {
   if ($why) { kill($told && time - $told >= 2 ? "KILL" : "TERM", -$its); $told ||= time }
   select(undef, undef, undef, 0.05);
 }
-my $end = $? & 127 ? 128 + ($? & 127) : $? >> 8; $why ||= "stop" if -e "$c/stop"; $why ||= "long" if $? & 127 && time - $since > $most; kill("KILL", -$its) if $why; puts("why", $why); puts("code", $end);
+my $end = $? & 127 ? 128 + ($? & 127) : $? >> 8; $why ||= "stop" if -e "$c/stop"; $why ||= "long" if $? & 127 && time - $since > $most; if (!$why && kill(0, -$its)) { kill("TERM", -$its); for (1 .. 20) { last unless kill(0, -$its); select(undef, undef, undef, 0.05) } } kill("KILL", -$its); puts("why", $why); puts("code", $end);
 `.replace("MOST", `${MOST_SAID}`);
 /**
  * What the shell in the terminal of an agent does beside it: it waits at a pipe for the name of a command that Ovis wrote down, and

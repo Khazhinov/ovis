@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from "bun:test";
-import { chmodSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { writes } from "./collie-writes.ts";
@@ -14,10 +14,13 @@ it.skipIf(process.platform === "win32")("writes a file whole and leaves it what 
   chmodSync(menu, 0o750);
   writes("Write", { file_path: menu, content: "Rice\nRice\n" });
   expect([readFileSync(menu, "utf8"), statSync(menu).mode & 0o777, readdirSync(at())]).toEqual(["Rice\nRice\n", 0o750, ["menu.sh"]]);
-  expect(() => writes("Edit", { file_path: menu, old_string: "Rice", new_string: "$& Soup" })).toThrow("2 times");
+  expect(() => writes("Edit", { file_path: menu, old_string: "Rice", new_string: "$& Soup" })).toThrow("more than once");
   expect(() => writes("Edit", { file_path: menu, old_string: "Fish", new_string: "Soup" })).toThrow("not in this file");
+  expect(() => writes("Edit", { file_path: menu, old_string: "e", new_string: "x".repeat(10_000_001), replace_all: true })).toThrow("too large");
   writes("Edit", { file_path: menu, old_string: "Rice", new_string: "$& Soup", replace_all: true });
   expect(readFileSync(menu, "utf8")).toBe("$& Soup\n$& Soup\n");
+  truncateSync(menu, 20_000_001);
+  expect(() => writes("Edit", { file_path: menu, old_string: "Soup", new_string: "Rice" })).toThrow("too large");
 });
 
 it.skipIf(process.platform === "win32")("writes to the place that stood on the card alone: through no link, to no second name, and into nothing that is no text", () => {
