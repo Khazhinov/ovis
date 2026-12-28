@@ -13,7 +13,7 @@ export type { Such };
 
 /** Each time anew, as a yes to one says nothing of the next: what sends or publishes, signs in, pays, has other rights, reaches other PCs, or ends what somebody else runs. */
 const ASKED = new Set(("sudo doas su pkexec ssh scp sftp rsync curl wget nc ncat socat telnet ftp gh glab hub aws gcloud az kubectl helm terraform pulumi ansible vercel netlify wrangler fly flyctl heroku firebase stripe op pass security gpg "
-  + "ssh-keygen ssh-add docker podman systemctl launchctl service crontab at kill pkill killall dd mkfs mount umount shutdown reboot halt open xdg-open osascript claude codex agy gemini omo tmux screen herdr herdr-core ovis psql mysql redis-cli").split(" "));
+  + "chown chgrp install setfacl ssh-keygen ssh-add docker podman systemctl launchctl service crontab at kill pkill killall dd mkfs mount umount shutdown reboot halt open xdg-open osascript claude codex agy gemini omo tmux screen herdr herdr-core ovis psql mysql redis-cli").split(" "));
 /** These run another command, or change what the next ones mean: what that is nobody reads here. */
 const HIDES = new Set("if then else elif fi for while until do done case esac select in function coproc repeat foreach end noglob nocorrect hash enable type autoload zmodload emulate disown jobs fg bg wait exit return break continue shift read mapfile printenv sh bash zsh fish dash ksh csh tcsh eval exec source . env xargs nohup time timeout nice ionice setsid watch parallel command builtin trap alias unalias export set unset shopt function coproc script expect awk gawk mawk busybox perl ruby php lua osascript pwsh powershell cmd find fd entr direnv nix-shell chroot unshare strace gdb".split(" "));
 const isSent = /(?:^|[:_\-./])(?:push|publish|unpublish|deploy|release|ship|upload|submit|login|logout|adduser|whoami|token|secrets?|credentials?|auth|exec|dlx|x)(?:$|[:_\-./])/i;
@@ -186,6 +186,8 @@ const NOT: Readonly<Record<string, RegExp>> = {
 /** A script of `sed` that prints, leaves out or puts one word for another: others can run a command, or write a file. */
 const SED = /^(?:(?:(?:\d+|\$|\/(?:[^/\\\n]|\\.)*\/)(?:,(?:\d+|\$|\+\d+|\/(?:[^/\\\n]|\\.)*\/))?)?!?[pdq]|(?:(?:\d+|\$)(?:,(?:\d+|\$))?)?s([/|#,])(?:(?!\1)[^\\\n]|\\[^\n])*\1(?:(?!\1)[^\\\n]|\\[^\n])*\1[gip\d]*)(?:[;\n] *(?:(?:\d+|\$)(?:,(?:\d+|\$|\+\d+))?)?!?[pdq])*;?$/;
 const isSed = (args: readonly Word[]): boolean => { const said = args.filter(({ text }) => !/^-(?:n|E|r|i|s|nE|En|i\.bak)$/.test(text)), scripts = said.flatMap(({ text }, i) => text === "-e" ? [] : said[i - 1]?.text === "-e" || (i === 0 && !said.some(({ text }) => text === "-e")) ? [text] : []); return scripts.length > 0 && scripts.every((script) => SED.test(script)) && !said.some(({ text }) => text.startsWith("-") && text !== "-e"); };
+/** Of the system what no program but its own is to read. */
+const SHADOW = /^\/(?:private\/)?etc\/(?:g?shadow|sudoers|ssh|ssl\/private|NetworkManager|wpa_supplicant|krb5\.keytab|master\.passwd)|^\/(?:private\/)?(?:root|var\/(?:root|lib|db))(?:\/|$)/;
 /** So many names are looked through at the most for one of keys, below a folder that is to be read whole. */
 const MOST_NAMES = 5_000;
 function hasKeys(folder: string, isClosed: (path: string) => boolean): boolean {
@@ -199,10 +201,10 @@ function isLook(name: string, args: readonly Word[], folder: string, isClosed: (
   if (name === "echo" || name === "printf") return true;
   if (name === "sed" && (!isSed(args) || args.some(({ text }) => /^-[^-]*i/.test(text)))) return false;
   if (name === "uniq" && args.filter(({ text }) => !text.startsWith("-")).length > 1) return false;
-  const isDeep = /^[ef]?grep$/.test(name) && args.some(({ text }) => /^(?:-[^-]*[rR]|--(?:dereference-)?recursive|--directories)/.test(text)) && !args.some(({ text }) => text.startsWith("--include="));
+  const isDeep = /^[ef]?grep$/.test(name) && args.some(({ text }) => /^(?:-[^-]*[rR]|--(?:dereference-)?recursive|--directories)/.test(text)) && !args.some(({ text }) => /^--include=\*\.(?!(?:key|pem|env|p12|pfx|kdbx|asc|gpg)$)[a-z0-9]+$/i.test(text));
   return args.every(({ text, open }) => {
     const path = resolve(folder, text), at = open ? resolve(`${path}.`, "..") : path, place = placeOf(at);
-    if (isClosed(path)) return false;
+    if (isClosed(path) || SHADOW.test(path) || (place !== null && SHADOW.test(place))) return false;
     if (place === null) return open === "names" || !isThere(at);
     if (open) try { return !readdirSync(place).some((entry) => isClosed(resolve(place, entry)) && (!entry.startsWith(".") || /(?:^|\/)\.[^/]*$/.test(text))) && !hasWayOut(place, "/"); } catch { return false; }
     return opens(place, []) !== null && !isClosed(place) && !(isDeep && !text.startsWith("-") && hasKeys(place, isClosed));
@@ -216,11 +218,15 @@ function doesOf([first, ...rest]: readonly Word[], folder: string, isFed: boolea
   const program = first!.text, args = rest.map(({ text }) => text), name = program.split("/").at(-1)!;
   if (!/^(?:\.\/)?[\p{L}\p{N}_][\p{L}\p{N}_./+-]*$/u.test(program) || (program.includes("/") && !staysIn(first!, folder))) return null;
   if (ASKED.has(name) || HIDES.has(name)) return null;
+  // what agents and git go by is changed with a question, by whatever option it is named
+  if (!(name === "git" && ["add", "commit"].includes(args[0] ?? "")) && args.some((arg) => [arg, arg.slice(arg.indexOf("=") + 1), arg.replace(/^-{1,2}[A-Za-z]/, "")].some((one) => !/^-|\s/.test(one) && isGuide(isAbsolute(one) ? one.slice(whole(folder).length) : one)))) return null;
+  if (name === "chmod") return args.every((arg) => arg.startsWith("-") ? arg === "-v" : !/^(?:[ugoa]*[+=-]|\d)/.test(arg) || /^(?:[ugoa]*[+-][rx]+|u\+[rwx]+|0?[67][0-5][0-5])$/.test(arg)) ? name : null;
   // what is said to somebody, as the message of a commit, may be worked out: it names no place
   if (!rest.every((word, i) => staysIn(word, folder) || (/^-(?:a?m|-message)$/.test(args[i - 1] ?? "") && word.open !== "any"))) return null;
   if (name === "tar" || name === "zip") return args.some((arg) => /^(?:--(?:to-command|use-compress-program|checkpoint-action|rsh-command|info-script|new-volume-script|unzip-command)|-[^-]*[IFTP])/.test(arg)) ? null : name;
   if (name === "make" || name === "gmake") return isFed || args.some((arg) => arg.includes("=") || arg.startsWith("-") && !/^-j\d*$/.test(arg) || isSent.test(arg)) ? null : [name, ...args.filter((arg) => !arg.startsWith("-")).toSorted()].join(" ");
   // `-m` of Python names a module, which is a program like any other
+  if (/^python3?$/.test(name) && args[0] === "-m" && args[1] === "pip") return doesOf([{ text: "pip" }, ...rest.slice(2)], folder, isFed);
   if (/^python3?$/.test(name) && args[0] === "-m") return args[1] && /^[\w.]+$/.test(args[1]) && !isSent.test(args[1]) && !["http.server", "code", "pdb"].includes(args[1]) ? `${name} -m ${args[1]}` : null;
   if (/^(?:npx|bunx|pnpx|uvx)$/.test(name)) return args[0] && !args[0].startsWith("-") && !isSent.test(args[0]) ? `${name} ${args[0]}` : null;
   const [verb = "", what = ""] = args;
@@ -232,9 +238,13 @@ function doesOf([first, ...rest]: readonly Word[], folder: string, isFed: boolea
   if (name === "git") return GIT_ASKED.has(verb) || args.some((arg) => GIT_HIDES.test(arg)) || (verb === "reset" && args.includes("--hard")) || (verb === "clean") ? null : `git ${verb}`;
   // a file that is run is the thing itself: another one of the folder is no other
   if (FILES.has(name) && /[./]/.test(verb)) return name;
+  // what is fetched is the thing itself: another one is another thing
+  if (FETCHES.has(verb)) return [name, verb, ...args.slice(1).filter((arg) => !arg.startsWith("-")).toSorted()].join(" ");
   if (!RUNS.has(verb)) return `${name} ${verb}`;
   return !what || what.startsWith("-") || isSent.test(what) ? null : `${name} ${verb} ${what}`;
 }
+/** They bring programs of others here. */
+const FETCHES = new Set("install i add ci get sync tap download clone".split(" "));
 const GIT_LOOKS = new Set("status log diff show grep ls-files rev-parse blame shortlog describe merge-base cat-file ls-tree rev-list name-rev".split(" "));
 
 /** What is to be allowed for all of this command to go by itself; null where a part of it is asked about each time, or nobody can read here what it does. `home`: where it begins. */
@@ -280,7 +290,7 @@ export function suchOf(tool: string, input: Record<string, unknown>, home: strin
     if (isTooWide(at)) return null;
     const root = whole(at);
     if (CHANGES.has(name)) {
-      if (name === "sed" && !isSed(args)) return null;
+      if (name === "sed" ? !isSed(args) : args.some(({ text }) => /^(?:-[^-]*[mtTZ]|--(?:mode|target|context|preserve|backup|suffix|attributes))/.test(text)) || (name.startsWith("rm") && args.some(({ open }) => open))) return null;
       if (name.startsWith("rm") && args.some(({ text }) => /^-[^-]*[rRf]|^--(?:recursive|force)/.test(text))) return null;
       const places = args.filter(({ text }, i) => !text.startsWith("-") && !(name === "sed" && SED.test(text) && i < 3));
       if (places.length === 0 || !places.every((one) => { const to = resolve(at, one.text); return !one.text.includes("=") && staysIn({ ...one, text: to }, root) && to !== root && !isGuide(to.slice(root.length)) && !isClosed(to); })) return null;
