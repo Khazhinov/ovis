@@ -77,8 +77,12 @@ export class Hands {
     this.#opens.add(id);
     try {
       const { pane, term, told } = await this.starts({ name, agent, folder, text: work });
-      // without its terminal the next look finds that
-      this.#change(id, (one) => ({ ...one, pane, ...term && { term }, ...told !== true && { untold: true } }));
+      if (!term) {
+        // by its pane alone another one could be taken for it later
+        this.#change(id, (one) => ({ ...one, pane, works: false, gone: true }));
+        return `${name} was opened, in ${folder}, but nobody could look at it, so you are not told how it goes on, and it may not know its work. Say so to the person: they find it in Work. Do not hand it on again before they looked.`;
+      }
+      this.#change(id, (one) => ({ ...one, pane, term, ...told !== true && { untold: true } }));
       if (told !== true) {
         this.#telling.add(id);
         void told.catch(() => false).then((went) => { this.#telling.delete(id); if (went) this.#change(id, (one) => ({ ...one, untold: false, at: Date.now() })); });
@@ -124,21 +128,20 @@ export class Hands {
           if (!this.#opens.has(one.id)) changed.set(one, { ...one, gone: true, works: false, news: this.#news(`${JSON.stringify(one.name)} may have begun or not: Ovis was started again while it was being opened in ${one.folder}. Ask the person to look in Work before you hand it on once more.`) });
           continue;
         }
-        const pane = panes.find(({ id, term, agent }) => id === one.pane && (one.term === undefined ? agent === null || agent.id === one.agent : term === one.term));
+        const pane = panes.find(({ id, term }) => id === one.pane && term === one.term);
         const ends = (why: string): void => void changed.set(one, { ...one, gone: true, works: false, ...one.works && { news: this.#news(`${JSON.stringify(one.name)} ${why}`) } });
         if (!pane) { ends("is gone: its terminal was closed before it said that it was done."); continue; }
         if (one.untold) {
           if (!this.#telling.has(one.id)) ends(`was opened and may never have been told what to do. It is still there in Work, in ${one.folder}: ask the person to look there before you hand it on once more.`);
           continue;
         }
-        if (one.term === undefined && pane.term) changed.set(one, { ...one, term: pane.term });
         const bare = pane.agent === null ? (this.#bare.get(one.id) ?? 0) + 1 : 0;
         this.#bare.set(one.id, bare);
         if (bare > 0) {
           if (bare >= BARE && (one.ran || !one.works || Date.now() - one.at > COMES_MS)) ends(`is not at work: its agent ended, or never began, without saying that it was done. Its terminal is still open in Work, in ${one.folder}.`);
-        } else if (pane.status === "working" || pane.status === "blocked") { if (!one.works || !one.ran) changed.set(one, { ...changed.get(one) ?? one, works: true, ran: true }); }
+        } else if (pane.status === "working" || pane.status === "blocked") { if (!one.works || !one.ran) changed.set(one, { ...one, works: true, ran: true }); }
         // one that has only just begun is idle too, and may be done between two looks; one that somebody watched to its end is never "done"
-        else if (one.works && (pane.status === "done" || (pane.status === "idle" && (one.ran || Date.now() - one.at > COMES_MS)))) changed.set(one, { ...changed.get(one) ?? one, works: false, ran: false, news: this.#news(await this.#done(one, pane.id)) });
+        else if (one.works && (pane.status === "done" || (pane.status === "idle" && (one.ran || Date.now() - one.at > COMES_MS)))) changed.set(one, { ...one, works: false, ran: false, news: this.#news(await this.#done(one, pane.id)) });
       }
       const news = new Map([...changed].map(([{ id }, one]) => [id, one]));
       if (news.size > 0) this.own.note(this.own.handed().map((one) => news.get(one.id) ?? one));

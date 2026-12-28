@@ -29,7 +29,7 @@ import { type Asked, pullChoices, PullFoot, useOpens } from "../pull.tsx";
 import { standOf } from "../read.ts";
 import { Restarted } from "../restarted.tsx";
 import { settings, settingsVersion, subscribeSettings, touch } from "../settings.ts";
-import { isAnother, runOf } from "../run.ts";
+import { countOf, isAnother } from "../run.ts";
 import { shows, use, used, viewed } from "../used.ts";
 import { HOME, isOwn, screenAt, today } from "../way.ts";
 import { None, useAway } from "../why.tsx";
@@ -210,7 +210,8 @@ export function PaneScreen(props: ScreenProps) {
   const files = pc && pane && !collie && !pc.watch ? { icon: FolderOpen, label: t.files, href: linkToFile(pc, pane.id, pane.folder || "."), uses: isOwn(address) && use(narrow ? "files_by_menu" : "files_by_button") } : null;
   // with nothing uncommitted as well: from there the whole branch is compared
   const changesOf: Choice[] = pc && pane && !pc.watch && !collie ? [{ id: "changes", icon: GitCompare, label: changed > 0 ? t.changedFiles(changed) : t.changes, href: linkTo(pc, pane.id, "changes") }] : [];
-  const [does, setDoes] = useState<Does | null>(null);
+  /** What somebody does with a Collie, and with which: its window goes over to no other one. */
+  const [does, setDoes] = useState<{ of: string; what: Does } | null>(null);
   const more = pc && pane && <More label={t.more} head={collie ? undefined : pane.folder} trigger={<><Ellipsis size={18} />{count > 0 && <b className="absolute top-0.5 right-0.5 min-w-4 rounded-full bg-blocked px-1 text-center text-xs/4 font-semibold text-bg">{count}</b>}</>}
     choices={[
       ...elsewhere[0] ? [{ icon: CircleHelp, label: t.nextWaiting, hint: String(elsewhere.length), keys: written("waiting"), href: elsewhere[0] }] : [],
@@ -221,7 +222,7 @@ export function PaneScreen(props: ScreenProps) {
       ...narrow ? [] : changesOf,
       ...!collie && settings.pulls && isOn(pc) && !pc.watch ? [{ icon: GitPullRequest, label: t.pullRequests, act: () => openPulls({ of: `${pc.address}|` }) }] : [],
       { icon: Link, label: t.copyLink, act: () => void copyTold(location.href, "link") },
-      ...collie && talks && isOn(pc) && !pc.watch ? talks.choicesFor(pane, setDoes) : [],
+      ...collie && talks && isOn(pc) && !pc.watch ? talks.choicesFor(pane, (what) => setDoes({ of: `${address}|${pane.id}`, what })) : [],
       ...!roomy && alerts.can ? [{ icon: alerts.icon, label: t.alerts, hint: t.alertsNow(alerts.is), act: alerts.turn }] : [],
       // up to here as in the earlier screens, and then what is new
       ...narrow ? changesOf : [],
@@ -253,8 +254,8 @@ export function PaneScreen(props: ScreenProps) {
           <span className={`contents ${narrow ? TO_ACTS : ""} wide:*:order-2`}>{more}</span>
         </div>
       </header>
-      {collie && does && talks && pc && <talks.Doing key={pane.id} does={does} pc={pc} pane={pane} onClose={() => setDoes(null)} />}
-      {menu && pc && pane && workspace && <menu.PaneMenu key={`menu ${home} ${runOf(pc)}`} {...{ pc, workspace, layout, offered }} shown={pane} />}
+      {collie && does && does.of === `${address}|${pane.id}` && talks && pc && <talks.Doing key={does.of} does={does.what} pc={pc} pane={pane} onClose={() => setDoes(null)} />}
+      {menu && pc && pane && workspace && <menu.PaneMenu key={`menu ${home} ${countOf(pc)}`} {...{ pc, workspace, layout, offered }} shown={pane} />}
       {steps && !covered && pc && pane && workspace && <steps.Steps {...{ pcs, pc, workspace, pane, layout }} />}
       <Restarted pcs={pcs} />
       {unsent && unsentOf?.startsWith(`${address}|`) && <unsent.Unsent key={unsentOf} {...{ pcs, drafts }} here={pc && unsentPane && { pc, pane: unsentPane }} onClose={() => askFor(null)} />}
