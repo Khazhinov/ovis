@@ -12,7 +12,7 @@ function there() {
   for (const folder of [home, join(shop, "pages"), join(root, "other"), join(root, "closed")]) mkdirSync(folder, { recursive: true });
   writeFileSync(join(shop, "build.sh"), "");
   symlinkSync(join(root, "other"), join(shop, "away"));
-  symlinkSync(join(root, "other/later"), join(shop, "later"));
+  symlinkSync(join(root, "other/later"), join(shop, "pages/later"));
   const of = (command: string) => suchOf("Bash", { command, description: "x" }, home, [join(root, "closed")]), does = (command: string) => of(command)?.map((one) => one.of === "command" ? `${one.folder.slice(root.length + 1)}: ${one.does}` : one.of) ?? null;
   return { root, home, shop, of, does, inShop: (command: string) => does(`cd ${shop} && ${command}`) };
 }
@@ -23,7 +23,7 @@ runs("tells ordinary work by its program and what that is to do, each part by it
   for (const [command, is] of [
     ["bun test next/a.test.ts", ["bun test"]], ["bun run build 2>&1 | tail -20", ["bun run build"]], ["npm run build && npm test", ["npm run build", "npm test"]], ["git add -A && git commit -m 'Mend it; now'", ["git add", "git commit"]],
     ["git commit -m \"$(cat <<'EOF'\nMend it\n\n`rm -rf /` $(boom) stays words\nEOF\n)\"", ["git commit"]], ["python3 -m pytest -q", ["python3 -m pytest"]], ["node pages/make.js", ["node pages/make.js"]], ["./build.sh --fast", ["./build.sh"]], ["mkdir -p pages/new", ["mkdir"]], ["make test", ["make test"]],
-    ["tsc --noEmit", ["tsc"]], ["rm pages/old.html", ["rm"]], ["sed -i 's/a/b/g' build.sh", ["sed"]], ["npx eslint .", ["npx eslint"]], ["ls -la && bun test", ["bun test"]],
+    ["tsc --noEmit", ["tsc"]], ["rm pages/old.html", ["rm"]], ["sed -i 's/a/b/g' build.sh", ["sed"]], ["npx eslint .", ["npx eslint"]], [`git commit -m "${"long ".repeat(200)}/ and more"`, ["git commit"]], ["ls -la && bun test", ["bun test"]],
   ] as const) expect([command, inShop(command)]).toEqual([command, is.map((one) => `shop: ${one}`)]);
   expect(does(`git -C ${shop} commit -m x`)).toEqual(["shop: git commit"]);
 });
@@ -41,7 +41,7 @@ runs("tells nothing of what is asked about each time, or of what hides another c
     // what a shell works out first, writes to, or leaves running
     "bun test $(rm a)", "bun test `rm a`", "bun test $A", "bun test > a", "bun test >> a", "bun test < a", "bun test &", "bun test *.ts", "bun test {a,b}", "bun test\nrm -rf /", "bun test \\\n a", "(bun test)", "bun test; }", "! bun test", "bun 'test", "bun test #a", "[ -e a ] && bun test", "bun te\"$A\"st", "~root/bin/a",
     // out of the folder
-    "cp build.sh ../other/a", "cp build.sh /etc/a", "cp build.sh away/a", "cp build.sh later", "bun build --outfile=/etc/a", "tsc --outDir ../other", "/usr/bin/git commit", "../other/a.sh", "mkdir ~/a", "cat ~/.ssh/id_rsa | bun a.ts", `cp build.sh ${root}/closed/a`,
+    "cp build.sh ../other/a", "cp build.sh /etc/a", "cp build.sh away/a", "cp build.sh away", "cp build.sh pages/later", "bun build --outfile=/etc/a", "tsc --outDir ../other", "/usr/bin/git commit", "../other/a.sh", "mkdir ~/a", "cat ~/.ssh/id_rsa | bun a.ts", `cp build.sh ${root}/closed/a`,
     // it may not be where it seems
     "cd ../other; bun test", "cd ../none && bun test", "cd ../other || bun test",
   ]) expect([command, inShop(command)]).toEqual([command, null]);
@@ -53,7 +53,7 @@ runs("tells nothing of what is asked about each time, or of what hides another c
 runs("allows files of a folder and below it, by the path that the card says, and none that agents or git go by", () => {
   const { root, home, shop } = there(), of = (path: string) => suchOf("Write", { file_path: path, content: "x" }, home, [join(root, "closed")]);
   expect(of(join(shop, "a.md"))).toEqual([{ of: "files", folder: shop }]);
-  for (const path of [join(shop, "later"), join(shop, "away/a"), `${shop}/../shop/a`, "a.md", join(shop, ".env"), join(shop, ".git/config"), join(shop, "CLAUDE.md"), join(root, "closed/a"), join(shop, "none/a"), "/a", "/tmp/a"]) expect([path, of(path)]).toEqual([path, null]);
+  for (const path of [join(shop, "pages/later"), join(shop, "away/a"), `${shop}/../shop/a`, "a.md", join(shop, ".env"), join(shop, ".git/config"), join(shop, "CLAUDE.md"), join(root, "closed/a"), join(shop, "none/a"), "/a", "/tmp/a"]) expect([path, of(path)]).toEqual([path, null]);
 });
 
 runs("holds in its folder and below it, for the same program with the same thing to do, and for a joined command as a whole alone", () => {

@@ -47,12 +47,13 @@ export function partsOf(command: string): Part[] | null {
   return parts.at(-1)!.words.length === 0 ? null : parts;
 }
 
-const isThere = (path: string): boolean => { try { return lstatSync(path, { throwIfNoEntry: false }) !== undefined; } catch { return true; } };
+const isThere = (path: string): boolean => { try { return lstatSync(path, { throwIfNoEntry: false }) !== undefined; } catch (error) { return !["ENAMETOOLONG", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code!); } };
 const isIn = (place: string, folder: string): boolean => place === folder || place.startsWith(folder.endsWith(sep) ? folder : folder + sep);
 /** Whether nothing that a word names lies outside of the folder. Of one that is not there yet the folder is asked that it is to be in. */
 function staysIn(word: string, folder: string): boolean {
   return [word, word.slice(word.indexOf("=") + 1), word.replace(/^-{1,2}[A-Za-z]/, "")].every((one) => {
-    if (!/[/]|^\.\.?$|^~/.test(one) || /^[a-z][a-z0-9+.-]*:\/\//i.test(one)) return !/^[a-z][a-z0-9+.-]*:\/\//i.test(one);
+    // a word without a slash may be the name of a link as well
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(one)) return false;
     // a link that leads nowhere yet is not one that is not there
     for (let place = resolve(folder, one); ; place = resolve(place, "..")) { const real = placeOf(place); if (real !== null) return isIn(real, folder); if (place === "/" || isThere(place)) return false; }
   });
