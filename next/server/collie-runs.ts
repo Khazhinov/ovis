@@ -50,16 +50,18 @@ export class Runs {
     } catch { return false; }
   }
 
-  /** What came of it, also of one that an Ovis before this one began. `stops`: somebody wants it ended. */
-  async over(name: string, { ms = USUAL_MS, stops }: { ms?: number | undefined; stops: AbortSignal }): Promise<Ran> {
+  /** What came of it, also of one that an Ovis before this one began. `stops`: somebody wants it ended. `leaves`: Ovis ends, and it goes on for the next one: null then. */
+  async over(name: string, { ms = USUAL_MS, stops, leaves }: { ms?: number | undefined; stops: AbortSignal; leaves?: () => boolean }): Promise<Ran | null> {
     const its = join(this.#folder, name), since = Date.now(), lasts = Math.min(Math.max(ms, 1_000), LONGEST_MS), group = (): number => Number(read(join(its, "group"))) || 0;
     let code: string | null = null, why = "";
     for (; (code = read(join(its, "code"))) === null; await Bun.sleep(LOOK_MS)) {
+      if (leaves?.()) return null;
       const now = Date.now() - since, isThere = this.#runs();
       why = stops.aborted ? "The person stopped it." : now > lasts ? `It was ended after ${Math.round(lasts / 1_000)} seconds. Take more time for it, or hand on what goes on for long.` : endOf(join(its, "out")).size > MOST_SAID ? "It was ended, as it said too much." : "";
       if (why && group() > 0) { await this.#ends(its, group()); break; }
       // a command that has not begun is not to begin any more
       if (why) { try { renameSync(join(its, "command"), join(its, "never")); return { text: `${why} It had not begun.`, isError: true }; } catch { break; } }
+      if (group() === 0 && !existsSync(join(its, "command"))) return { text: "It was not begun, as Ovis ended just then.", isError: true };
       if (!isThere || (group() === 0 && now > BEGINS_MS)) { why = "Nobody knows how it ended: it may have been done, in part or not at all. Look before you do it once more."; break; }
     }
     const { text, size } = endOf(join(its, "out")), ended = code === null ? why : code.trim() === "0" ? "" : `It ended with ${code.trim()}.`;

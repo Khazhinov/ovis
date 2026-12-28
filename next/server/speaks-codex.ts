@@ -14,14 +14,18 @@ You are Collie, who helps the owner of this PC in Ovis. They write to you from a
 
 - Answer in the language they write in, in plain words, and briefly.
 - What you want to know of them you ask in your answer, in words. You have no other way to ask.
-- You may read by yourself, with read, list and search, wherever it is not closed to you. Give whole paths. More you cannot do: say so where somebody wants it.
+- You may read by yourself, with read, list and search, wherever it is not closed to you. Give whole paths. For all else there is run, which asks the person for you: begin with it, and do not ask for the same in words. Run no command for what those three can tell.
 - Where keys and passwords lie (~/.ssh, .env and the like) you read nothing. Look for no way around that.
 `;
 /** It asks the person with this one: it is told to do that in words. */
 const ASKS = "message_user/request_user_input", ASKS_BY = "item/tool/requestUserInput";
 const PROFILE = "collie", COUNTS = "ovis_looks";
 /** What Ovis gives it, in the words of `app-server`. Both threads have them, so that a tool of its own that is called the same is counted as one too many. */
-const TOOLS = LOOKS.map((tool) => ({ type: "function", ...tool }));
+const TOOLS = [...LOOKS, {
+  name: "run", description: "Runs a command in a shell, in your folder, as the person would. They are asked first, unless they have chosen that they need not be. It tells what the command said once that has ended.",
+  inputSchema: { type: "object", additionalProperties: false, required: ["command", "why"], properties: { command: { type: "string" }, why: { type: "string", description: "What it is for, in a few words of the person's language" }, seconds: { type: "integer", description: "So long it may take at most, 120 without it, up to 3600" } } },
+}].map((tool) => ({ type: "function", ...tool }));
+const Run = z.strictObject({ command: z.string().check(z.regex(/\S/), z.maxLength(100_000)), why: z.string().check(z.maxLength(1_000)), seconds: z.optional(z.int().check(z.positive())) });
 
 /** What of a request to a model says which tools it has: they stand in two places. */
 const Offered = z.object({ tools: z.optional(z.array(z.unknown())), input: z.optional(z.array(z.object({ tools: z.optional(z.array(z.unknown())) }))) });
@@ -81,7 +85,7 @@ class CodexVoice implements Voice {
     this.#stops = undefined;
     return this.stops(id).map((line) => ({ is: "wants", line }));
   }
-  // it has nothing of its own to ask for, and what Ovis gives it so far asks for nothing
+  // it has nothing of its own to ask for: what Ovis does for it is told by `tells`
   answers(id: string): object { return no(JSON.parse(id) as string | number); }
   tells({ call }: { call: string | number }, text: string, isError: boolean): object { return { id: call, result: { success: !isError, contentItems: [{ type: "inputText", text }] } }; }
 
@@ -90,7 +94,7 @@ class CodexVoice implements Voice {
     try { said = Line.parse(JSON.parse(line)); } catch { return ovis(line); }
     const { id, method, result, error, params } = said, { thread, look } = this.#known;
     if (method === undefined) return typeof id === "string" ? this.#answered(id, result, error?.message) : [];
-    if (id !== undefined && method === "item/tool/call" && thread !== undefined && params?.threadId === thread && params.turnId && params.turnId === this.#known.turn && params.callId && params.tool) return [{ is: "calls", call: { request: `${params.turnId} ${params.callId}`, call: id, use: undefined, tool: params.tool, input: params.arguments } }];
+    if (id !== undefined && method === "item/tool/call" && thread !== undefined && params?.threadId === thread && params.turnId && params.turnId === this.#known.turn && params.callId && params.tool) return params.tool === "run" ? this.#runs(id, `${params.turnId} ${params.callId}`, params.arguments) : [{ is: "calls", call: { request: `${params.turnId} ${params.callId}`, call: id, use: undefined, tool: params.tool, input: params.arguments } }];
     // what the other thread does is nobody's to hear, but nothing that is asked stays without an answer
     if (id !== undefined) return [{ is: "wants", line: no(id) }, ...method === ASKS_BY || this.#known.turn === undefined ? [] : this.stops(`no ${id}`).map((line): Heard => ({ is: "wants", line }))];
     if (params?.threadId === undefined || params.threadId !== thread || thread === look) return [];
@@ -105,6 +109,13 @@ class CodexVoice implements Voice {
     if (method === "item/agentMessage/delta") return [{ is: "more", text: typeof params.delta === "string" ? params.delta : "" }];
     if (method === "item/completed" && params.item?.type === "agentMessage") return [{ is: "whole" }];
     return method === "error" && params.error?.codexErrorInfo === "unauthorized" ? [{ is: "signedOut" }] : [];
+  }
+
+  #runs(call: string | number, id: string, input: unknown): readonly Heard[] {
+    const given = Run.safeParse(input);
+    if (!given.success) return [{ is: "wants", line: this.tells({ call }, "It needs a command, and why.", true) }];
+    const { command, why, seconds } = given.data;
+    return [{ is: "asks", ask: { id, use: undefined, tool: "Bash", input: { command, description: why, ...seconds && { timeout: seconds * 1_000 } }, description: why, call } }];
   }
 
   #answered(id: string, result: z.infer<typeof Line>["result"], error: string | undefined): readonly Heard[] {
@@ -155,7 +166,7 @@ function counts(may: readonly string[]): { port: number; found: Promise<string[]
 
 /** Codex, by its `app-server` with lines of JSON both ways. */
 export const CODEX_SPEAKS: Speaks = {
-  id: "codex", places: ["$HOME/.local/bin"], signedIn: "codex login status", reads: ["AGENTS.md", "AGENTS.override.md", "ABOUT.md", "MEMORY.md", ".codex", ".agents"], readsIn: ".", isCounted: true, looks: TOOLS.map(({ name }) => name),
+  id: "codex", places: ["$HOME/.local/bin"], signedIn: "codex login status", reads: ["AGENTS.md", "AGENTS.override.md", "ABOUT.md", "MEMORY.md", ".codex", ".agents"], readsIn: ".", isCounted: true, looks: LOOKS.map(({ name }) => name), runs: true,
   start(_closed, _session, folder) {
     const look = counts([ASKS, ...TOOLS.map(({ name }) => name)]), told = {
       features: Object.fromEntries(OFF.map((name) => [name, false])), web_search: "disabled", default_permissions: PROFILE, model_catalog_json: join(folder, "models.json"),

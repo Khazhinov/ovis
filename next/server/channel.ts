@@ -5,6 +5,7 @@ import type { Written } from "../agents/agent.ts";
 import { Allows, type Status } from "../protocol/v1.ts";
 import { goesAlone } from "./allows.ts";
 import { look } from "./collie-looks.ts";
+import { RUNNER, Runs } from "./collie-runs.ts";
 import { HAND_ON, Handed, TOOL } from "./hands.ts";
 import { writePrivate } from "./private.ts";
 import type { Runtime } from "./runtime.ts";
@@ -63,6 +64,8 @@ const Kept = z.object({
   title: z.optional(z.string()), earlier: z.optional(z.array(z.object({ conversation: z.string(), record: z.optional(z.string()), title: z.nullable(z.string()), at: z.number() }))),
   /** What it handed to other agents; what it called for in this run, by the request, with the answer once there is one, which is empty once it went in: it is read again after a restart, and nothing is to be begun twice. */
   handed: z.optional(z.array(Handed)), called: z.catch(z.optional(z.record(z.string(), z.nullable(z.object({ text: z.string(), isError: z.optional(z.boolean()) })))), undefined),
+  /** The commands that were said yes to and that Ovis runs for it, by the ask, written down before they begin: none begins twice. */
+  commands: z.optional(z.record(z.string(), z.object({ name: z.string(), call: z.union([z.string(), z.number()]), ms: z.optional(z.number()) }))),
   /** What the numbers of news are made with. */
   seal: z.optional(z.string()),
   /** The calls to hand work on that were said yes to and have not come yet, by the use of the tool, with what was said yes to. */
@@ -177,6 +180,7 @@ export class Channel {
     this.#read();
     if (this.#lives() && !this.#isBroken) {
       void this.#follow();
+      for (const [id, its] of Object.entries(this.#known.commands ?? {})) void this.#awaits(id, its);
     } else {
       this.#end();
       if (this.#isBroken) void this.#clear().catch(() => { /* the next message tries again */ });
@@ -354,7 +358,9 @@ export class Channel {
   }
 
   /** One answer goes to each request: "gone" for any that comes while the first is on its way, or once it is asked no more. */
-  async answer({ id, use, tool }: Ask, response: Reply, access?: AbortSignal, still?: () => boolean): Promise<Went | "gone"> {
+  async answer(ask: Ask, response: Reply, access?: AbortSignal, still?: () => boolean): Promise<Went | "gone"> {
+    const { id, use, tool } = ask;
+    if (ask.call !== undefined) return this.#does(ask, ask.call, response, access, still);
     if (this.#answers.has(id)) return "gone";
     this.#answers.add(id);
     const isAsked = (): boolean => this.#asks.some((ask) => ask.id === id);
@@ -372,6 +378,33 @@ export class Channel {
     this.#drop((ask) => ask.id === id);
     return went;
   }
+  /** Runs what somebody said yes to, or tells it that they said no. */
+  async #does(ask: Ask, call: string | number, response: Reply, access?: AbortSignal, still?: () => boolean): Promise<Went | "gone"> {
+    const { id } = ask;
+    if (!this.#asks.some((one) => one.id === id)) return "gone";
+    if (this.#over || this.#isStopped || access?.aborted || still?.() === false) return "none";
+    const input = response.behavior === "allow" ? response.updatedInput ?? ask.input : null, command = input?.["command"], ms = input?.["timeout"], name = crypto.randomUUID().slice(0, 8);
+    const answered = [...this.#known.answered ?? [], id], its = { call, name, ...typeof ms === "number" && { ms } };
+    if (!this.#surely({ answered, ...input && { commands: { ...this.#known.commands, [id]: its } } })) return "none";
+    this.#drop((one) => one.id === id);
+    if (input === null) return await this.#put(this.#voice.tells({ call }, response.behavior === "deny" && response.message || "The person said no to this.", true), 0) as Went;
+    if (typeof command === "string") new Runs(this.#run).begin(name, command, this.home);
+    void this.#awaits(id, its);
+    return "all";
+  }
+  /** Those that run, each with what ends it. */
+  readonly #running = new Map<string, AbortController>();
+  /** Tells what came of a command, once: also of one that an Ovis before this one began. */
+  async #awaits(id: string, { name, call, ms }: NonNullable<z.infer<typeof Kept>["commands"]>[string]): Promise<void> {
+    if (this.#running.has(id)) return;
+    const { run } = this.#known, ends = new AbortController();
+    this.#running.set(id, ends);
+    const ran = await new Runs(this.#run).over(name, { ms, stops: ends.signal, leaves: () => this.#over });
+    this.#running.delete(id);
+    if (ran === null || this.#known.run !== run) return;
+    if (await this.#put(this.#voice.tells({ call }, ran.text, ran.isError), 0) !== "none") this.#keep({ commands: Object.fromEntries(Object.entries(this.#known.commands ?? {}).filter(([one]) => one !== id)) });
+  }
+
   /** What was said so far to the request `id`, which asks several things, each by its words. */
   given(id: string): Record<string, string> { return this.#known.given?.id === id ? this.#known.given.answers : {}; }
   give(id: string, answers: Record<string, string>): boolean { return this.#surely({ given: { id, answers } }); }
@@ -390,6 +423,7 @@ export class Channel {
     if (!this.#works && this.#asks.length === 0) return "all";
     const turn = this.#turns, end = Date.now() + STOP_MS;
     this.#isStopped = true;
+    for (const ends of this.#running.values()) ends.abort();
     try {
       for (const line of this.#voice.stops(crypto.randomUUID())) void this.#put(line, 0, access);
       this.#wake();
@@ -542,6 +576,7 @@ ${signedIn} < /dev/null > /dev/null 2>&1 || not signed_out
 cd ${quoted(this.home)} && mkfifo -m 600 "$D/in" || exit
 echo 'Collie of Ovis runs here. What it says is in Ovis.'
 ${before}
+${this.program.runs ? RUNNER : "R="}
 # a Mac's dd keeps what came until a whole piece of it is there, and the end of a line with it
 size="bs=${PIECE}"; [ "$(uname)" != Darwin ] || size="ibs=${PIECE} obs=1"
 sh -c 'echo $$ > "$D/pid"; exec ${id} "$@"' ${id} ${args} <> "$D/in" 2> "$D/err" | {
@@ -554,6 +589,7 @@ sh -c 'echo $$ > "$D/pid"; exec ${id} "$@"' ${id} ${args} <> "$D/in" 2> "$D/err"
     while [ -e "$D/$((n - ${MOST_FILES}))" ]; do sleep 1; done
   done
 }
+[ -z "$R" ] || kill "$R"
 `);
     this.#why = undefined;
     this.#isSignedOut = false;
@@ -634,6 +670,8 @@ sh -c 'echo $$ > "$D/pid"; exec ${id} "$@"' ${id} ${args} <> "$D/in" 2> "$D/err"
       if (!this.#lives()) break;
     }
     if (this.#lives()) throw new Error("What Collie ran in cannot be ended");
+    // nothing goes on that nobody can stop any more
+    await Promise.all(Object.values(its.commands ?? {}).map(({ name }) => new Runs(join(this.#folder, its.run ?? "none")).over(name, { stops: AbortSignal.abort() })));
     // it finds its pipe closed, and what is still in it goes nowhere
     while (this.#writing) await Bun.sleep(WORKS_MS);
     if (this.#works) await this.#last();
@@ -642,7 +680,7 @@ sh -c 'echo $$ > "$D/pid"; exec ${id} "$@"' ${id} ${args} <> "$D/in" 2> "$D/err"
     this.#gone = 0;
     // a terminal that could not be closed is Collie's still
     // what is left of an answer stands in its files alone until this is written down, as on a disk that was full
-    if (!this.#keep({ ...isClosed && { run: undefined, pane: undefined }, began: undefined, cut: false, from: undefined, answered: undefined, given: undefined, called: undefined, agreed: undefined })) throw new Error("What Collie said last cannot be written down");
+    if (!this.#keep({ ...isClosed && { run: undefined, pane: undefined }, began: undefined, cut: false, from: undefined, answered: undefined, given: undefined, called: undefined, agreed: undefined, commands: undefined })) throw new Error("What Collie said last cannot be written down");
     // of a start that is not over yet nothing is left that could still begin
     for (const name of readdirSync(this.#folder).filter((name) => MARK.test(name))) try { rmSync(join(this.#folder, name), { recursive: true, force: true }); } catch { /* it still says its last there: the next time */ }
   }

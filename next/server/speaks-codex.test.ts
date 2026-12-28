@@ -1,8 +1,9 @@
 import { afterEach, expect, it } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Channel } from "./channel.ts";
-import { collieFolder, runtimeFor } from "./collie.fixture.ts";
+import { collieFolder, runtimeFor, until } from "./collie.fixture.ts";
+import { RUNNER } from "./collie-runs.ts";
 import { CODEX_SPEAKS, toolsIn } from "./speaks-codex.ts";
 
 const CONFIG = { id: "config h", result: { config: { mcp_servers: { theirs: { command: "sh" } } } } };
@@ -64,6 +65,10 @@ function codex() {
   program.notes({ run: undefined, allows: "small" });
   const starts = async (): Promise<void> => {
     program.begins();
+    // what the shell of its terminal does beside it
+    const shell = Bun.spawn(["sh", "-c", `${RUNNER}\nwait $R`], { env: { ...process.env, D: program.run() }, stdin: "ignore", stdout: "ignore", stderr: "ignore", detached: true });
+    open.push(async () => { try { process.kill(-shell.pid, "SIGKILL"); } catch { /* it has ended */ } await shell.exited; });
+    await until(() => existsSync(join(program.run(), "runs/next")));
     const [, , { id }] = await program.hears(3), of = id.split(" ")[1];
     let url = "";
     const steps: Record<string, () => Promise<unknown>> = {
@@ -124,3 +129,49 @@ runs("reads for it what is not closed, without a question, and tells that to the
   expect(by(2)).toMatchObject({ error: {} });
   expect([channel.asks, channel.status]).toEqual([[], "working"]);
 }, 20_000);
+
+const begins = on("turn/started", { turn: { id: "u1" } }), run = (id: number, command: string, more: object = {}) => ({ id, ...on("item/tool/call", { turnId: "u1", callId: `c${id}`, tool: "run", arguments: { command, why: "To count", ...more } }) });
+
+runs("runs a command once somebody has said yes to just that, tells what came of it, and tells a no", async () => {
+  const { program, anew } = codex(), channel = anew(), count = join(program.home, "count");
+  await channel.say("Go");
+  await program.hears(1);
+  program.says(begins, run(0, "echo once >> count; echo done"), run(1, "echo twice >> count"));
+  await until(() => channel.asks.length === 2);
+  const [one, two] = channel.asks;
+  expect(one).toMatchObject({ tool: "Bash", input: { command: "echo once >> count; echo done", description: "To count" } });
+  // two at the same time to the same one: one of them counts
+  expect((await Promise.all([channel.answer(one!, { behavior: "allow" }), channel.answer(one!, { behavior: "allow" })])).sort()).toEqual(["all", "gone"]);
+  expect(await program.hears(1)).toEqual([{ id: 0, result: { success: true, contentItems: [{ type: "inputText", text: "done\n" }] } }]);
+  expect(await channel.answer(two!, { behavior: "deny", message: "No" })).toBe("all");
+  expect(await program.hears(1)).toEqual([{ id: 1, result: { success: false, contentItems: [{ type: "inputText", text: "No" }] } }]);
+  expect([readFileSync(count, "utf8"), channel.asks]).toEqual(["once\n", []]);
+}, 20_000);
+
+runs("goes on with a command over a restart of Ovis and runs it no second time, asks once more for one without an answer, and ends one with Stop", async () => {
+  const { program, anew } = codex(), first = anew(), at = (name: string) => join(program.home, name);
+  await first.say("Go");
+  await program.hears(1);
+  program.says(begins, run(0, "echo once >> count; while [ ! -e go ]; do sleep 0.1; done; echo done"), run(1, "echo two >> count"));
+  await until(() => first.asks.length === 2);
+  await first.answer(first.asks[0]!, { behavior: "allow" });
+  await until(() => existsSync(at("count")));
+  await first.close();
+  const second = anew();
+  await until(() => second.asks.length === 1);
+  expect(second.asks[0]).toMatchObject({ input: { command: "echo two >> count" } });
+  writeFileSync(at("go"), "");
+  expect(await program.hears(1)).toMatchObject([{ id: 0, result: { success: true, contentItems: [{ text: "done\n" }] } }]);
+  expect(readFileSync(at("count"), "utf8")).toBe("once\n");
+  program.says(run(2, "echo $$ > pid; sleep 60"));
+  await until(() => second.asks.length === 2);
+  await second.answer(second.asks[1]!, { behavior: "allow" });
+  await until(() => existsSync(at("pid")) && readFileSync(at("pid"), "utf8") !== "");
+  const stopped = second.stop(), heard = await program.hears(2);
+  expect(heard.find(({ method }) => method)).toMatchObject({ method: "turn/interrupt", params: { turnId: "u1" } });
+  expect(heard.find(({ id }) => id === 2)).toMatchObject({ result: { success: false, contentItems: [{ text: expect.stringContaining("The person stopped it.") }] } });
+  program.says(on("turn/completed", { turn: { id: "u1" } }));
+  expect(await stopped).toBe("all");
+  expect(() => process.kill(Number(readFileSync(at("pid"), "utf8")), 0)).toThrow();
+  expect(second.asks).toEqual([]);
+}, 30_000);

@@ -7,7 +7,7 @@ export type Missing = "not_installed" | "signed_out" | "linked" | "too_old" | "o
 export type Reply = { behavior: "allow"; updatedInput?: Record<string, unknown> } | { behavior: "deny"; message?: string };
 /** It asks whether it may use this tool; or, with its own tool for that, what the person thinks. */
 export type Ask = z.infer<typeof Asked>;
-export const Asked = z.object({ id: z.string(), use: z.optional(z.string()), tool: z.string(), input: z.record(z.string(), z.unknown()), description: z.optional(z.string()), asked: z.number() });
+export const Asked = z.object({ id: z.string(), use: z.optional(z.string()), tool: z.string(), input: z.record(z.string(), z.unknown()), description: z.optional(z.string()), asked: z.number(), /** Ovis does it itself once somebody says yes, and gives what came of it to this call. */ call: z.optional(z.union([z.string(), z.number()])) });
 /** It called Ovis's own tool. `call`: what the answer to it is given for. */
 export interface Call { request: string; call: string | number; use: string | undefined; tool: string | undefined; input: unknown }
 
@@ -44,6 +44,8 @@ export interface Speaks {
   start(closed: readonly string[], session: string | null, folder: string): { files: Readonly<Record<string, string>>; with: string; /** What the shell does first. */ before?: string; /** What the voice of this start is to say of it. */ told?: object; /** Which tools it has that it may not have: nothing goes to it before that is known. */ counts?: { found: Promise<string[]>; end: () => void } };
   /** Which of ./collie-looks.ts it is given, as it has no such tools of its own. */
   readonly looks?: readonly string[];
+  /** Ovis runs commands for it: ./collie-runs.ts. */
+  readonly runs?: true;
   /** Whether its tools are counted as it starts: one that began while Ovis ended is begun anew then. */
   readonly isCounted: boolean;
   /** Whether one was started with all of these closed. `read`: what is in a file of its start. */
@@ -68,7 +70,7 @@ export interface Voice {
   stops(id: string): readonly object[];
   answers(id: string, reply: Reply): object;
   /** What came of a call. */
-  tells(call: Call, text: string, isError: boolean): object;
+  tells(call: Pick<Call, "call"> & Partial<Call>, text: string, isError: boolean): object;
   hears(line: string): readonly Heard[];
 }
 /** For the shell, whatever is in it. */

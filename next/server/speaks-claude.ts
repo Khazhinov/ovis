@@ -86,7 +86,7 @@ const VOICE: Voice = {
   stops: (id) => [{ type: "control_request", request_id: id, request: { subtype: "interrupt" } }],
   answers: answer,
   // it asks before it calls: that a call comes is no yes by itself
-  tells: ({ request, call }, text, isError) => inMcp(request, call, { content: [{ type: "text", text }], ...isError && { isError } }),
+  tells: ({ request = "", call }, text, isError) => inMcp(request, call, { content: [{ type: "text", text }], ...isError && { isError } }),
 };
 
 /** Claude Code, by `claude -p` with lines of JSON both ways. */
