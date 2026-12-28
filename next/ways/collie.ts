@@ -311,7 +311,7 @@ const WAYS: Way[] = [
       if (events.includes("compositionend")) box.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: part }));
     }, [part, events] as const);
     await puts("그", "compositionstart");
-    step("it was refused"); await see(page.getByText(/claude.*없/i), "that claude is missing", 30_000);
+    step("it was refused"); await see(main(page).getByText(/Claude Code가 이 PC에 없어요/), "that claude is missing", 30_000);
     await puts("글", "compositionend");
     await Bun.sleep(500);
     same("What stands in the box", await box(page).inputValue(), `${text}\n글`);
