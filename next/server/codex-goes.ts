@@ -5,20 +5,21 @@
  * variable that the provider asks for where that is not set. It ends with 0, with 3 where a sign-in is missing, with 4 where that variable
  * is, and with 5 where Codex does not tell, or tells something that this cannot read to its end. Codex is ended with all that it began. By the `perl` that every Linux and Mac has.
  */
-export const GOES = String.raw`$SIG{ALRM} = $SIG{TERM} = $SIG{HUP} = sub { exit 5 }; $SIG{PIPE} = "IGNORE"; delete $ENV{RUST_LOG}; alarm 8; my $pid;
-END { my $code = $?; if ($pid) { $SIG{$_} = "IGNORE" for qw(ALRM TERM HUP); kill "TERM", $pid, -$pid; for (1 .. 20) { last if waitpid $pid, 1; select undef, undef, undef, 0.05 } kill "KILL", $pid, -$pid } $? = $code }
-pipe(my $from, my $in) && pipe(my $out, my $to) or exit 5; $pid = fork; exit 5 unless defined $pid;
+export const GOES = String.raw`$SIG{ALRM} = $SIG{TERM} = $SIG{HUP} = sub { exit 5 }; $SIG{PIPE} = "IGNORE"; delete $ENV{RUST_LOG}; alarm 8; my ($pid, $out);
+# it is waited for last: until then its number is nobody else's
+END { my $code = $?; if ($pid) { $SIG{$_} = "IGNORE" for qw(ALRM TERM HUP); kill "TERM", $pid, -$pid; for (1 .. 20) { vec(my $of = "", fileno $out, 1) = 1; last if select($of, undef, undef, 0.05) && !sysread $out, my $rest, 65536 } kill "KILL", $pid, -$pid; waitpid $pid, 0 } $? = $code }
+pipe(my $from, my $in) && pipe($out, my $to) or exit 5; $pid = fork; exit 5 unless defined $pid;
 unless ($pid) { setpgrp 0, 0; $SIG{PIPE} = "DEFAULT"; open STDIN, "<&", $from; open STDOUT, ">&", $to; exec "codex", "app-server"; exit 5 }
 close $from; close $to; select($in); $| = 1; select(STDOUT); my $s = qr/"[^"\\]*+(?:\\.[^"\\]*+)*+"/s;
-sub value {
-  if (/\G\s*\{/gc) { my %all; return \%all if /\G\s*\}/gc; while (1) { /\G\s*($s)\s*:/gc or exit 5; my $name = $1; $all{$name} = value(); next if /\G\s*,/gc; /\G\s*\}/gc or exit 5; return \%all } }
-  if (/\G\s*\[/gc) { my @all; return \@all if /\G\s*\]/gc; while (1) { push @all, value(); next if /\G\s*,/gc; /\G\s*\]/gc or exit 5; return \@all } }
+sub value { my ($deep) = @_; exit 5 if $deep > 100;
+  if (/\G\s*\{/gc) { my %all; return \%all if /\G\s*\}/gc; while (1) { /\G\s*($s)\s*:/gc or exit 5; my $name = $1; $all{$name} = value($deep + 1); next if /\G\s*,/gc; /\G\s*\}/gc or exit 5; return \%all } }
+  if (/\G\s*\[/gc) { my @all; return \@all if /\G\s*\]/gc; while (1) { push @all, value($deep + 1); next if /\G\s*,/gc; /\G\s*\]/gc or exit 5; return \@all } }
   /\G\s*($s|-?\d[\d.eE+-]*|true|false|null)/gc or exit 5; return $1;
 }
 sub within { my ($of, $name) = @_; my $is = $of->{"\"$name\""}; return {} if !defined $is || $is eq "null"; exit 5 unless ref $is eq "HASH"; return $is }
 sub asks {
   my ($id, $rest) = @_; print $in "{\"id\":\"$id\",$rest}\n";
-  while (defined($_ = <$out>)) { my $said = value(); /\G\s*\z/gc && ref $said eq "HASH" or exit 5; next unless ($said->{"\"id\""} // "") eq "\"$id\""; exit 5 unless ref $said->{"\"result\""} eq "HASH"; return $said->{"\"result\""} }
+  while (defined($_ = <$out>)) { exit 5 if length > 20_000_000; my $said = value(0); /\G\s*\z/gc && ref $said eq "HASH" or exit 5; next unless ($said->{"\"id\""} // "") eq "\"$id\""; exit 5 unless ref $said->{"\"result\""} eq "HASH"; return $said->{"\"result\""} }
   exit 5;
 }
 asks("i", "\"method\":\"initialize\",\"params\":{\"clientInfo\":{\"name\":\"ovis\",\"title\":\"Ovis\",\"version\":\"1\"},\"capabilities\":{\"experimentalApi\":true}}"); print $in "{\"method\":\"initialized\"}\n";

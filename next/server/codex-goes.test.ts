@@ -40,7 +40,7 @@ goes("tells a sign-in that is missing, and one that is there", async () => {
 
 goes("tells nothing of what it cannot read to its end, or does not know", async () => {
   const other = (more: string): string => `{"config":{"mcp_servers":${more}}}`;
-  for (const config of [other('{"a":{},"b":{'), other('{"a":{},b:{}}'), other('{"a":{}} x'), other("[]"), other('"a"'), "[]", "{}", '{"config":{"model_provider":"m","model_providers":{"m":{"env_key":"A; rm x"}}}}']) expect([config, await ask(config, NONE)]).toMatchObject([config, { code: 5, said: null }]);
+  for (const config of [other('{"a":{},"b":{'), other(`{"a":${"[".repeat(5_000)}${"]".repeat(5_000)}}`), other('{"a":{},b:{}}'), other('{"a":{}} x'), other("[]"), other('"a"'), "[]", "{}", '{"config":{"model_provider":"m","model_providers":{"m":{"env_key":"A; rm x"}}}}']) expect([config, await ask(config, NONE)]).toMatchObject([config, { code: 5, said: null }]);
 });
 
 goes("leaves no Codex behind that does not end by itself", async () => {
