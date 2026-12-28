@@ -71,6 +71,16 @@ runs("tells nothing of any other shape, of what is asked about each time, or of 
     "cd pages && bun test", "cd ../none && bun test", "cd - && bun test", "cd; bun test",
   ]) { const is = inShop(command); if (is) goes.push([command, is]); }
   expect(goes).toEqual([]);
+  // a folder is what it is also for whoever stands in it, in a repository and in none
+  for (const isRepository of [false, true]) {
+    const way = join(root, isRepository ? "kept" : "loose");
+    for (const folder of [".vscode", ".github/workflows", "node_modules/a", "pages/sub", ...isRepository ? [".git"] : []]) mkdirSync(join(way, folder), { recursive: true });
+    writeFileSync(join(way, "pages/a.md"), "");
+    for (const [folder, command] of [[".vscode", "touch tasks.json"], [".vscode", "rm tasks.json"], [".vscode", "git rm tasks.json"], [".vscode", "git mv a tasks.json"], [".github/workflows", "touch a.yml"], ["node_modules/a", "touch index.js"], ["node_modules/a", "git rm index.js"], ["pages", "git mv sub other"], ["pages", "git rm sub"], ["pages", "touch package.json"]]) expect([way, folder, command, does(`cd ${way}/${folder} && ${command}`)]).toEqual([way, folder, command, null]);
+    expect(suchOf("Write", { file_path: join(way, ".vscode/tasks.json"), content: "x" }, way, [])).toBeNull();
+    expect(does(`cd ${way}/pages && touch b.md`)).toEqual([isRepository ? "kept: files" : "loose/pages: files"]);
+  }
+  expect(does(`cd ${root}/kept/pages && git rm a.md`)).toEqual(["kept: git rm"]);
   // the first way into a folder: by its whole place, one that is there, and no link behind which it goes back
   for (const command of ["cd shop && bun test", `cd ${shop}/none && bun test`, `cd ${shop}/away/.. && bun test`, `cd ${shop}//away/../ && bun test`, `cd ${shop} | bun test`, `cd ${shop} pages && bun test`, "cd / && bun test", "cd /tmp && bun test", "", ";", "cd", `cd ${shop}`]) expect([command, does(command)]).toEqual([command, null]);
   expect(suchOf("Bash", { command: `cd ${shop} && make test`, run_in_background: true }, shop, [])).toBeNull();
@@ -86,7 +96,7 @@ runs("reads what is long or strange in no time", () => {
 runs("allows files of a folder and below it, by the path that the card says, and none that agents or git go by", () => {
   const { root, home, shop } = there(), of = (path: string) => suchOf("Write", { file_path: path, content: "x" }, home, [join(root, "closed")]);
   expect(of(join(shop, "a.md"))).toEqual([{ of: "files", folder: shop }]);
-  for (const path of [join(shop, "pages/later"), join(shop, "away/a"), `${shop}/../shop/a`, "a.md", join(shop, ".env"), join(shop, ".git/config"), join(shop, "CLAUDE.md"), join(shop, "agents.md"), join(root, "closed/a"), join(shop, "none/a"), "/a", "/tmp/a"]) expect([path, of(path)]).toEqual([path, null]);
+  for (const path of [join(shop, "pages/later"), join(shop, "away/a"), `${shop}/../shop/a`, "a.md", join(shop, ".env"), join(shop, ".git/config"), join(shop, "CLAUDE.md"), join(shop, "agents.md"), join(root, "closed/a"), join(shop, "none/a"), "/a", "/tmp/a", join(shop, "package.json"), join(shop, "pages/Makefile"), join(shop, "build.sh"), join(shop, "vite.config.ts"), join(shop, "node_modules/a.js"), join(shop, "auth.json")]) expect([path, of(path)]).toEqual([path, null]);
 });
 
 runs("holds in its folder and below it, for the same program with the same thing to do, and for a joined command as a whole alone", () => {

@@ -61,7 +61,7 @@ function placeIn(text: string, folder: string): string | null {
 /** What a word may name: itself, what stands behind a letter with a dash, or an `@`, and each piece of it. */
 const readings = ({ text }: Word): string[] => [...new Set([text, ...text.split(/[=,:]/), text.slice(text.indexOf("=") + 1)].flatMap((one) => [one, one.replace(/^-{1,2}[A-Za-z]/, ""), one.replace(/^@/, "")]))];
 /** Whether nothing that a word names lies outside of the folder, or is on another PC. */
-const staysIn = (word: Word, folder: string): boolean => readings(word).every((one) => { const place = placeIn(one, folder); return !/^[a-z][a-z0-9+.-]*:\/\//i.test(one) && place !== null && isIn(place, folder); });
+const staysIn = (word: Word, folder: string, root = folder): boolean => readings(word).every((one) => { const place = placeIn(one, folder); return !/^[a-z][a-z0-9+.-]*:\/\//i.test(one) && place !== null && isIn(place, root); });
 /** So wide a right nobody gives: these, and what is above them. */
 const isTooWide = (folder: string): boolean => isIn(placeOf(homedir()) ?? homedir(), folder) || ["/tmp", "/private/tmp", "/etc", "/usr", "/var", "/opt"].includes(folder);
 /** What a person thinks of as one folder of work: that of its repository, where it is in one. */
@@ -72,8 +72,12 @@ function whole(folder: string): string {
 /** What agents, git and shells go by: with it one would be told otherwise what to do. */
 const GUIDES = /(?:^|\/)(?:\.[^/]+|(?:AGENTS|CLAUDE|ABOUT|GEMINI)\.md)(?:\/|$)/i;
 const isGuide = (path: string): boolean => GUIDES.test(path.replace(/(?:^|\/)\.{1,2}(?=\/|$)/g, "").replace(/^\/+/, "")) && !/(?:^|\/)\.(?:gitignore|gitattributes|editorconfig|prettierrc|nvmrc)$/.test(path);
-/** What says which program a later command runs, or brings. By a command nobody sees what comes into it: that is asked about. */
+/** What says which program a later command runs, or brings: to change it is asked about each time, by a command and by its own tool. */
 const isRunBy = (path: string): boolean => /(?:^|\/)(?:node_modules(?:\/|$)|(?:package|deno|turbo|nx|project|composer|biome|bunfig|lerna|rush)\.(?:jsonc?|toml)|[^/]*[.-]lock(?:b|\.\w+)?|npm-shrinkwrap\.json|pnpm-(?:lock|workspace)\.yaml|[jt]sconfig[^/]*|[^/]*\.config\.[^/]+|(?:gnu)?makefile[^/]*|(?:just|task|rake|gem|docker|container|proc|jenkins|brew|vagrant|cake|earth)file[^/]*|(?:docker-)?compose[^/]*\.ya?ml|cmakelists\.txt|build\.rs|cargo\.toml|go\.(?:mod|sum|work)|pyproject\.toml|(?:conftest|setup|noxfile|tasks|fabfile|sitecustomize|usercustomize|__init__|__main__)\.py|(?:setup|tox|pytest|mypy)\.(?:cfg|ini)|(?:ruff|rustfmt|clippy)\.toml|requirements[^/]*\.txt|pom\.xml|(?:mvnw|gradlew)[^/]*|gradle(?:\/|$)|mix\.exs|package\.swift|pubspec\.yaml|[^/]*\.(?:sh|bash|zsh|fish|ps1|bat|cmd|mk|cmake|gradle|kts|sln|csproj|fsproj|props|targets|pth|gemspec|service))$/i.test(path) || /(?:^|\/)(?:node_modules|gradle)\//i.test(path);
+/** So much of a place as is to be looked at: from the repository on, as that itself may lie anywhere. Where there is none all of it counts, or a folder of packages would be one of work. */
+const from = (place: string, root: string): string => existsSync(resolve(root, ".git")) ? place.slice(root.length) : place;
+/** Whether it says what agents, git or a later command do. */
+const isSet = (place: string, root: string): boolean => isGuide(from(place, root)) || isRunBy(from(place, root));
 
 /** They tell what is in the files that are named to them, or how those in a folder are called, and change nothing, by these options alone. None that goes through a folder and tells what it found in there. */
 const LOOKS: Readonly<Record<string, RegExp>> = {
@@ -159,13 +163,13 @@ const GIT_LOOKS = words("status ls-files rev-parse merge-base describe shortlog 
 const isOf = (list: string, option: string): boolean => list !== "" && new RegExp(`^(?:${list})$`).test(option);
 
 /** What git does, in the words of `Such`. `looks` where that is all. */
-function gitDoes([, first, ...rest]: readonly Word[], folder: string, isClosed: Closed): string | null {
+function gitDoes([, first, ...rest]: readonly Word[], folder: string, root: string, isClosed: Closed): string | null {
   const verb = first?.text ?? "", args = rest.map(({ text }) => text), options = args.filter((arg) => arg.startsWith("-")), has = (...all: string[]): boolean => all.some((one) => options.includes(one));
   // a link may lead to another repository
-  if (isLink(resolve(folder, ".git")) || !Object.hasOwn(GIT, verb) || !options.every((option) => isOf(GIT[verb]!, option))) return null;
+  if (isLink(resolve(root, ".git")) || !Object.hasOwn(GIT, verb) || !options.every((option) => isOf(GIT[verb]!, option))) return null;
   const isSaid = (i: number): boolean => ["commit", "tag", "stash"].includes(verb) && /^(?:-a?m|--message)$/.test(args[i - 1] ?? ""), named = rest.filter(({ text }, i) => !text.startsWith("-") && !isSaid(i));
   // a name with a colon is a file as it was in a commit, or on another PC
-  if (named.some((word) => word.text.includes(":") || isClosed(word.text) || isClosed(resolve(folder, word.text)) || !staysIn(word, folder))) return null;
+  if (named.some((word) => word.text.includes(":") || isClosed(word.text) || isClosed(resolve(folder, word.text)) || !staysIn(word, folder, root))) return null;
   // by its number it may be a file as well, which is printed whatever the options are
   if (verb === "show" && !named.every(({ text }) => /^HEAD(?:[~^]\d*)*$/.test(text))) return null;
   if (GIT_LOOKS.has(verb)) return (verb === "diff" || verb === "show") && !options.some((option) => /^--(?:\w*stat|name-only|name-status)$/.test(option)) ? null : "looks";
@@ -183,8 +187,8 @@ function gitDoes([, first, ...rest]: readonly Word[], folder: string, isClosed: 
     case "stash": return names.length <= 1 && ["push", "pop", "apply", "list"].includes(names[0] ?? "push") ? `git stash ${names[0] ?? "push"}` : null;
     // from just there, and just that
     case "fetch": case "pull": return names.length <= 2 && !isPlace && names.every((name) => /^[\w][\w./-]*$/.test(name)) ? ["git", verb, ...names].join(" ") : null;
-    case "mv": return names.length === 2 && !names.some((name) => isGuide(name) || isRunBy(name) || isFolder(resolve(folder, name))) ? "git mv" : null;
-    case "rm": return names.length === 1 && !isGuide(names[0]!) && !isRunBy(names[0]!) && !isFolder(resolve(folder, names[0]!)) ? "git rm" : null;
+    case "mv": return names.length === 2 && !names.some((name) => isSet(resolve(folder, name), root) || isFolder(resolve(folder, name))) ? "git mv" : null;
+    case "rm": return names.length === 1 && !isSet(resolve(folder, names[0]!), root) && !isFolder(resolve(folder, names[0]!)) ? "git rm" : null;
     default: return `git ${verb}`;
   }
 }
@@ -192,13 +196,13 @@ function gitDoes([, first, ...rest]: readonly Word[], folder: string, isClosed: 
 /** What one command does, in the words of `Such`; null where it is asked about each time. */
 function doesOf([first, ...rest]: readonly Word[], folder: string, root: string, isClosed: Closed): string | null {
   const program = first?.text ?? "", args = rest.map(({ text }) => text);
-  if (!rest.every((word) => staysIn(word, folder) && !isClosed(resolve(folder, word.text))) || args.some((arg) => arg.includes(":") && !/^\w[\w:-]*$/.test(arg)) || rest.flatMap(readings).some((one) => !/\s/.test(one) && isGuide(isAbsolute(one) ? one.slice(root.length) : one))) return null;
+  if (!rest.every((word) => staysIn(word, folder) && !isClosed(resolve(folder, word.text))) || args.some((arg) => arg.includes(":") && !/^\w[\w:-]*$/.test(arg)) || rest.flatMap(readings).some((one) => !/\s/.test(one) && isGuide(from(resolve(folder, one), root)))) return null;
   const options = args.filter((arg) => arg.startsWith("-")), plain = args.filter((arg) => !arg.startsWith("-"));
   /** A file of the folder that is run: which one, by its whole place, as another folder may have one that is called so. */
-  const file = (text: string): string | null => { const place = placeIn(text, folder); return /[./]/.test(text) && place !== null && isIn(place, root) && isThere(place) && !isFolder(place) && !isClosed(place) && !isGuide(place.slice(root.length)) && !isSent(text) ? place : null; };
+  const file = (text: string): string | null => { const place = placeIn(text, folder); return /[./]/.test(text) && place !== null && isIn(place, root) && isThere(place) && !isFolder(place) && !isClosed(place) && !isGuide(from(place, root)) && !isSent(text) ? place : null; };
   if (program.includes("/")) { const own = file(program); return options.length > 0 || plain.some(isSent) ? null : own; }
   if (program === "chmod") return args.length === 2 && /^[ugoa]*\+[rx]+$/.test(args[0]!) && !isFolder(resolve(folder, args[1]!)) ? "chmod +x" : null;
-  if (program === "rm") return args.length === 1 && options.length === 0 && !isRunBy(args[0]!) && resolve(folder, args[0]!) !== root && !isFolder(resolve(folder, args[0]!)) ? "rm" : null;
+  if (program === "rm") return args.length === 1 && options.length === 0 && !isSet(resolve(folder, args[0]!), root) && resolve(folder, args[0]!) !== root && !isFolder(resolve(folder, args[0]!)) ? "rm" : null;
   if (TASKS.has(program)) return plain.length === 0 || !options.every((option) => /^(?:-j\d*|--parallel|--no-daemon|--offline|--quiet|-q)$/.test(option)) || plain.some((task) => !/^[\w:.-]+$/.test(task) || isSent(task)) ? null : [program, ...plain.toSorted()].join(" ");
   const [verb = "", ...others] = args, inner = (from: number): string | null => { const does = Object.hasOwn(PROGRAMS, args[from] ?? "") && !Object.hasOwn(PROGRAMS[args[from]!]!, "run") || args[from] === "vitest" ? doesOf(rest.slice(from), folder, root, isClosed) : null; return does && [program, ...args.slice(0, from), does].join(" "); };
   if (/^python3?$/.test(program) && verb === "-m") return MODULES.has(others[0] ?? "") ? inner(1) : null;
@@ -228,7 +232,7 @@ export function suchOf(tool: string, input: Record<string, unknown>, home: strin
   if (tool === "Write" || tool === "Edit") {
     const folder = placeOf(resolve(path, "..")), its = folder && whole(folder);
     // the card says this path: with a link on the way it would be another one
-    if (!isAbsolute(path) || !folder || !its || resolve(path) !== path || resolve(folder, path.split("/").at(-1)!) !== path || (isThere(path) && placeOf(path) !== path) || isTooWide(folder) || isClosed(path) || isGuide(path.slice(its.length)) || /(?:^|\/)\.git(?:\/|$)/.test(its)) return null;
+    if (!isAbsolute(path) || !folder || !its || resolve(path) !== path || resolve(folder, path.split("/").at(-1)!) !== path || (isThere(path) && placeOf(path) !== path) || isTooWide(folder) || isClosed(path) || isSet(path, its) || /(?:^|\/)\.git(?:\/|$)/.test(its)) return null;
     return [{ of: "files", folder: its }];
   }
   if (tool !== "Bash" || isClosed(text) || input["run_in_background"] === true || input["dangerouslyDisableSandbox"] === true) return null;
@@ -255,7 +259,7 @@ export function suchOf(tool: string, input: Record<string, unknown>, home: strin
     if (program === "git") {
       let at = here;
       if (args[0]?.text === "-C" && args[1]) { const there = placeIn(args[1].text, here); if (there === null || !isThere(there)) return null; [its, at] = [[its[0]!, ...args.slice(2)], there]; }
-      const does = gitDoes(its, whole(at), isClosed);
+      const does = gitDoes(its, at, whole(at), isClosed);
       if (does === null || (does !== "looks" && isTooWide(at)) || (does === "git rm" && all.some((one) => /^(?:git )?rm$/.test(one.does ?? "")))) return null;
       all.push(does === "looks" ? { of: "looks", folder: "/" } : { of: "command", folder: whole(at), does });
       continue;
@@ -265,11 +269,11 @@ export function suchOf(tool: string, input: Record<string, unknown>, home: strin
     if (Object.hasOwn(CHANGES, program)) {
       const script = program === "sed" ? scripts(args) : new Set<number>(), places = args.filter(({ text }, i) => !text.startsWith("-") && !script?.has(i));
       if (!script || places.length === 0 || !args.every(({ text }, i) => script.has(i) || !text.startsWith("-") || CHANGES[program]!.test(text))) return null;
-      if (!places.every(({ text }) => { const named = resolve(here, text), to = placeIn(text, here); return to !== null && isIn(to, root) && to !== root && !isShared(to) && [to, named].every((one) => !isGuide(one.slice(root.length)) && !isRunBy(one.slice(root.length)) && !isClosed(one)); })) return null;
+      if (!places.every(({ text }) => { const named = resolve(here, text), to = placeIn(text, here); return to !== null && isIn(to, root) && to !== root && !isShared(to) && [to, named].every((one) => !isSet(one, root) && !isClosed(one)); })) return null;
       // of a whole folder nobody says what is in it; into one, it is written to what is called so in there, which may be a link
       const last = places.at(-1)!.text;
       if ((program === "cp" || program === "mv") && (places.length < 2 || places.slice(0, -1).some(({ text }) => isFolder(resolve(here, text))))) return null;
-      if ((program === "cp" || program === "mv") && isFolder(resolve(here, last)) && !places.slice(0, -1).every(({ text }) => { const to = placeIn(`${last}/${text.split("/").filter(Boolean).at(-1) ?? ""}`, here); return to !== null && isIn(to, root) && !isShared(to) && !isGuide(to.slice(root.length)) && !isRunBy(to.slice(root.length)) && !isClosed(to); })) return null;
+      if ((program === "cp" || program === "mv") && isFolder(resolve(here, last)) && !places.slice(0, -1).every(({ text }) => { const to = placeIn(`${last}/${text.split("/").filter(Boolean).at(-1) ?? ""}`, here); return to !== null && isIn(to, root) && !isShared(to) && !isSet(to, root) && !isClosed(to); })) return null;
       all.push({ of: "files", folder: root });
       continue;
     }
