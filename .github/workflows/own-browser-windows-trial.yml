@@ -1,0 +1,42 @@
+name: Own browser on Windows trial (temporary)
+# trial/own-browser/README.md. Not for main.
+on:
+  push:
+    branches: [trial/own-browser-windows]
+permissions:
+  contents: read
+concurrency:
+  group: own-browser-windows-trial
+  cancel-in-progress: true
+jobs:
+  run:
+    name: Hand an address to a browser that runs
+    runs-on: windows-2025
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+          no-cache: true
+      # neither takes a policy's extension on a machine that nobody manages: from a folder, as on Linux
+      - name: The extension, and a Chrome that loads it from a folder
+        run: |
+          mkdir pw && cd pw && echo '{}' > package.json && bun add playwright-core@1.65.2 && bunx playwright-core install chromium
+          curl -fsSL 'https://clients2.google.com/service/update2/crx?response=redirect&prodversion=159.0&acceptformat=crx3&x=id%3Dmmlmfjhmonkocbjadbfplnigmagldckm%26uc' -o it.crx
+          # a crx is a zip behind a header of its own; Git's bash on Windows has no unzip, Windows' tar reads one
+          bun -e 'const all = require("fs").readFileSync("it.crx"); require("fs").writeFileSync("it.zip", all.subarray(12 + all.readUInt32LE(8)));'
+          mkdir ../extension; "$(cygpath "$SYSTEMROOT")/System32/tar.exe" -xf it.zip -C ../extension
+          sed -n 's/^  "version": /the extension is /p' ../extension/manifest.json
+      - name: By a message, and by a program that is started
+        run: |
+          chrome=$(cygpath -w "$(find "$(cygpath "$LOCALAPPDATA")/ms-playwright" -type f -name chrome.exe | head -1)")
+          for browser in "$chrome" 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'; do
+            bun trial/own-browser/windows/handover.ts "$browser" "$(cygpath -w "$PWD/extension")" || bad=1
+          done
+          exit "${bad:-0}"
