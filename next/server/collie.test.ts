@@ -1,3 +1,4 @@
+import { strangers } from "./channel.ts";
 import { afterEach, expect, it } from "bun:test";
 import { appendFileSync, chmodSync, existsSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -484,9 +485,9 @@ function two() {
   other.ends();
   other.notes({ run: "0b0b0b0b" });
   other.begins();
+  const homes = join(first.home, "../ovis-collies"), others: Others = { list, homes, home: (of) => of === id ? other.home : join(first.home, "..", of), make: () => ({ folder: other.folder, home: other.home }) };
   // as they are started: with the home of the other one closed
-  for (const [one, its] of [[first, other], [other, first]] as const) writeFileSync(join(one.run(), "settings.json"), JSON.stringify({ permissions: { deny: [`Read(/${its.home}/**)`] } }));
-  const others: Others = { list, home: (of) => of === id ? other.home : join(first.home, "..", of), make: () => ({ folder: other.folder, home: other.home }) };
+  for (const [one, its] of [[first, other], [other, first]] as const) writeFileSync(join(one.run(), "settings.json"), JSON.stringify({ permissions: { deny: [its.home, ...strangers(homes, one.home)].map((path) => `Read(/${path}/**)`) } }));
   const row = { id, name: "Shop", about: "Orders and refunds", face: "tan", at: 1, state: "there", request: "one" };
   writeFileSync(list, JSON.stringify({ others: [row] }));
   const anew = (runtime: Runtime = runtimeOf([first.called(), first.home], [other.called(), other.home])) => { const collies = new Collies(runtime, first.place, () => {}, others); open.push(() => collies.stop()); return { collies, talk: collies.talk(collies.runtime, collies.questions, collies.chats, new Receipts(null), new Turns()) }; };
@@ -577,7 +578,7 @@ runs("goes on with the first one alone where the list cannot be read, and change
   writeFileSync(list, "{");
   const { collies } = anew(), { panes } = await collies.runtime.read();
   expect(panes.map(({ id, collie }) => [id, collie])).toEqual([[COLLIE, { unread: true }]]);
-  expect(() => collies.make({ request: "two", name: "Blog", about: "", face: "tan" })).toThrow();
+  await expect(collies.make({ request: "two", name: "Blog", about: "", face: "tan" })).rejects.toThrow();
   expect(() => collies.change(COLLIE, { name: "Bori", about: "", face: "tan" })).toThrow();
   expect(readFileSync(list, "utf8")).toBe("{");
 });

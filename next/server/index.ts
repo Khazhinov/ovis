@@ -484,7 +484,9 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
     try {
       if (id === undefined) {
         const given = NewCollie.safeParse(body);
-        return given.success ? Response.json({ pane: collie.make(given.data) } satisfies Changed) : failure(400, "invalid", "A Collie needs a name of one line, up to 40 signs, and a purpose of up to 500");
+        if (!given.success) return failure(400, "invalid", "A Collie needs a name of one line, up to 40 signs, and a purpose of up to 500");
+        const made = await collie.make(given.data);
+        return made === "working" ? failure(409, "working", "Another Collie is at work") : Response.json(made satisfies Changed);
       }
       if (goes && id === COLLIE) return failure(400, "invalid", "The first Collie stays");
       if (goes) {

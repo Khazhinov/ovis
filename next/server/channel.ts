@@ -128,6 +128,11 @@ interface Due { bytes: Buffer; at: number; rank: number; until: number; access: 
 
 /** A path as it is written, and where it leads. */
 const bothOf = (path: string): string[] => { try { return [path, realpathSync(path)]; } catch { return [path]; } };
+/** The homes in `homes` that are not this one, by patterns, as nobody knows yet what the next one is called: each differs from it in one of the signs behind `collie-`. The other signs one by one, as Claude takes `[!a]` for `a` or `!`. */
+export function strangers(homes: string, home: string): string[] {
+  const all = [...new Set([homes, join(bothOf(dirname(homes)).at(-1)!, basename(homes))])], own = basename(home), begins = own.indexOf("-") + 1;
+  return all.includes(dirname(home)) ? all.flatMap((folder) => Array.from(own.slice(begins), (sign, at) => `${folder}/${own.slice(0, begins + at)}[${"0123456789abcdef".replace(sign, "")}]*`)) : all;
+}
 const read = (path: string): string => { try { return readFileSync(path, "utf8"); } catch { return ""; } };
 /** Whether it has `text` as words of that message: the same may stand in it elsewhere, as where the person asks to have it said. */
 const hasSaid = (record: string, message: string | undefined, text: string): boolean => message !== undefined && record.split("\n").some((line) => {
@@ -136,7 +141,7 @@ const hasSaid = (record: string, message: string | undefined, text: string): boo
 const quoted = (path: string): string => `'${path.replaceAll("'", "'\\''")}'`;
 
 /** `folder`: where what goes between the two lies. `home`: where it works, and what it remembers; it is in none of the `closed` ones, which it never reads. `born`: when the process with a number began, which tells it from another one that has the number later; null where nobody knows. */
-export interface Place { folder: string; home: string; closed: readonly string[]; born: (pid: number) => number | null; /** The homes of the other Collies, as they are now: closed to it too. */ others?: () => readonly string[]; /** What the person called it, and what it is for. */ about?: () => { name: string; about: string } | undefined }
+export interface Place { folder: string; home: string; closed: readonly string[]; born: (pid: number) => number | null; /** The other Collies: the folder that has their homes, and those that there are now. */ others?: { homes: string; now(): readonly string[] }; /** What the person called it, and what it is for. */ about?: () => { name: string; about: string } | undefined }
 
 /**
  * Claude without a screen, in a terminal of the runtime, which outlives Ovis: what is said to it goes into a pipe, and what it
@@ -144,7 +149,7 @@ export interface Place { folder: string; home: string; closed: readonly string[]
  */
 export class Channel {
   readonly home: string;
-  readonly #folder: string; readonly #own: readonly string[]; readonly #others: () => readonly string[]; readonly #about: NonNullable<Place["about"]>;
+  readonly #folder: string; readonly #own: readonly string[]; readonly #others: NonNullable<Place["others"]> | undefined; readonly #about: NonNullable<Place["about"]>;
   readonly #born: Place["born"];
   readonly #kept: string;
   /** Its home as it was found, which nothing else that comes there later is. */
@@ -184,7 +189,7 @@ export class Channel {
   #follows = false; #over = false; #isLeft = false; #wake = (): void => {};
   readonly #readers = new Set<(what: "words" | "state") => void>();
 
-  constructor(private readonly runtime: Runtime, { folder, home, closed, born, others = () => [], about = () => undefined }: Place) {
+  constructor(private readonly runtime: Runtime, { folder, home, closed, born, others, about = () => undefined }: Place) {
     this.#born = born;
     for (const made of [folder, home]) mkdirSync(made, { recursive: true, mode: 0o700 });
     this.#folder = realpathSync(folder);
@@ -218,9 +223,19 @@ export class Channel {
     }
   }
 
-  get #closed(): readonly string[] { return [...this.#own, ...this.#others().flatMap(bothOf)]; }
-  /** Whether it was started before there was another one of the others, whose home it may read therefore. */
-  #isOpen(): boolean { const shut = read(join(this.#run, "settings.json")); return this.#others().some((home) => !shut.includes(JSON.stringify(`Read(/${home}/**)`))); }
+  get #closed(): readonly string[] { return [...this.#own, ...this.#others?.now().flatMap(bothOf) ?? []]; }
+  /** What Claude itself is told to read nowhere: the homes of the others too, also of those that are made while it works. */
+  get #shut(): readonly string[] { return [...this.#closed, ...this.#strange]; }
+  get #strange(): readonly string[] { return this.#others ? strangers(this.#others.homes, this.home) : []; }
+  /** Whether it was started without a word of the others, as by an Ovis from before there were any, and may read in their homes therefore. */
+  #isOpen(): boolean { const told = read(join(this.#run, "settings.json")); return this.#strange.some((path) => !told.includes(JSON.stringify(`Read(/${path}/**)`))); }
+  /** Ends a program that may read in the homes of the others, unless it is at something. The next message starts it anew in the same conversation. */
+  async shuts(): Promise<"working" | null> {
+    if (!this.#lives() || !this.#isOpen()) return null;
+    if (this.#busy()) return "working";
+    await this.#clear();
+    return null;
+  }
 
   /** The folder of this start of the program: the pipe it hears from, the files it says into, and what it was started with. */
   get #run(): string { return join(this.#folder, this.#known.run ?? "none"); }
@@ -552,7 +567,7 @@ export class Channel {
     const run = crypto.randomUUID().slice(0, 8);
     this.#keep({ run, cut: false, began: undefined });
     mkdirSync(this.#run, { mode: 0o700 });
-    writePrivate(join(this.#run, "settings.json"), JSON.stringify(settings(this.#closed)));
+    writePrivate(join(this.#run, "settings.json"), JSON.stringify(settings(this.#shut)));
     writePrivate(join(this.#run, "start"), `export D=${quoted(this.#run)}
 PATH=$PATH:$HOME/.local/bin:$HOME/.claude/local:/usr/local/bin:/opt/homebrew/bin
 not() { printf '{"type":"ovis","why":"%s"}\\n' "$1" > "$D/0"; exit; }

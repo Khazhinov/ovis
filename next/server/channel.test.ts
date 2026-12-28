@@ -1,7 +1,7 @@
 import { afterEach, expect, it, setSystemTime, spyOn } from "bun:test";
 import { chmodSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { Channel, type Place } from "./channel.ts";
+import { Channel, type Place, strangers } from "./channel.ts";
 import { born, collieFolder, runtimeFor, runtimeOf, until } from "./collie.fixture.ts";
 import type { Runtime } from "./runtime.ts";
 
@@ -133,6 +133,12 @@ runs("takes no program for one that has ended because nobody can tell when it be
   expect(await channel.say("next")).toBe("all");
   expect([starts, channel.session]).toEqual([1, "one"]);
 }, 30_000);
+
+it("closes the home of every other Collie by its name, also of one that is not made yet, and never its own", () => {
+  const isShut = (home: string, path: string): boolean => strangers("/p/ovis-collies", home).some((pattern) => new Bun.Glob(`${pattern}/**`).match(path)), own = "/p/ovis-collies/collie-1a2b3c4d";
+  for (const other of ["1a2b3c4e", "0a2b3c4d", "ffffffff", "1a2b4c4d"]) expect([isShut(own, `/p/ovis-collies/collie-${other}/MEMORY.md`), isShut("/p/ovis-collie", `/p/ovis-collies/collie-${other}/MEMORY.md`)]).toEqual([true, true]);
+  expect([isShut(own, `${own}/MEMORY.md`), isShut("/p/ovis-collie", "/p/ovis-collie/MEMORY.md")]).toEqual([false, false]);
+});
 
 runs("takes back a start with Stop: nothing is said, and neither the program nor its terminal is left", async () => {
   const program = there(), goes = Promise.withResolvers<void>(), runtime = runtimeFor(program, () => goes.promise), channel = channelIn(program, runtime);

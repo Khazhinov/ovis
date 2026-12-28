@@ -38,7 +38,7 @@ export function collieOn(own: Runtime, stateDir: string, kept: readonly string[]
     const folder = stateSubfolder(stateDir, "collie"), homes = `${basename(stateDir)}-collies`;
     leave = holdFolderForLife(folder);
     return new Collies(own, { folder, home: stateSubfolder(dirname(stateDir), `${basename(stateDir)}-collie`), closed: [stateDir, ...kept], born: processStartIdentity }, leave, {
-      list: join(folder, "collies.json"), home: (id) => join(dirname(stateDir), homes, id),
+      list: join(folder, "collies.json"), homes: join(dirname(stateDir), homes), home: (id) => join(dirname(stateDir), homes, id),
       make: (id) => ({ folder: stateSubfolder(stateSubfolder(stateDir, "collies"), id), home: stateSubfolder(stateSubfolder(dirname(stateDir), homes), id) }),
     });
   } catch (error) {

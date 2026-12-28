@@ -232,9 +232,9 @@ export type AllowsChange = z.infer<typeof AllowsChange>;
 export const ConversationChange = z.object({ request, to: z.nullable(z.string()) });
 export type ConversationChange = z.infer<typeof ConversationChange>;
 /** What a person says of a Collie: its name in one line, what it is for, and which of the drawn faces it has. */
-export const CollieAbout = z.object({ name: z.string().check(z.trim(), z.minLength(1), z.maxLength(40), z.regex(/^\P{Cc}+$/u)), about: z.string().check(z.trim(), z.maxLength(500)), face: z.string().check(z.regex(/^[a-z]{1,20}$/)) });
+export const CollieAbout = z.object({ name: z.string().check(z.trim(), z.minLength(1), z.maxLength(40), z.regex(/^[^\p{Cc}\u2028\u2029]+$/u)), about: z.string().check(z.trim(), z.maxLength(500)), face: z.string().check(z.regex(/^[a-z]{1,20}$/)) });
 export type CollieAbout = z.infer<typeof CollieAbout>;
-/** `POST /v1/collies` makes one and answers a `Changed`: the same `request` makes no second one. `POST /v1/collies/:id` has a `CollieAbout`, which holds from its next conversation or start. */
+/** `POST /v1/collies` makes one and answers a `Changed`: the same `request` makes no second one. A `Failure` with `working`: another one, begun by an Ovis from before there were several, is to end its turn first. `POST /v1/collies/:id` has a `CollieAbout`, which holds from its next conversation or start. */
 export const NewCollie = z.extend(CollieAbout, { request });
 export type NewCollie = z.infer<typeof NewCollie>;
 /** What `POST /v1/collies/:id/gone` answers, or a `Failure` with `working` or `question` while it is at something: nothing of them is deleted, and `folder` has their notes. */
