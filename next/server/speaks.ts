@@ -24,8 +24,8 @@ export type Heard =
   | { is: "calls"; call: Call }
   /** Something that Ovis says to it by itself, whatever it is at. */
   | { is: "wants"; line: object }
-  /** It asks that no longer. */
-  | { is: "takesBack"; id: string }
+  /** It asks that no longer; without an `id` whatever was said yes to and has not come yet holds no more. */
+  | { is: "takesBack"; id: string | undefined }
   /** It has heard Ovis's own request. */
   | { is: "heard"; id: string }
   /** These uses of tools are over. */
@@ -50,8 +50,15 @@ export interface Speaks {
   readonly reads: readonly string[]; readonly readsIn: string;
   /** Whether it ended as that conversation is not there any more, by what it wrote as its errors. */
   isLost(errors: string): boolean;
-  /** The first that is said to it, which it answers as `heard`. */
-  hello(id: string): object;
+  /** What speaks with one start of it. `kept`: what the one before this Ovis had for `kept` at this place in what it says. */
+  voice(kept?: unknown): Voice;
+}
+/** What it knows by itself, as which thread and turn it is in, comes from the lines that it hears alone, so that they can be read again. An id in here is what it made of the one in the line, and nobody else's to read. */
+export interface Voice {
+  /** What another one has to know to go on here, as JSON has it. */
+  readonly kept: unknown;
+  /** The first that is said to it. Once all is done that has to be before a message, by what it `wants` in between, `id` is `heard`. */
+  hello(id: string, start: { session: string | null; home: string }): object;
   says(text: string): object;
   /** Ends its turn. */
   stops(id: string): object;

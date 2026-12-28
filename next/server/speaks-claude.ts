@@ -1,7 +1,7 @@
 import * as z from "zod/mini";
 import { SECRETS } from "./allows.ts";
 import { HAND_ON, TOOL } from "./hands.ts";
-import { type Heard, quoted, type Speaks } from "./speaks.ts";
+import { type Heard, quoted, type Speaks, type Voice } from "./speaks.ts";
 
 /** All it may use, by name: of a tool that a later version adds no rule below would say that it asks. */
 const TOOLS = ["Read", "Grep", "Glob", "Bash", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch", "AskUserQuestion"];
@@ -68,7 +68,7 @@ function hears(line: string): readonly Heard[] {
     if (method === "tools/call") return [{ is: "calls", call: { request: id, call, use: params?._meta?.["claudecode/toolUseId"], tool: params?.name, input: params?.arguments } }];
     return [{ is: "wants", line: inMcp(id, call, method === "initialize" ? { protocolVersion: params?.protocolVersion ?? "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "ovis", version: "1" } } : method === "tools/list" ? { tools: [TOOL] } : {}) }];
   }
-  if (type === "control_cancel_request") return id === undefined ? [] : [{ is: "takesBack", id }];
+  if (type === "control_cancel_request") return [{ is: "takesBack", id }];
   if (type === "control_response") return said.response?.request_id ? [{ is: "heard", id: said.response.request_id }] : [];
   if (type === "user") return [{ is: "used", uses: Results.safeParse(said.message?.content).data?.map(({ tool_use_id }) => tool_use_id) ?? [] }];
   return type === "result" ? [{ is: "over" }] : [];
@@ -78,9 +78,20 @@ const answer = (id: string, response: object): object => ({ type: "control_respo
 /** Ovis is the one server of tools that it has: in the words of MCP, through the pipe. */
 const inMcp = (request: string, id: string | number, result: object): object => answer(request, { mcp_response: { jsonrpc: "2.0", id, result } });
 
+/** It names nothing of its own in a line, so there is nothing to keep. */
+const VOICE: Voice = {
+  kept: undefined, hears,
+  hello: (id) => ({ type: "control_request", request_id: id, request: { subtype: "initialize", sdkMcpServers: ["ovis"] } }),
+  says: (text) => ({ type: "user", message: { role: "user", content: text }, parent_tool_use_id: null }),
+  stops: (id) => ({ type: "control_request", request_id: id, request: { subtype: "interrupt" } }),
+  answers: answer,
+  // it asks before it calls: that a call comes is no yes by itself
+  tells: ({ request, call }, text, isError) => inMcp(request, call, { content: [{ type: "text", text }], ...isError && { isError } }),
+};
+
 /** Claude Code, by `claude -p` with lines of JSON both ways. */
 export const CLAUDE_SPEAKS: Speaks = {
-  id: "claude", places: ["$HOME/.local/bin", "$HOME/.claude/local"], signedIn: "claude auth status", reads: FIRST, readsIn: ".claude", hears,
+  id: "claude", places: ["$HOME/.local/bin", "$HOME/.claude/local"], signedIn: "claude auth status", reads: FIRST, readsIn: ".claude",
   start: (closed, session) => ({
     files: { "settings.json": JSON.stringify(settings(closed)) },
     with: `-p --input-format stream-json --output-format stream-json --include-partial-messages --verbose --permission-prompt-tool stdio --permission-mode default --tools ${TOOLS.join()} --strict-mcp-config --settings "$D/settings.json"${session ? ` --resume ${quoted(session)}` : ""}`,
@@ -88,10 +99,5 @@ export const CLAUDE_SPEAKS: Speaks = {
   isShut: (closed, read) => { const told = read("settings.json"); return closed.every((path) => told.includes(JSON.stringify(`Read(/${path}/**)`))); },
   home: (about) => ({ "AGENTS.md": AGENTS, ...about && { "ABOUT.md": aboutFile(about) }, "CLAUDE.md": about ? "@AGENTS.md\n\n@ABOUT.md\n\n@MEMORY.md\n" : CLAUDE }),
   isLost: (errors) => /No conversation found/.test(errors),
-  hello: (id) => ({ type: "control_request", request_id: id, request: { subtype: "initialize", sdkMcpServers: ["ovis"] } }),
-  says: (text) => ({ type: "user", message: { role: "user", content: text }, parent_tool_use_id: null }),
-  stops: (id) => ({ type: "control_request", request_id: id, request: { subtype: "interrupt" } }),
-  answers: answer,
-  // it asks before it calls: that a call comes is no yes by itself
-  tells: ({ request, call }, text, isError) => inMcp(request, call, { content: [{ type: "text", text }], ...isError && { isError } }),
+  voice: () => VOICE,
 };

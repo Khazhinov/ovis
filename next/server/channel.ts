@@ -7,7 +7,7 @@ import { goesAlone } from "./allows.ts";
 import { HAND_ON, Handed, TOOL } from "./hands.ts";
 import { writePrivate } from "./private.ts";
 import type { Runtime } from "./runtime.ts";
-import { type Ask, Asked, type Call, type Missing, quoted, type Reply, type Speaks } from "./speaks.ts";
+import { type Ask, Asked, type Call, type Missing, quoted, type Reply, type Speaks, type Voice } from "./speaks.ts";
 import { CLAUDE_SPEAKS } from "./speaks-claude.ts";
 import { begin } from "./work.ts";
 
@@ -50,7 +50,7 @@ const Kept = z.object({
   /** Its process, and when that began. */
   began: z.optional(z.object({ pid: z.number(), born: z.number() })),
   /** What was known at a place in what it says: whoever starts anew reads on from there. */
-  from: z.optional(z.object({ file: z.number(), at: z.number(), /** In the middle of a line that is let go. */ skips: z.optional(z.boolean()), works: z.boolean(), asks: z.array(Asked), /** As `#uses`. */ uses: z.optional(z.record(z.string(), z.string())), message: z.optional(Message), words: z.nullable(z.object({ part: z.number(), text: z.string(), over: z.exactOptional(z.boolean()) })) })),
+  from: z.optional(z.object({ file: z.number(), at: z.number(), /** In the middle of a line that is let go. */ skips: z.optional(z.boolean()), works: z.boolean(), asks: z.array(Asked), /** As `#uses`. */ uses: z.optional(z.record(z.string(), z.string())), message: z.optional(Message), /** Of ./speaks.ts. */ voice: z.optional(z.unknown()), words: z.nullable(z.object({ part: z.number(), text: z.string(), over: z.exactOptional(z.boolean()) })) })),
   /** The requests that were answered since, and what was said so far to one that asks several things. */
   answered: z.optional(z.array(z.string())),
   /** Answers that were never finished, as their program ended. `place`: how long the record was then. `text`: what the record has not. `line`: where the last line there has it after all, but no end, without which nobody reads it: Claude ends that line once it goes on. `stopped`: somebody wanted it so. */
@@ -116,6 +116,8 @@ export class Channel {
   /** The words it writes now, or wrote last. */
   words: Written | null = null;
   #message: z.infer<typeof Message> = {};
+  /** Speaks with this start of the program. */
+  #voice: Voice;
   /** How often its state has changed. */
   #changes = 0; #turns = 0;
   /** Its pipe holds half a line that an Ovis before this one wrote: whatever comes after it, the program ends at it. */
@@ -160,6 +162,7 @@ export class Channel {
     this.#known.turn ??= Math.floor(Math.random() * 2 ** 50);
     const { cut, from, answered } = this.#known;
     this.#isBroken = cut === true;
+    this.#voice = program.voice(from?.voice);
     if (from) {
       this.#gone = from.file;
       ({ file: this.#file, at: this.#at, works: this.#works, message: this.#message = {}, words: this.words } = from);
@@ -338,7 +341,7 @@ export class Channel {
     if (why) return why;
     if (only !== undefined && only !== this.session) return "conversation";
     access?.throwIfAborted();
-    const went = await this.#put(this.program.says(text), 3, access);
+    const went = await this.#put(this.#voice.says(text), 3, access);
     const isIn = went === "all" || went === "part";
     if (isIn && !this.#known.title && !text.startsWith("/")) this.#keep({ title: text.split("\n", 1)[0]!.slice(0, 120) });
     if (went === "all") { this.#works = true; this.#tell("state"); this.#wake(); }
@@ -353,7 +356,7 @@ export class Channel {
     // the call may come before anything else is written down
     const agrees = tool === HAND_ON && use !== undefined && response.behavior === "allow";
     if (agrees && !this.#surely({ agreed: { ...this.#known.agreed, [use]: JSON.stringify(response.updatedInput ?? {}) } })) { this.#answers.delete(id); return "none"; }
-    const went = await this.#put(this.program.answers(id, response), still ? 2 : 1, access, still, isAsked) as Went;
+    const went = await this.#put(this.#voice.answers(id, response), still ? 2 : 1, access, still, isAsked) as Went;
     this.#answers.delete(id);
     if (went === "none") {
       if (agrees) this.#keep({ agreed: without(this.#known.agreed, use) });
@@ -383,7 +386,7 @@ export class Channel {
     const turn = this.#turns, end = Date.now() + STOP_MS;
     this.#isStopped = true;
     try {
-      void this.#put(this.program.stops(crypto.randomUUID()), 0, access);
+      void this.#put(this.#voice.stops(crypto.randomUUID()), 0, access);
       this.#wake();
       while (this.#turns === turn && Date.now() < end && !this.#over) await Bun.sleep(WORKS_MS);
       if (this.#turns !== turn) return "all";
@@ -518,6 +521,7 @@ export class Channel {
     if (!existsSync(join(this.home, "MEMORY.md"))) writePrivate(join(this.home, "MEMORY.md"), "");
     const run = crypto.randomUUID().slice(0, 8);
     this.#keep({ run, cut: false, began: undefined });
+    this.#voice = this.program.voice();
     mkdirSync(this.#run, { mode: 0o700 });
     for (const [name, text] of Object.entries(files)) writePrivate(join(this.#run, name), text);
     writePrivate(join(this.#run, "start"), `export D=${quoted(this.#run)}
@@ -562,7 +566,7 @@ sh -c 'echo $$ > "$D/pid"; exec ${id} "$@"' ${id} ${args} <> "$D/in" 2> "$D/err"
       if (this.#heard.has(hello)) return null;
       if (!this.#lives()) { if (came || this.#wasThere()) return this.program.isLost(read(join(this.#run, "err"))) ? "lost" : "failed"; } else if (!came) {
         came = true;
-        void this.#put(this.program.hello(hello), 0);
+        void this.#put(this.#voice.hello(hello, { session, home: this.home }), 0);
       }
     }
     return "failed";
@@ -720,7 +724,7 @@ sh -c 'echo $$ > "$D/pid"; exec ${id} "$@"' ${id} ${args} <> "$D/in" 2> "$D/err"
   /** Writes down how far all was read, and takes away the files that are needed no more; what does not go now is tried again. */
   #tidy(): void {
     if (this.#isUnsaved) this.#keep({});
-    if (this.#gone < this.#whole.file && this.#keep({ from: { ...this.#whole, ...this.#long > MOST_LINE && { skips: true }, works: this.#works, asks: [...this.#asks], ...this.#uses.size > 0 && { uses: Object.fromEntries(this.#uses) }, message: this.#message, words: this.words }, answered: [] })) this.#gone = this.#whole.file;
+    if (this.#gone < this.#whole.file && this.#keep({ from: { ...this.#whole, ...this.#long > MOST_LINE && { skips: true }, works: this.#works, asks: [...this.#asks], ...this.#uses.size > 0 && { uses: Object.fromEntries(this.#uses) }, message: this.#message, voice: this.#voice.kept, words: this.words }, answered: [] })) this.#gone = this.#whole.file;
     if (this.#gone === 0) return;
     try { for (const name of readdirSync(this.#run)) if (/^\d+$/.test(name) && Number(name) < this.#gone) try { rmSync(this.#said(Number(name)), { force: true }); } catch { /* the next time */ } } catch { /* it has ended, and its folder with it */ }
   }
@@ -734,7 +738,7 @@ sh -c 'echo $$ > "$D/pid"; exec ${id} "$@"' ${id} ${args} <> "$D/in" 2> "$D/err"
   }
 
   #hear(line: string): void {
-    for (const heard of this.program.hears(line)) switch (heard.is) {
+    for (const heard of this.#voice.hears(line)) switch (heard.is) {
       case "why": this.#why = heard.why; break;
       case "begins":
         this.#works = true;
@@ -788,7 +792,7 @@ sh -c 'echo $$ > "$D/pid"; exec ${id} "$@"' ${id} ${args} <> "$D/in" 2> "$D/err"
     const { request, use, tool, input } = call;
     const before = this.#known.called?.[request], words = async (text: string, isError = false): Promise<void> => {
       // nobody waits for it any more once it has gone in
-      if (await this.#put(this.program.tells(call, text, isError), 0) !== "none") this.#keep({ called: { ...this.#known.called, [request]: { text: "" } } });
+      if (await this.#put(this.#voice.tells(call, text, isError), 0) !== "none") this.#keep({ called: { ...this.#known.called, [request]: { text: "" } } });
     };
     if (before) return before.text ? words(before.text, before.isError) : undefined;
     // begun by an Ovis that ended in the middle of it
