@@ -14,10 +14,12 @@ export const SECRETS = [
 ];
 const escaped = (text: string): string => text.replace(/[.+^${}()|[\]\\]/g, "\\$&");
 /** Each of them as it stands in a path or anywhere in a command; what a pattern leaves open at its beginning or end is left out, and `/proc` counts wherever it stands. */
-const SECRET = new RegExp(SECRETS.filter((path) => !path.includes("_history")).map((path) => {
+/** Those with something open in the middle of a name are held against each whole name. */
+const isHalf = (path: string): boolean => /^\/\/\*\*\/[^*]+\*[^*]+$/.test(path), NAMES = new RegExp(`^(?:${SECRETS.filter(isHalf).map((path) => escaped(path.slice(5)).replace("*", ".*")).join("|")})$`, "i");
+const SECRET = new RegExp(SECRETS.filter((path) => !path.includes("_history") && !isHalf(path)).map((path) => {
   if (/^\/\/\w/.test(path)) return `/${escaped(path.slice(2, -3))}(?![\\w-])`;
   const name = path.replace(/^~\/|^\/\/\*\*\//, "").replace(/\/\*\*$/, "");
-  return `${name.startsWith("*") ? "" : "(?<![\\w.-])"}${escaped(name.replace(/^\*|\*$/g, "")).replaceAll("*", "[^/\\s]{0,64}")}${name.endsWith("*") ? "" : "(?![\\w-])"}`;
+  return `${name.startsWith("*") ? "" : "(?<![\\w.-])"}${escaped(name.replace(/^\*|\*$/g, ""))}${name.endsWith("*") ? "" : "(?![\\w-])"}`;
 }).join("|"), "i");
 /** `.*_history`, in one go over the text however long that is. */
 const isHistory = (part: string): boolean => { const at = part.search(/(?<![\w.-])\./); return at >= 0 && /_history(?![\w-])/i.test(part.slice(at)); };
@@ -41,7 +43,7 @@ export function isKeyName(place: string, isFile = false): boolean {
 /** The same for Claude's own tools, which go by patterns: such a word at each place of a name, with the endings that such a file has, and no part of a longer word, as `secretary.txt` is work. */
 export const KEY_NAMES = [...KEY_WORDS, ...KINDS.flatMap((kind) => [`${kind}[._-]key`, `${kind}[._-]keys`])].flatMap((word) => KEPT.flatMap((end) => [`${word}.${end}`, `*[._-]${word}.${end}`, `${word}[._-]*.${end}`, `*[._-]${word}[._-]*.${end}`])).concat(KEY_WORDS.map((word) => `.${word}`)).map((name) => `//**/${name}`);
 /** Whether it names one of them. */
-const isSecret = (text: string): boolean => SECRET.test(text) || text.split(/[\s'"=:;|&<>(),]+/).some((one) => isKeyName(one)) || (/_history/i.test(text) && text.split("/").some(isHistory));
+const isSecret = (text: string): boolean => SECRET.test(text) || text.split(/[\s'"=:;|&<>(),]+/).some((one) => isKeyName(one)) || text.split(/[/'"\n]/).some((one) => NAMES.test(one)) || text.split(/[\s/'"=:;|&<>(),]+/).some((one) => NAMES.test(one)) || (/_history/i.test(text) && text.split("/").some(isHistory));
 
 /** Where the person's folders for keys lead to, as some may be links or have one on the way. */
 function elsewhere(): string[] {

@@ -602,7 +602,7 @@ runs("goes on with such things as a person allowed, in that conversation and unt
   await first.close();
   const channel = channelIn(program), waits = async (of: Channel, command: string): Promise<void> => until(() => of.asks.some(({ input }) => input["command"] === command));
   program.says(init);
-  wants("a", "mkdir -p pages && git add pages");
+  wants("a", "ls pages && git add pages");
   wants("b", "git add pages/one");
   wants("c", "rm -rf pages");
   await waits(channel, "rm -rf pages");
@@ -620,10 +620,10 @@ runs("goes on with such things as a person allowed, in that conversation and unt
   expect((await program.hears(1)).map(told)).toEqual(["d"]);
   // one is taken back, and then all
   expect(next.allow("ask", next.turn, next.such[1])).toBe(true);
-  expect(next.such.map(({ of }) => of)).toEqual(["files"]);
+  expect(next.such.map(({ of }) => of)).toEqual(["looks"]);
   wants("e", "git add two");
   await waits(next, "git add two");
-  wants("f", "mkdir two");
+  wants("f", "ls two");
   expect((await program.hears(1)).map(told)).toEqual(["f"]);
   expect([next.allow("ask", next.turn), next.such]).toEqual([true, []]);
   wants("g", "mkdir three");
@@ -636,8 +636,8 @@ runs("goes on with such things as a person allowed, in that conversation and unt
   await until(() => next.session === "two");
   // what was chosen for the one before comes too late, also where the program itself went to another
   expect([next.such, next.allow("ask", before, had), next.allow("all", before), next.allows]).toEqual([[], false, false, "ask"]);
-  wants("h", "git status two; touch two");
-  await waits(next, "git status two; touch two");
+  wants("h", "touch two");
+  await waits(next, "touch two");
   expect(next.gives(next.asks.at(-1)!, next.offers(next.asks.at(-1)!)!)).toBe(true);
   // whoever goes back to the first one finds there what it had, and nothing of the second
   program.says({ ...init, session_id: "one" });

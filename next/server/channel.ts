@@ -592,6 +592,7 @@ export class Channel {
       }
       if (came === "lost") {
         this.#keep({ session: undefined, record: undefined, title: undefined, back: undefined, ...this.#turned() });
+        this.#tell("state");
         came = await this.#come(null, ends);
       }
     } catch (error) { if (!cancel.signal.aborted) throw error; } finally {

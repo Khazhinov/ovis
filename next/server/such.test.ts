@@ -18,6 +18,13 @@ function there() {
   symlinkSync(join(root, "other/a"), join(shop, "into/build.sh"));
   linkSync(join(root, "other/credential.key"), join(shop, "second"));
   symlinkSync(join(shop, ".env"), join(shop, "keys"));
+  symlinkSync("src", join(shop, "inner"));
+  symlinkSync("README.md", join(shop, "same"));
+  symlinkSync("pages/make.js", join(shop, "same.js"));
+  // it leads to a file of the folder, and out of that once it is moved
+  writeFileSync(join(shop, "note.txt"), "");
+  symlinkSync("../note.txt", join(shop, "sub/link"));
+  symlinkSync(join(root, "closed"), join(root, "alias"));
   for (const name of ["check", "check one"]) writeFileSync(join(shop, name), "");
   symlinkSync(join(root, "tool"), join(shop, "node_modules/.bin/prettier"));
   const of = (command: string) => suchOf("Bash", { command, description: "x" }, home, [join(root, "closed")]), does = (command: string) => of(command)?.map((one) => one.of === "looks" ? one.of : `${one.folder.slice(root.length + 1)}: ${one.does ?? one.of}`) ?? null;
@@ -30,7 +37,7 @@ runs("tells plain work by three kinds of things: to look into files, to change t
   for (const [command, is] of [
     ["bun test src/a.ts", ["bun test"]], ["bun test none", ["bun test none"]], ["npm run build && npm test", ["npm run build", "npm test"]], ["npm run test:unit", ["npm run test:unit"]], ["git add -A && git commit -m 'Mend it; now'", ["git add", "git commit"]], ["git commit -m \"Say \\\"no\\\"\"", ["git commit"]],
     ["python3 -m pytest -q", ["python3 -m pytest"]], ["node pages/make.js", [`node ${shop}/pages/make.js`]], ["./build.sh", [`${shop}/build.sh`]], ["make test", ["make test"]], ["npx eslint src", ["npx eslint"]], ["npx eslint src --fix", ["npx eslint --fix"]], ["npm install", ["npm install"]], ["tsc --noEmit", ["tsc --noEmit"]], ["git fetch origin main", ["git fetch origin main"]], ["git switch -c mend", ["git switch mend"]], ["cargo build -p safe", ["cargo build -p safe"]], ["git merge --ff-only mend", ["git merge mend"]], ["git restore --staged README.md", ["git restore --staged"]], ["cargo build --release", ["cargo build --release"]], ["bun test --silent src", ["bun test"]],
-    ["mkdir -p pages/new && touch pages/new/a && cp README.md pages/b", [F]], ["rm pages/old.html", ["rm"]], ["git rm README.md", ["git rm"]], ["sed -i 's/a/b/g' README.md", [F]], ["cp README.md pages", [F]], ["mv README.md pages/b", [F]], ["chmod +x build.sh", ["chmod +x"]], ["chmod u+x build.sh", ["chmod u+x"]], ["touch .gitignore", [F]],
+    ["mkdir -p pages/new", [F]], ["touch pages/new", [F]], ["cp README.md pages/b", [F]], ["rm pages/old.html", ["rm"]], ["git rm README.md", ["git rm"]], ["sed -i 's/a/b/g' README.md", [F]], ["cp README.md pages", [F]], ["mv README.md pages/b", [F]], ["chmod +x build.sh", ["chmod +x"]], ["chmod u+x build.sh", ["chmod u+x"]], ["touch .gitignore", [F]],
     ["cat README.md", [L]], ["grep -n x README.md; sed -n '1,20p' README.md; wc -l README.md", [L]], ["rg --files src", [L]], ["rg x src/a.ts", [L]], ["git ls-files src", [L]], ["du -sh src", [L]], ["ls -la pages; echo done", [L]], ["find src -name '*.ts' -type f", [L]], ["git status --short; git log --oneline -3; git diff --stat", [L]], ["head -20 README.md", [L]], ["cat src/token.ts", [L]], ["grep -n token README.md", [L]],
     ["timeout 30 bun test", ["bun test"]], ["set -euo pipefail; bun test", ["bun test"]], ["echo 'a > b | c & d'", [L]], ["git commit -m 'It costs $5'", ["git commit"]],
   ] as const) { const got = inShop(command)?.toSorted() ?? null, want = is.map((one) => one === L ? L : `shop: ${one}`).toSorted(); if (!Bun.deepEquals(got, want)) wrong.push([command, got, want]); }
@@ -38,7 +45,7 @@ runs("tells plain work by three kinds of things: to look into files, to change t
   expect(does(`git -C ${shop} commit -m x`)).toEqual(["shop: git commit"]);
   // all of a repository is one folder
   mkdirSync(join(root, "shop/.git"));
-  expect(does(`cd ${shop}/pages; bun test && touch a`)).toEqual(["shop: bun test", "shop: files"]);
+  expect([does(`cd ${shop}/pages; bun test && cat a`), does(`cd ${shop}/pages; touch a`)]).toEqual([["shop: bun test", "looks"], ["shop: files"]]);
 });
 
 runs("tells nothing of any other shape, of what is asked about each time, or of a way to a key", () => {
@@ -57,6 +64,8 @@ runs("tells nothing of any other shape, of what is asked about each time, or of 
     "cat auth.json", "cat service-account-prod.json", "cat terraform.tfstate", "head a.p12", "cp README.md", "cp src pages/src", "mv src pages/src", "mv pages src", "cp -r src pages", "git mv src pages/src", "cp pages/build.sh src",
     // what a program makes more of by itself, a search through what was, rights to read, and settings that name programs
     "git rm '*.md'", "git rm -- '*.md'", "git rm 'README.m?'", "git rm '[R]EADME.md'", "prettier -w '{..,src}/other/a'", "eslint --fix '{.,x}{.,y}/other'", "eslint '@(..)/other'", "prettier -w '[.][.]/other/a'", "git log --grep=x", "git log --oneline --grep=x", "chmod o+r README.md", "chmod +rx build.sh", "chmod a+r README.md", "cp README.md .prettierrc", "touch .nvmrc", "touch .gitattributes", "touch .eslintrc",
+    // by a link on the way or at the end, wherever it leads; and what stands beside a change may meet other files than those it was judged by
+    "cat inner/a.ts", "cat same", "ls inner", "node same.js", "cp README.md same", "bun test inner", "git add same", "git -C inner status", "git -C README.md status", "git -C none status", "mv sub/link link && cp README.md link", "mkdir a && touch a/b", "touch a; cat a", "cp README.md a && bun test", "bun test && touch a", "rm README.md && ls", "git rm README.md && git commit -m x", "git mv README.md a && git add a", "echo a; touch a",
     // words of the shell that work out what they are given, and what could be worked out wherever it stands
     "test -v 'a[$(touch m)]'", "test -v a", "test -e README.md", "[ -v 'a[$(touch m)]' ]", "[ -e README.md ]", "[[ -v a ]]", "printf -v 'a[$(touch m)]' x", "printf %s x", "let a=1", "declare a=1", "typeset a=1", "read a", "eval bun", ". ./build.sh", "source ./build.sh", "unset a", "echo '$(touch m)'", "echo '`touch m`'", "echo '${a@P}'", "echo '$[1+1]'", "git commit -m '$(touch m)'", "node pages/make.js '$(touch m)'",
     // where it begins to look, behind an option without a value
@@ -94,7 +103,7 @@ runs("tells nothing of any other shape, of what is asked about each time, or of 
   }
   expect(does(`cd ${root}/kept/pages && git rm a.md`)).toEqual(["kept: git rm"]);
   // the first way into a folder: by its whole place, one that is there, and no link behind which it goes back
-  for (const command of ["cd shop && bun test", `cd ${shop}/none && bun test`, `cd ${shop}/away/.. && bun test`, `cd ${shop}//away/../ && bun test`, `cd ${shop} | bun test`, `cd ${shop} pages && bun test`, "cd / && bun test", "cd /tmp && bun test", "", ";", "cd", `cd ${shop}`]) expect([command, does(command)]).toEqual([command, null]);
+  for (const command of ["cd shop && bun test", `cd ${shop}/none && bun test`, `cd ${shop}/away/.. && bun test`, `cd ${shop}/inner && ls`, `cd ${root}/alias && ls`, `cd ${root}/alias && git log --oneline`, `git -C ${root}/alias log --oneline`, `git -C ${root}/closed log --oneline`, `cd ${shop}/README.md && ls`, `cd ${shop}//away/../ && bun test`, `cd ${shop} | bun test`, `cd ${shop} pages && bun test`, "cd / && bun test", "cd /tmp && bun test", "", ";", "cd", `cd ${shop}`]) expect([command, does(command)]).toEqual([command, null]);
   expect(suchOf("Bash", { command: `cd ${shop} && make test`, run_in_background: true }, shop, [])).toBeNull();
   expect(suchOf("Bash", { command: `cd ${shop} && make test`, dangerouslyDisableSandbox: true }, shop, [])).toBeNull();
 });
