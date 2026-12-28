@@ -303,8 +303,9 @@ it("runs and looks up nothing for a device that only watches, which gets what is
 
 it("tells of the installs begun here to who can begin one, as they were before the agents were looked for", async () => {
   const steps: string[] = [], installs = { claude: { pane_id: "w1:p9", ended: true } };
+  // it asks the runtime, which takes a moment as a file does
   const detector = new AgentDetector({ home: "/nonexistent", env: {}, locate: async (binary) => { if (binary === "claude") steps.push("agents"); return null; } });
-  const read = async (readOnly: boolean, looks?: boolean, begun = async (): Promise<AgentCatalogResponse["installs"]> => { await Bun.sleep(5); steps.push("installs"); return installs; }): Promise<AgentCatalogResponse> => {
+  const read = async (readOnly: boolean, looks?: boolean, begun = async (): Promise<AgentCatalogResponse["installs"]> => { await Bun.file(import.meta.path).text(); steps.push("installs"); return installs; }): Promise<AgentCatalogResponse> => {
     steps.length = 0;
     return (await handleAgentCatalogRequest(new Request("http://ovis/api/agent-catalog"), "/api/agent-catalog", detector, "linux", readOnly, looks, begun))!.json() as Promise<AgentCatalogResponse>;
   };
