@@ -149,10 +149,13 @@ export async function relayShellHarness(tree: RelayServerTree, { next = false }:
     if (built.exitCode !== 0) throw new Error(`the shell build failed with exit code ${built.exitCode}`);
   }
   const hostRequests: string[] = [];
+  /** The same with all of their headers. */
+  const hostHeard: string[] = [];
   const site = servePagesSite(shellDir, 0, "127.0.0.1", (request) => {
     const url = new URL(request.url);
     const referer = request.headers.get("referer");
     hostRequests.push(`${request.method} ${url.pathname}${url.search}${referer ? ` referer=${referer}` : ""}`);
+    hostHeard.push([`${request.method} ${url.pathname}${url.search}`, ...[...request.headers].map(([name, value]) => `${name}: ${value}`)].join("\n"));
   });
   const origin = `http://127.0.0.1:${site.port}`;
   const pages = loadPagesSite(shellDir);
@@ -374,7 +377,7 @@ export async function relayShellHarness(tree: RelayServerTree, { next = false }:
 
 
   return {
-    tree, createServer, RelayService, repo, evidence, keep, shot, RELAY, OTHER_KEY, OTHER_ID, relayUrl, synced, stateDir, herdrConfigPath, service, pcConnections, app, base, devices, startPcRelay, stopPcRelay, restartRelay, shellDir, hostRequests, site, origin, pages, serverOffer, offerUrl, scopeOf, bridgeRelay, scriptedPc, stateDir2, service2, app2, base2, fakes, fakePushManager, csp, report, started, note, seed, saved, open, state, inApp, pairedStraightIn, pairFrom,
+    tree, createServer, RelayService, repo, evidence, keep, shot, RELAY, OTHER_KEY, OTHER_ID, relayUrl, synced, stateDir, herdrConfigPath, service, pcConnections, app, base, devices, startPcRelay, stopPcRelay, restartRelay, shellDir, hostRequests, hostHeard, site, origin, pages, serverOffer, offerUrl, scopeOf, bridgeRelay, scriptedPc, stateDir2, service2, app2, base2, fakes, fakePushManager, csp, report, started, note, seed, saved, open, state, inApp, pairedStraightIn, pairFrom,
     get relay(): BunRelay | null { return relay; },
     set relay(value: BunRelay | null) { relay = value; },
     get synced2() { return synced2; },
