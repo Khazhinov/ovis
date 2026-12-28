@@ -316,11 +316,16 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
     if (!pane) throw new Error("No terminal was opened for it.");
     if (went.includes("told")) { talk.begun(first.request, true); return { pane, told: true }; }
     /** What it asks first, as whether to trust the folder, is the person's to answer: it is told once that is gone. */
+    let term: string | undefined;
     const tell = async (request: string): Promise<boolean> => {
       const receipt = await talk.first(pane, { request, text, files: [], agent }, never);
       if (receipt.result !== "refused") return true;
       if (receipt.why !== "question") return false;
       for (let look: Awaited<ReturnType<Questions["look"]>> | undefined; !isOver; await Bun.sleep(ASKED_MS)) {
+        const all = await runtime.read().catch(() => null), there = all?.panes.find(({ id }) => id === pane);
+        if (!all) continue;
+        // the id of a pane can be given to another one, which is not to be told this
+        if (!there || there.term !== (term ??= there.term)) return false;
         look = await questions.look(pane).catch(() => undefined);
         if (look === null) return false;
         if (look && !look.question) return tell(crypto.randomUUID());

@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from "bun:test";
+import { afterEach, expect, it, setSystemTime } from "bun:test";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -248,4 +248,18 @@ it("keeps one that asks something before it is told its work, calls it done only
   const next = anew();
   for (let look = 0; look < 3; look += 1) await next.look();
   expect(said.slice(1).map(newsIn)).toMatchObject([{ name: "Refused", isDone: false }, { name: "Cut off", isDone: false }]);
+});
+
+it("tells of one that was done between two looks, or rests without ever having been seen at work, and not before it had its time", async () => {
+  const { hands, panes, said } = there();
+  await hands.take(work());
+  panes.get("w1")!.status = "idle";
+  try {
+    setSystemTime(Date.now() + 50_000);
+    await hands.look();
+    expect(said).toEqual([]);
+    setSystemTime(Date.now() + 11_000);
+    await hands.look();
+  } finally { setSystemTime(); }
+  expect(said.map(newsIn)).toMatchObject([{ name: "Homepage", isDone: true, text: "Two drafts are there." }]);
 });
