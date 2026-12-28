@@ -210,7 +210,7 @@ export const Pane = z.object({
   /** herdr 1 could not bring it back when it was started anew, and says so why: there is no terminal in it, and nobody can type there. */
   unrestored: z.optional(z.string()),
   /** Told of Collie alone. One that only a later version knows is as if it were not told. */
-  allows: z.optional(z.object({ now: word(["ask", "small", "all"], "other"), /** So often it was chosen. */ turn: z.number() })),
+  allows: z.optional(z.object({ now: word(["ask", "small", "all"], "other"), /** So often it was chosen. */ turn: z.number(), /** What a person allowed it beside that for this conversation. */ such: z.optional(z.array(Such)) })),
   /** Told of a Collie by an Ovis that has several: what somebody called it, what it is for and which face they gave it, each where they have. `unread`: there are others, which cannot be read now, so none can be made, changed or put away. */
   collie: z.optional(z.object({ name: z.optional(z.string()), about: z.optional(z.string()), face: z.optional(z.string()), /** Which agent it is. */ agent: z.optional(z.string()), unread: z.optional(z.literal(true)), /** One of the others could not be begun. */ lost: z.optional(z.literal(true)) })),
   /** The work that Collie handed on in this conversation and that is not done, the last first. `pane`: where its agent is, null while that is being opened. */
@@ -227,6 +227,10 @@ export type Pane = z.infer<typeof Pane>;
  * Whoever reads drops a field it does not know. So a question that must not be answered without one is told as a dialog that
  * cannot be read, and with that field.
  */
+/** A kind of thing that a person allowed a Collie for the rest of a conversation. `files`: to change files in `folder` and below it. `command`: what `does` names there, as `git commit`. */
+export const Such = z.object({ of: z.enum(["files", "command"]), folder: z.string(), does: z.optional(z.string()) });
+export type Such = z.infer<typeof Such>;
+
 export const Question = z.object({
   kind: z.literal("question"),
   id,
@@ -257,6 +261,8 @@ export const Question = z.object({
   prose: z.optional(z.literal(true)),
   /** It asks whether the agent may use this tool of its own, by its name there. The words are Ovis's, and so are the two answers, `yes` and `no`: whoever draws it has its own for them. */
   tool: z.optional(z.string()),
+  /** What the answer `such` allows beside this one, until the conversation ends. */
+  such: z.optional(z.array(Such)),
   /** Its program waits no longer than this, and then denies it by itself. */
   ends: z.optional(time),
   /** The key that leads back to the question before this one, where there is one now. */

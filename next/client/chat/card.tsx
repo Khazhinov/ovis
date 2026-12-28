@@ -2,7 +2,8 @@ import { ArrowLeft, Check, ChevronDown, ChevronUp, LoaderCircle } from "lucide-r
 import { type ReactNode, useState } from "react";
 import { grants } from "../../protocol/plain.ts";
 import type { Question } from "../../protocol/v1.ts";
-import { askedIn, labelOf, saidOf, useRead, wordsOf } from "../card.tsx";
+import { askedIn, labelOf as calledIn, saidOf, useRead, wordsOf } from "../card.tsx";
+import { insideOf, WORDS } from "../such.ts";
 import { t } from "../card-words.ts";
 import type { Drafts } from "../drafts.ts";
 import { composes } from "../keys.ts";
@@ -29,6 +30,8 @@ const GIVES = "flex basis-[content] flex-col", ASKED = `${GIVES} shrink-[99999] 
 const useKeyed = later(() => import("../keyed.tsx"));
 
 /** What an option is called, without the "(Recommended)" that Claude Code writes into its own pick: that is shown beside it. */
+/** What an answer is called; that of a Collie's which allows more than itself has its words here. */
+const labelOf = (question: Question, option: Question["options"][number]): string => question.such && option.id === "such" ? WORDS.such : calledIn(question, option);
 export const nameOf = (label: string): { name: string; pick: boolean } => { const name = label.replace(/^\(recommended\)\s+|\s*\(recommended\)$/i, ""); return { name: name || label, pick: name !== "" && name !== label }; };
 
 const isMarked = (question: Question, text: string): boolean => question.prose === true && /[*`]/.test(text);
@@ -130,7 +133,7 @@ export function Card({ address, question, behind, sent, drafts, answer: say, wat
           : <p className="px-2 pb-1 text-sm text-dim">{watch ? t.unreadable : t.answerInTerminal} {terminal}</p>)}
         {options.length > 0 && !sends && <div className={ANSWERS}><div className={`${panel} ${SCROLLS} divide-y divide-hair`} role={many ? "group" : undefined}>
           {options.map((option, i) => {
-            const { id, detail } = option, label = labelOf(question, option), on = ticked.includes(id), kind = kinds[i], { name, pick } = nameOf(label);
+            const { id } = option, detail = id === "such" && question.such ? insideOf(question.such) : option.detail, label = labelOf(question, option), on = ticked.includes(id), kind = kinds[i], { name, pick } = nameOf(label);
             return (
               <button key={id} type="button" aria-pressed={on} aria-disabled={still} disabled={watch} onClick={() => press(id)}
                 className={`option flex min-h-8.5 w-full items-baseline gap-2 px-3 py-2 text-left text-sm text-strong hover:bg-hover aria-disabled:text-dim aria-pressed:bg-accent-soft aria-pressed:text-strong aria-pressed:shadow-[inset_0_0_0_1px_var(--accent)] touch:min-h-11 ${label.length > 40 ? "touch:text-base" : "touch:text-lg"}`}>

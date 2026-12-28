@@ -593,3 +593,44 @@ runs("says that an answer went also where it cannot be written down", async () =
   try { expect(await channel.answer(channel.asks[0]!, { behavior: "allow" })).toBe("all"); } finally { chmodSync(program.folder, 0o700); }
   expect(channel.asks).toEqual([]);
 });
+
+runs("goes on with such things as a person allowed, in that conversation and until somebody chooses anew at the shield", async () => {
+  const program = there(), first = channelIn(program), wants = (id: string, command: string): void => program.says(program.asks(id, "Bash", { command, description: "x" }));
+  mkdirSync(program.home, { recursive: true });
+  program.notes({ allows: "ask" });
+  await first.close();
+  const channel = channelIn(program), waits = async (of: Channel, command: string): Promise<void> => until(() => of.asks.some(({ input }) => input["command"] === command));
+  program.says(init);
+  wants("a", "mkdir -p pages && git add pages");
+  wants("b", "git add pages/one");
+  wants("c", "rm -rf pages");
+  await waits(channel, "rm -rf pages");
+  expect(channel.asks.map((ask) => channel.offers(ask)?.map(({ does }) => does) ?? null)).toEqual([["mkdir", "git add"], ["git add"], null]);
+  const [one] = channel.asks;
+  expect([channel.gives(one!), await channel.answer(one!, { behavior: "allow" })]).toEqual([true, "all"]);
+  // the one like it that waited goes too, and the other one waits still
+  expect((await program.hears(2)).map(told).toSorted()).toEqual(["a", "b"]);
+  await until(() => channel.asks.length === 1);
+  // an answer that is late gives nothing any more
+  expect(channel.gives(one!)).toBe(false);
+  await channel.close();
+  const next = channelIn(program);
+  wants("d", "git add .");
+  expect((await program.hears(1)).map(told)).toEqual(["d"]);
+  // one is taken back, and then all
+  expect(next.allow("ask", next.turn, next.such[1])).toBe(true);
+  expect(next.such.map(({ does }) => does)).toEqual(["mkdir"]);
+  wants("e", "git add two");
+  await waits(next, "git add two");
+  wants("f", "mkdir two");
+  expect((await program.hears(1)).map(told)).toEqual(["f"]);
+  expect([next.allow("ask", next.turn), next.such]).toEqual([true, []]);
+  wants("g", "mkdir three");
+  await waits(next, "mkdir three");
+  // another conversation knows nothing of it
+  expect(next.gives(next.asks.at(-1)!)).toBe(true);
+  expect(next.such.length).toBe(1);
+  program.says({ ...init, session_id: "two" });
+  await until(() => next.session === "two");
+  expect(next.such).toEqual([]);
+});

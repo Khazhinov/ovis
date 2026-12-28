@@ -104,7 +104,7 @@ class Collie {
   /** As the runtime would tell of its pane. */
   get pane(): Pane {
     const { id, channel, list } = this, about = list?.about(id);
-    return { kind: "pane", id, ...list && { collie: { ...about && { name: about.name, about: about.about, face: about.face }, agent: channel.program.id, ...!list.isWhole && { unread: true as const } } }, agent: { id: COLLIE, name: NAME }, status: channel.status, folder: channel.home, given: about?.name ?? NAME, titled: null, terminal: `${id}.${channel.session}`, allows: { now: channel.allows, turn: channel.turn }, earlier: channel.earlier, hands: channel.handed.filter(({ works, conversation }) => works && conversation === channel.session).map(({ id, name, agent, pane }) => ({ id, name, agent, pane })) };
+    return { kind: "pane", id, ...list && { collie: { ...about && { name: about.name, about: about.about, face: about.face }, agent: channel.program.id, ...!list.isWhole && { unread: true as const } } }, agent: { id: COLLIE, name: NAME }, status: channel.status, folder: channel.home, given: about?.name ?? NAME, titled: null, terminal: `${id}.${channel.session}`, allows: { now: channel.allows, turn: channel.turn, ...channel.such.length > 0 && { such: [...channel.such] } }, earlier: channel.earlier, hands: channel.handed.filter(({ works, conversation }) => works && conversation === channel.session).map(({ id, name, agent, pane }) => ({ id, name, agent, pane })) };
   }
   get state(): State { return { agent: COLLIE, status: this.channel.status, mark: this.channel.mark, since: null }; }
   get processes(): { pid: number; argv: string[] }[] { const { pid } = this.channel; return pid === null ? [] : [{ pid, argv: [this.channel.program.id] }]; }
@@ -128,9 +128,11 @@ class Collie {
     // each is answered by its words
     const all = several && new Set(several.map(({ question }) => question)).size === several.length ? several : undefined;
     const is = { kind: "question" as const, pane: this.id, asked };
+    const such = this.channel.offers(ask);
     if (!all) return { ask, key: undefined, last: true, question: {
       ...is, id: `${this.id}:${id}`, text: `Allow ${tool}?`, tool, ...aboutOf(ask), many: false, write: false,
-      options: [{ id: "yes", label: "Yes", detail: null }, { id: "no", label: "No", detail: null }],
+      ...such && { such: [...such] },
+      options: [{ id: "yes", label: "Yes", detail: null }, ...such ? [{ id: "such", label: "Go on allowing such things in this conversation", detail: null }] : [], { id: "no", label: "No", detail: null }],
     } };
     const at = Math.min(Object.keys(this.channel.given(id)).length, all.length - 1), { question: text, options, multiSelect } = all[at]!;
     return { ask, key: text, last: at === all.length - 1, question: {
@@ -146,8 +148,8 @@ class Collie {
     const { ask, key, last, question } = now, chosen = question.options.filter((option) => options.includes(option.id)), words = [...chosen.map(({ label }) => label), ...text?.trim() ? [text.trim()] : []];
     if (key === undefined) {
       const [one] = chosen;
-      if (!one) return { result: "refused", why: "failed" };
-      return this.#hand(ask, one.id === "yes" ? { behavior: "allow", updatedInput: ask.input } : { behavior: "deny", message: NO }, access);
+      if (!one || (one.id === "such" && !this.channel.gives(ask))) return { result: "refused", why: "failed" };
+      return this.#hand(ask, one.id !== "no" ? { behavior: "allow", updatedInput: ask.input } : { behavior: "deny", message: NO }, access);
     }
     if (words.length === 0) return { result: "refused", why: "failed" };
     const answers = { ...this.channel.given(ask.id), [key]: words.join(", ") };
@@ -386,9 +388,9 @@ class CollieTalk extends Talk {
     const one = this.of(pane);
     return one ? this.#once(given.request, async () => became(await one.channel.stop(access)), begins) : super.stop(pane, given, access, begins);
   }
-  override allow(pane: string, { request, allows, turn }: AllowsChange, access?: AbortSignal): Promise<Receipt> {
+  override allow(pane: string, { request, allows, turn, without }: AllowsChange, access?: AbortSignal): Promise<Receipt> {
     const one = this.of(pane);
-    return !one ? super.allow(pane, { request, allows, turn }) : this.#once(request, async () => { access?.throwIfAborted(); return one.channel.allow(allows, turn) ? { result: "delivered" } : { result: "refused", why: "failed" }; });
+    return !one ? super.allow(pane, { request, allows, turn, without }) : this.#once(request, async () => { access?.throwIfAborted(); return one.channel.allow(allows, turn, without) ? { result: "delivered" } : { result: "refused", why: "failed" }; });
   }
   override converse(pane: string, { request, to }: ConversationChange, access?: AbortSignal): Promise<Receipt> {
     const one = this.of(pane);

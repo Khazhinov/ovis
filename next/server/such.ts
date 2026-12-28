@@ -1,5 +1,7 @@
+import { lstatSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, resolve, sep } from "node:path";
+import type { Such } from "../protocol/v1.ts";
 import { placeOf, plainly, shut } from "./allows.ts";
 
 /**
@@ -7,7 +9,7 @@ import { placeOf, plainly, shut } from "./allows.ts";
  * change files in this folder and below it. `command`: `does` says which program and what it is to do, as `git commit` or `bun run
  * build`, whatever else is said to it, with all that it names in this folder or below it.
  */
-export type Such = { of: "files"; folder: string } | { of: "command"; folder: string; does: string };
+export type { Such };
 
 /** Each time anew, as a yes to one says nothing of the next: what sends or publishes, signs in, pays, has other rights, reaches other PCs, or ends what somebody else runs. */
 const ASKED = new Set(("sudo doas su pkexec ssh scp sftp rsync curl wget nc ncat socat telnet ftp gh glab hub aws gcloud az kubectl helm terraform pulumi ansible vercel netlify wrangler fly flyctl heroku firebase stripe op pass security gpg "
@@ -45,12 +47,14 @@ export function partsOf(command: string): Part[] | null {
   return parts.at(-1)!.words.length === 0 ? null : parts;
 }
 
+const isThere = (path: string): boolean => { try { return lstatSync(path, { throwIfNoEntry: false }) !== undefined; } catch { return true; } };
 const isIn = (place: string, folder: string): boolean => place === folder || place.startsWith(folder.endsWith(sep) ? folder : folder + sep);
 /** Whether nothing that a word names lies outside of the folder. Of one that is not there yet the folder is asked that it is to be in. */
 function staysIn(word: string, folder: string): boolean {
   return [word, word.slice(word.indexOf("=") + 1), word.replace(/^-{1,2}[A-Za-z]/, "")].every((one) => {
     if (!/[/]|^\.\.?$|^~/.test(one) || /^[a-z][a-z0-9+.-]*:\/\//i.test(one)) return !/^[a-z][a-z0-9+.-]*:\/\//i.test(one);
-    for (let place = resolve(folder, one); ; place = resolve(place, "..")) { const real = placeOf(place); if (real !== null) return isIn(real, folder); if (place === "/") return false; }
+    // a link that leads nowhere yet is not one that is not there
+    for (let place = resolve(folder, one); ; place = resolve(place, "..")) { const real = placeOf(place); if (real !== null) return isIn(real, folder); if (place === "/" || isThere(place)) return false; }
   });
 }
 /** So wide a right nobody gives: these, and what is above them. */
@@ -84,7 +88,7 @@ export function suchOf(tool: string, input: Record<string, unknown>, home: strin
   if (tool === "Write" || tool === "Edit") {
     const folder = isAbsolute(path) ? placeOf(resolve(path, "..")) : null;
     // the card says this path: with a link on the way it would be another one
-    if (folder === null || resolve(path) !== path || resolve(folder, path.split("/").at(-1)!) !== path || isTooWide(folder) || isClosed(path) || /(?:^|\/)\.[^/]+|(?:^|\/)(?:AGENTS|CLAUDE|ABOUT)\.md$/.test(path.slice(folder.length))) return null;
+    if (folder === null || resolve(path) !== path || resolve(folder, path.split("/").at(-1)!) !== path || (isThere(path) && placeOf(path) !== path) || isTooWide(folder) || isClosed(path) || /(?:^|\/)\.[^/]+|(?:^|\/)(?:AGENTS|CLAUDE|ABOUT)\.md$/.test(path.slice(folder.length))) return null;
     return /(?:^|\/)\.git(?:\/|$)/.test(folder) ? null : [{ of: "files", folder }];
   }
   if (tool !== "Bash" || isClosed(text) || input["run_in_background"] === true || input["dangerouslyDisableSandbox"] === true) return null;
@@ -110,6 +114,6 @@ export function suchOf(tool: string, input: Record<string, unknown>, home: strin
   // after a `cd` that may not have happened nothing is certain
   return parts && !parts.some(({ words }, i) => words[0] === "cd" && parts[i + 1] && parts[i + 1]!.after !== "&&") && all.length > 0 ? all.filter((one, i) => all.findIndex((other) => same(one, other)) === i) : null;
 }
-const same = (one: Such, other: Such): boolean => one.of === other.of && one.folder === other.folder && (one.of === "files" || one.does === (other as typeof one).does);
+export const same = (one: Such, other: Such): boolean => one.of === other.of && one.folder === other.folder && one.does === other.does;
 /** Whether all of it was allowed, in its folder or one above. */
-export const isAllowed = (wanted: readonly Such[] | null, allowed: readonly Such[]): boolean => wanted !== null && wanted.length > 0 && wanted.every((one) => allowed.some((other) => one.of === other.of && isIn(one.folder, other.folder) && (one.of === "files" || one.does === (other as typeof one).does)));
+export const isAllowed = (wanted: readonly Such[] | null, allowed: readonly Such[]): boolean => wanted !== null && wanted.length > 0 && wanted.every((one) => allowed.some((other) => one.of === other.of && isIn(one.folder, other.folder) && one.does === other.does));

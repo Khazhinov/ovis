@@ -9,8 +9,8 @@
  * which says what it is then. A request with such a word is refused instead, as nobody guesses what is to be done.
  */
 import * as z from "zod/mini";
-import { Allows, id, known, MOST_LOOKS, pc, Pin, Question, request, time, word } from "./v1-first.ts";
-export { Allows, Changed, COLLIE, Entity, entitiesIn, Event, Failure, isCollie, keyOf, known, Limit, MOST_LOOKS, OtherPc, Pane, Pc, Pin, Question, Receipt, Shape, Status, Stopped, Tab, Workspace, Writing } from "./v1-first.ts";
+import { Allows, id, known, MOST_LOOKS, pc, Pin, Question, request, Such, time, word } from "./v1-first.ts";
+export { Allows, Changed, COLLIE, Entity, entitiesIn, Event, Failure, isCollie, keyOf, known, Limit, MOST_LOOKS, OtherPc, Pane, Pc, Pin, Question, Receipt, Shape, Status, Stopped, Such, Tab, Workspace, Writing } from "./v1-first.ts";
 
 /** Columns or rows of a terminal, also as an address says them. */
 const cells = z.coerce.number().check(z.int(), z.gte(1), z.lte(1_000));
@@ -236,7 +236,7 @@ export const ModelChange = z.union([z.object({ ...change, model: Name }), z.obje
 export type ModelChange = z.infer<typeof ModelChange>;
 
 /** POST /v1/panes/collie/allows: what it does without a question from now on, and what it asks already with it. `turn`: that of the choice it takes the place of. After another one it is refused, so none that comes late undoes a later one. */
-export const AllowsChange = z.object({ request, allows: Allows, turn: z.number() });
+export const AllowsChange = z.object({ request, allows: Allows, turn: z.number(), /** Takes back this one of `allows.such` alone; without it a choice takes back all of them. */ without: z.optional(Such) });
 export type AllowsChange = z.infer<typeof AllowsChange>;
 /** POST /v1/panes/collie/conversation: goes on with one of the pane's `earlier` ones, or with a new one for null. The one it leaves is an earlier one then. Not while it works or asks. */
 export const ConversationChange = z.object({ request, to: z.nullable(z.string()) });

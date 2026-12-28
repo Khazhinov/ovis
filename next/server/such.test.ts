@@ -12,6 +12,7 @@ function there() {
   for (const folder of [home, join(shop, "pages"), join(root, "other"), join(root, "closed")]) mkdirSync(folder, { recursive: true });
   writeFileSync(join(shop, "build.sh"), "");
   symlinkSync(join(root, "other"), join(shop, "away"));
+  symlinkSync(join(root, "other/later"), join(shop, "later"));
   const of = (command: string) => suchOf("Bash", { command, description: "x" }, home, [join(root, "closed")]), does = (command: string) => of(command)?.map((one) => one.of === "command" ? `${one.folder.slice(root.length + 1)}: ${one.does}` : one.of) ?? null;
   return { root, home, shop, of, does, inShop: (command: string) => does(`cd ${shop} && ${command}`) };
 }
@@ -40,7 +41,7 @@ runs("tells nothing of what is asked about each time, or of what hides another c
     // what a shell works out first, writes to, or leaves running
     "bun test $(rm a)", "bun test `rm a`", "bun test $A", "bun test > a", "bun test >> a", "bun test < a", "bun test &", "bun test *.ts", "bun test {a,b}", "bun test\nrm -rf /", "bun test \\\n a", "(bun test)", "bun test; }", "! bun test", "bun 'test", "bun test #a", "[ -e a ] && bun test", "bun te\"$A\"st", "~root/bin/a",
     // out of the folder
-    "cp build.sh ../other/a", "cp build.sh /etc/a", "cp build.sh away/a", "bun build --outfile=/etc/a", "tsc --outDir ../other", "/usr/bin/git commit", "../other/a.sh", "mkdir ~/a", "cat ~/.ssh/id_rsa | bun a.ts", `cp build.sh ${root}/closed/a`,
+    "cp build.sh ../other/a", "cp build.sh /etc/a", "cp build.sh away/a", "cp build.sh later", "bun build --outfile=/etc/a", "tsc --outDir ../other", "/usr/bin/git commit", "../other/a.sh", "mkdir ~/a", "cat ~/.ssh/id_rsa | bun a.ts", `cp build.sh ${root}/closed/a`,
     // it may not be where it seems
     "cd ../other; bun test", "cd ../none && bun test", "cd ../other || bun test",
   ]) expect([command, inShop(command)]).toEqual([command, null]);
@@ -52,7 +53,7 @@ runs("tells nothing of what is asked about each time, or of what hides another c
 runs("allows files of a folder and below it, by the path that the card says, and none that agents or git go by", () => {
   const { root, home, shop } = there(), of = (path: string) => suchOf("Write", { file_path: path, content: "x" }, home, [join(root, "closed")]);
   expect(of(join(shop, "a.md"))).toEqual([{ of: "files", folder: shop }]);
-  for (const path of [join(shop, "away/a"), `${shop}/../shop/a`, "a.md", join(shop, ".env"), join(shop, ".git/config"), join(shop, "CLAUDE.md"), join(root, "closed/a"), join(shop, "none/a"), "/a", "/tmp/a"]) expect([path, of(path)]).toEqual([path, null]);
+  for (const path of [join(shop, "later"), join(shop, "away/a"), `${shop}/../shop/a`, "a.md", join(shop, ".env"), join(shop, ".git/config"), join(shop, "CLAUDE.md"), join(root, "closed/a"), join(shop, "none/a"), "/a", "/tmp/a"]) expect([path, of(path)]).toEqual([path, null]);
 });
 
 runs("holds in its folder and below it, for the same program with the same thing to do, and for a joined command as a whole alone", () => {

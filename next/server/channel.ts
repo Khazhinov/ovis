@@ -2,7 +2,7 @@ import { closeSync, constants, existsSync, lstatSync, mkdirSync, openSync, readd
 import { basename, dirname, join } from "node:path";
 import * as z from "zod/mini";
 import type { Written } from "../agents/agent.ts";
-import { Allows, type Status } from "../protocol/v1.ts";
+import { Allows, type Status, Such } from "../protocol/v1.ts";
 import { goesAlone } from "./allows.ts";
 import { look } from "./collie-looks.ts";
 import { RUNNER, Runs } from "./collie-runs.ts";
@@ -10,6 +10,7 @@ import { writes } from "./collie-writes.ts";
 import { HAND_ON, Handed, TOOL } from "./hands.ts";
 import { writePrivate } from "./private.ts";
 import type { Runtime } from "./runtime.ts";
+import { isAllowed, same, suchOf } from "./such.ts";
 import { type Ask, Asked, type Call, type Missing, quoted, type Reply, type Speaks, type Voice } from "./speaks.ts";
 import { speaksOf } from "./speaks-all.ts";
 import { CLAUDE_SPEAKS } from "./speaks-claude.ts";
@@ -21,6 +22,8 @@ export const NAME = "Collie";
 const ROOM_MS = 10_000, START_MS = 20_000, DOES_MS = 120_000, STOP_MS = 5_000, END_MS = 3_000, LAST_MS = 2_000;
 /** So long after it has ended nothing more of what it said is written down. */
 const LATE_MS = 200;
+/** So many kinds of things are allowed in one conversation at the most: more nobody looks through. */
+const MOST_SUCH = 20;
 /** A line no longer than this goes into a pipe whole or not at all, on every system. */
 const WHOLE = 512;
 /** Between two looks at what it said: while it works, and at rest. Whether it is still there is asked no more often than the latter. */
@@ -80,6 +83,8 @@ const Kept = z.object({
   back: z.optional(z.boolean()),
   /** What it does without a question. */
   allows: z.optional(Allows), turn: z.optional(z.number()),
+  /** What it was allowed beside that, in this conversation with this agent, as long as nobody has chosen anew at the shield since. */
+  such: z.optional(z.object({ conversation: z.string(), agent: z.string(), turn: z.number(), all: z.array(Such) })),
 });
 
 /** So many conversations are remembered. */
@@ -233,10 +238,25 @@ export class Channel {
   get allows(): Allows { return this.#known.allows ?? "ask"; }
   get turn(): number { return this.#known.turn ?? 0; }
   /** From now on, and for what it asks already. False after another choice than that of `turn`, and where it cannot be written down: then all stays as it was, or the next Ovis would know it otherwise. */
-  allow(allows: Allows, turn: number): boolean {
-    if (turn !== this.turn || !this.#surely({ allows, turn: turn + 1 })) return false;
+  allow(allows: Allows, turn: number, without?: Such): boolean {
+    const { such } = this;
+    if (turn !== this.turn || !this.#surely({ allows, turn: turn + 1, such: without && this.#held(such.filter((one) => !same(one, without)), turn + 1) })) return false;
     this.#isBegun = true;
     for (const ask of this.#asks) this.#let(ask);
+    this.#tell("state");
+    return true;
+  }
+  /** What a person allowed it for this conversation. */
+  get such(): readonly Such[] { const { such } = this.#known; return such && such.conversation === this.session && such.agent === this.program.id && such.turn === this.turn ? such.all : []; }
+  #held(all: readonly Such[], turn = this.turn): z.infer<typeof Kept>["such"] { return this.session === null ? undefined : { conversation: this.session, agent: this.program.id, turn, all: [...all] }; }
+  #suchIn({ tool, input }: Ask): readonly Such[] | null { return suchOf(tool, input, this.home, this.#closed); }
+  /** What is to be allowed for all such things to go by themselves from now on; null where that is not offered. */
+  offers(ask: Ask): readonly Such[] | null { const such = this.session === null ? null : this.#suchIn(ask); return such && such.length + this.such.length <= MOST_SUCH ? such : null; }
+  /** Allows all such things as this one for the rest of the conversation, also what it asks beside that already. False where it is not offered any more, or cannot be written down. */
+  gives(ask: Ask): boolean {
+    const such = this.#asks.includes(ask) ? this.offers(ask) : null;
+    if (!such || !this.#surely({ such: this.#held([...this.such, ...such.filter((one) => !this.such.some((other) => same(one, other)))]) })) return false;
+    for (const other of this.#asks) if (other !== ask) this.#let(other);
     this.#tell("state");
     return true;
   }
@@ -251,7 +271,7 @@ export class Channel {
   #goes(ask: Ask): Record<string, unknown> | null {
     const memory = join(this.home, "MEMORY.md"), isOwn = (): boolean => { try { return this.#homeNow() === this.#found && !this.#linked(); } catch { return false; } };
     // news of one agent begins no other without the person
-    return this.#isStopped || !this.#asks.includes(ask) || (ask.tool === HAND_ON && this.#known.news) ? null : goesAlone(this.allows, ask, isOwn() ? memory : null, this.#closed);
+    return this.#isStopped || !this.#asks.includes(ask) || (ask.tool === HAND_ON && this.#known.news) ? null : goesAlone(this.allows, ask, isOwn() ? memory : null, this.#closed) ?? (this.such.length > 0 && isAllowed(this.#suchIn(ask), this.such) ? ask.input : null);
   }
   /** Says yes to it in the person's place, where they have chosen so. Where that does not reach the program they are asked after all. */
   #let(ask: Ask): void {

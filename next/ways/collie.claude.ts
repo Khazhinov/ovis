@@ -14,6 +14,8 @@ import { promisify } from "node:util";
  * ends once ~/die is there, [choose] asks two things of its own, [first] says what it was told first. What it hears and does goes
  * into ~/stand-in.jsonl.
  *
+ * [make] asks to make a folder, another one each time.
+ *
  * [hand] hands work to another agent with the tool that Ovis offers. That one is this stand-in too, begun in a terminal with its work
  * as the last word: it is at it until ~/work-done is there, says two drafts are made, and stays.
  */
@@ -160,6 +162,8 @@ async function ask(over: AbortSignal, tools: { name: string; input: object; desc
   return null;
 }
 
+/** Ordinary work: another folder each time. */
+const makes = (n: number) => ({ name: "Bash", input: { command: `mkdir -p pages/${n}`, description: "Make a folder" }, description: "Make a folder" });
 const REMOVES = { name: "Bash", input: { command: "rm -r build", description: "Delete the build folder" }, description: "Delete the build folder" };
 const HANDS = { name: "mcp__ovis__hand_on", input: { name: "홈페이지", agent: "claude", work: "가게 홈페이지 초안을 두 개 만들어 줘" }, description: "" };
 /** Calls the tool as the real one does once it may: through the pipe, with the use that was said yes to. */
@@ -211,6 +215,10 @@ async function answer(text: string, over: AbortSignal): Promise<void> {
     const may = await ask(over, [REMOVES]);
     if (!may) return;
     said = may[0] ? "허락을 받아 지웠습니다." : "허락하지 않아 그대로 두었습니다.";
+  } else if (does("make")) {
+    const may = await ask(over, [makes(told.length)]);
+    if (!may) return;
+    said = may[0] ? `폴더 ${told.length}번을 만들었습니다.` : "만들지 않았습니다.";
   } else if (does("look")) {
     const may = await ask(over, [LOOKS]);
     if (!may) return;

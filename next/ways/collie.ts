@@ -521,6 +521,25 @@ const WAYS: Way[] = [
     step("it is told something"); await write(page, "안녕"); await see(words(page, "코덱스가 들은 말: 안녕"), "what Codex says", 40_000);
   } },
 
+  { name: "21 such things as somebody allowed on the card go by themselves in that conversation, also after a restart, until they are taken back at the shield", async walk(walk) {
+    const { page, ovis, heard, step } = walk, home = join(ovis.home, "ovis-collie"), shield = page.getByRole("button", { name: /^콜리가 묻지 않고 하는 일/ }), SUCH = /^이 대화에서는 이런 일 계속 허용/;
+    const shot = async (name: string): Promise<void> => { if (SHOTS) { await Bun.sleep(700); await page.screenshot({ path: join(SHOTS, `21-${name}.png`) }); } };
+    step("Collie is opened"); await openCollie(walk);
+    step("claude wants to make a folder"); await write(page, "폴더를 만들어 줘 [make]");
+    const first = await asked(walk, "mkdir -p pages/1"); await see(card(page).getByText(`${home} 폴더와 그 아래에서: mkdir`), "what is allowed with it"); await shot("card-pc");
+    await first(SUCH); await see(words(page, "폴더 1번을 만들었습니다."), "what claude says after that");
+    step("the same with another folder"); await write(page, "하나 더 [make]"); await see(words(page, "폴더 2번을 만들었습니다."), "that it went by itself");
+    step("deleting all of a folder has no such answer"); await write(page, "지워 줘 [ask]"); const deletes = await asked(walk, "rm -r build");
+    same("The answers on that card", await card(page).getByRole("button", { name: SUCH }).count(), 0); await deletes(NO); await see(words(page, "허락하지 않아 그대로 두었습니다."), "what claude says after No");
+    step("Ovis is started again"); await ovis.restart(); await page.reload(); await write(page, "또 하나 [make]"); await see(words(page, "폴더 4번을 만들었습니다."), "that it went by itself after a restart", 30_000);
+    step("it is taken back at the shield"); await shield.click(); const back = page.getByRole("menuitem", { name: /폴더와 그 아래에서: mkdir/ }); await see(back, "what is allowed, at the shield"); await shot("shield-pc"); await back.click();
+    step("it is asked once more"); await write(page, "다시 하나 [make]"); await (await asked(walk, "mkdir -p pages/5"))(SUCH); await see(words(page, "폴더 5번을 만들었습니다."), "what claude says after that");
+    step("a new conversation knows nothing of it"); await page.getByRole("button", { name: "새 대화", exact: true }).click(); await gone(words(page, "폴더 5번을 만들었습니다."), "the conversation before");
+    await write(page, "새 대화에서 하나 [make]"); await (await asked(walk, "mkdir -p pages/1"))(NO);
+    same("What claude was answered", answers(heard()), ["mkdir -p pages/1: allow", "mkdir -p pages/2: allow", "rm -r build: deny", "mkdir -p pages/4: allow", "mkdir -p pages/5: allow", "mkdir -p pages/1: deny"]);
+    if (SHOTS) { await write(page, "폰에서 [make]"); await page.setViewportSize({ width: 390, height: 844 }); await see(card(page), "the card on a phone"); await shot("card-phone"); }
+  } },
+
   { name: "11 the terminal it runs in is seen neither in Work nor in today's screens, also not for a moment", async walk(walk) {
     const { page, ovis, file, heard, step } = walk;
     step("a terminal of Work is there"); await ovis.terminal("가게");
