@@ -86,8 +86,8 @@ export class Runs {
   /** Has it ended, or never begun. */
   stop(name: string): void { try { writePrivate(join(this.#folder, name, "stop"), ""); mkdirSync(join(this.#folder, name, "begun")); writePrivate(join(this.#folder, name, "never"), ""); } catch { /* it has begun, or was never there */ } }
 
-  /** The command itself, and what it has said so far. */
-  now(name: string): { command: string; text: string } { const its = join(this.#folder, name); return { command: (read(join(its, "command")) ?? "").replace(/^[^\n]*\n/, ""), text: endOf(join(its, "out")).text }; }
+  /** What it has said so far. */
+  now(name: string): string { return endOf(join(this.#folder, name, "out")).text; }
   /** What came of it, also of one that an Ovis before this one began. `leaves`: Ovis ends, and it goes on for the next one: null then. `isLeft`: nobody does it any more, whether it is over or not. */
   async over(name: string, leaves: () => boolean = () => false, isLeft = false): Promise<Ran | null> {
     const its = join(this.#folder, name), of = (file: string): string => join(its, file), since = Date.now();

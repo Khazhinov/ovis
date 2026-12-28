@@ -16,7 +16,7 @@ export type Heard =
   /** Why it did not begin. `lost`: that conversation is not there any more. */
   | { is: "why"; why: Missing | "lost" | "failed" | undefined }
   /** A turn has begun, in this conversation. */
-  | { is: "begins"; session: string | undefined }
+  | { is: "begins"; session: string | undefined; /** Where that has its record, as far as it says so itself. */ record?: string | undefined }
   /** It is at another message of its own; it begins with words there; there are more of them; and these are whole. */
   | { is: "message"; id: string | undefined } | { is: "words" } | { is: "more"; text: string } | { is: "whole" }
   | { is: "signedOut" }

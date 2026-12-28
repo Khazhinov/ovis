@@ -8,7 +8,7 @@ import { CODEX_SPEAKS, toolsIn } from "./speaks-codex.ts";
 
 const CONFIG = { id: "config h", result: { config: { mcp_servers: { theirs: { command: "sh" } } } } };
 const said = (...lines: object[]) => { const voice = CODEX_SPEAKS.voice(); voice.hello("h", { session: null, home: "/home/me/collie", told: { web_search: "disabled" } }); return { voice, heard: lines.flatMap((line) => voice.hears(JSON.stringify(line))) }; };
-const began = (more: object = {}) => ({ id: "thread h", result: { thread: { id: "t1" }, model: "gpt-6.3-astra", approvalPolicy: "untrusted", sandbox: { type: "readOnly", networkAccess: false }, activePermissionProfile: { id: "collie" }, ...more } });
+const began = (more: object = {}) => ({ id: "thread h", result: { thread: { id: "t1", path: "/h/.codex/rollout-t1.jsonl" }, model: "gpt-6.3-astra", approvalPolicy: "untrusted", sandbox: { type: "readOnly", networkAccess: false }, activePermissionProfile: { id: "collie" }, ...more } });
 const on = (method: string, params: object, threadId = "t1") => ({ method, params: { threadId, ...params } });
 
 it("counts every tool that a model is offered, wherever Codex writes it", () => {
@@ -46,7 +46,7 @@ it("hears its own thread alone, ends a turn that asks for what it has not, and s
   const { voice, heard } = said(began(), { id: "look h", result: { thread: { id: "t2" } } }, on("turn/started", { turn: { id: "x" } }, "t2"), on("turn/completed", { turn: { id: "x" } }, "t2"),
     on("turn/started", { turn: { id: "u1" } }), on("item/started", { item: { type: "agentMessage", id: "m1" } }), on("item/agentMessage/delta", { delta: "Hel" }), on("item/agentMessage/delta", { delta: "lo" }), on("item/completed", { item: { type: "agentMessage", id: "m1" } }),
     { id: 7, ...on("item/commandExecution/requestApproval", { itemId: "c1" }) });
-  expect(heard.slice(3)).toMatchObject([{ is: "begins", session: "t1" }, { is: "message", id: "m1" }, { is: "words" }, { is: "more", text: "Hel" }, { is: "more", text: "lo" }, { is: "whole" }, { is: "wants", line: { id: 7, error: {} } }, { is: "wants", line: { method: "turn/interrupt", params: { threadId: "t1", turnId: "u1" } } }]);
+  expect(heard.slice(3)).toMatchObject([{ is: "begins", session: "t1", record: "/h/.codex/rollout-t1.jsonl" }, { is: "message", id: "m1" }, { is: "words" }, { is: "more", text: "Hel" }, { is: "more", text: "lo" }, { is: "whole" }, { is: "wants", line: { id: 7, error: {} } }, { is: "wants", line: { method: "turn/interrupt", params: { threadId: "t1", turnId: "u1" } } }]);
   // before there is a thread nobody of its own can call for anything
   expect(said({ id: 1, method: "item/tool/call" }).heard).toMatchObject([{ is: "wants", line: { id: 1, error: {} } }]);
   // the Ovis after this one goes on with what is kept
@@ -165,15 +165,16 @@ runs("goes on with a command over a restart of Ovis and runs it no second time, 
   await first.answer(first.asks[0]!, { behavior: "allow" });
   await until(() => existsSync(at("count")));
   // what it has said so far, by its words alone
-  await until(() => first.saysNow(command) === "begun\n");
-  expect(first.saysNow("echo two >> count")).toBeNull();
+  await until(() => first.saysNow("c0") === "begun\n");
+  // the other one waits for its yes, whatever its words are
+  expect(first.saysNow("c1")).toBeNull();
   await first.close();
   const second = anew();
   await until(() => second.asks.length === 1);
   expect(second.asks[0]).toMatchObject({ input: { command: "echo two >> count" } });
   writeFileSync(at("go"), "");
   expect(await program.hears(1)).toMatchObject([{ id: 0, result: { success: true, contentItems: [{ text: "begun\ndone\n" }] } }]);
-  expect([readFileSync(at("count"), "utf8"), second.saysNow(command)]).toEqual(["once\n", null]);
+  expect([readFileSync(at("count"), "utf8"), second.saysNow("c0")]).toEqual(["once\n", null]);
   program.says(run(2, "echo $$ > pid; sleep 60"));
   await until(() => second.asks.length === 2);
   await second.answer(second.asks[1]!, { behavior: "allow" });

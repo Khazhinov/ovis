@@ -56,13 +56,13 @@ export function toolsIn(request: unknown): string[] {
 const Id = z.union([z.string(), z.number()]);
 const Line = z.object({
   id: z.optional(Id), method: z.optional(z.string()), error: z.optional(z.object({ message: z.string() })),
-  result: z.optional(z.object({ thread: z.optional(z.object({ id: z.string() })), turn: z.optional(z.object({ id: z.string() })), model: z.optional(z.string()), approvalPolicy: z.optional(z.unknown()), sandbox: z.optional(z.object({ type: z.string(), networkAccess: z.optional(z.boolean()) })), activePermissionProfile: z.nullish(z.object({ id: z.string() })), config: z.optional(z.object({ mcp_servers: z.nullish(z.record(z.string(), z.unknown())) })) })),
+  result: z.optional(z.object({ thread: z.optional(z.object({ id: z.string(), path: z.nullish(z.string()) })), turn: z.optional(z.object({ id: z.string() })), model: z.optional(z.string()), approvalPolicy: z.optional(z.unknown()), sandbox: z.optional(z.object({ type: z.string(), networkAccess: z.optional(z.boolean()) })), activePermissionProfile: z.nullish(z.object({ id: z.string() })), config: z.optional(z.object({ mcp_servers: z.nullish(z.record(z.string(), z.unknown())) })) })),
   params: z.optional(z.object({
     threadId: z.optional(z.string()), turnId: z.optional(z.string()), itemId: z.optional(z.string()), delta: z.optional(z.unknown()), turn: z.optional(z.object({ id: z.string() })), item: z.optional(z.object({ type: z.string(), id: z.string() })),
     callId: z.optional(z.string()), tool: z.optional(z.string()), arguments: z.optional(z.unknown()), error: z.optional(z.object({ codexErrorInfo: z.optional(z.unknown()) })),
   })),
 });
-const Known = z.object({ hello: z.optional(z.string()), thread: z.optional(z.string()), turn: z.optional(z.string()), last: z.optional(z.array(z.string())), look: z.optional(z.string()) });
+const Known = z.object({ hello: z.optional(z.string()), thread: z.optional(z.string()), record: z.optional(z.string()), turn: z.optional(z.string()), last: z.optional(z.array(z.string())), look: z.optional(z.string()) });
 type Known = z.infer<typeof Known>;
 
 /** A message or an answer that `app-server` is given. The ids begin with a word that says what was asked. */
@@ -111,7 +111,7 @@ class CodexVoice implements Voice {
     // what the other thread does is nobody's to hear, but nothing that is asked stays without an answer
     if (id !== undefined) return [{ is: "wants", line: no(id) }, ...method === ASKS_BY || this.#known.turn === undefined ? [] : this.stops(`no ${id}`).map((line): Heard => ({ is: "wants", line }))];
     if (params?.threadId === undefined || params.threadId !== thread || thread === look) return [];
-    if (method === "turn/started") return params.turn?.id === undefined || this.#known.last?.includes(params.turn.id) ? [] : [{ is: "begins", session: thread }, ...this.#in(params.turn.id)];
+    if (method === "turn/started") return params.turn?.id === undefined || this.#known.last?.includes(params.turn.id) ? [] : [{ is: "begins", session: thread, record: this.#known.record }, ...this.#in(params.turn.id)];
     if (method === "turn/completed") {
       if (params.turn?.id !== this.#known.turn) return [];
       this.#known = { ...this.#known, turn: undefined, last: [...this.#known.last ?? [], ...params.turn?.id === undefined ? [] : [params.turn.id]].slice(-50) };
@@ -144,7 +144,7 @@ class CodexVoice implements Voice {
       const its = result?.thread?.id, { approvalPolicy, sandbox, activePermissionProfile, model } = result ?? {};
       // what it was told and what it does are two things: somebody's own settings may have gone before
       if (!its || !model || approvalPolicy !== "untrusted" || sandbox?.type !== "readOnly" || sandbox.networkAccess !== false || activePermissionProfile?.id !== PROFILE) return [{ is: "why", why: "other_rules" }];
-      this.#known = { ...this.#known, hello: of, thread: its };
+      this.#known = { ...this.#known, hello: of, thread: its, record: result?.thread?.path ?? undefined };
       if (!this.#starts) return [];
       return [{ is: "wants", line: ask(`look ${of}`, "thread/start", { ephemeral: true, model, modelProvider: COUNTS, dynamicTools: TOOLS, config: this.#starts.told, approvalPolicy: "untrusted", permissions: PROFILE, baseInstructions: LOOK, developerInstructions: LOOK }) }];
     }
