@@ -28,6 +28,8 @@ const whole = new Map<number, number>();
 let wasUp = false, takes = 0;
 /** Turned with the keyboard up, how tall the window is without it is not known: the least that showed since. */
 let least = Infinity;
+/** What the Android app says of its keyboard, which knows it: how tall it is, and 0 where there is none. The window of a split screen is shorter without one. */
+const said = (): number | undefined => { const { __ovisNativeIme: tall } = window as { __ovisNativeIme?: unknown }; return typeof tall === "number" && tall >= 0 ? tall : undefined; };
 /** How much of the window's height the keyboard takes. */
 export const keyboardTakes = (): number => takes;
 const measure = (): void => {
@@ -37,10 +39,10 @@ const measure = (): void => {
   const types = document.activeElement?.matches("input, textarea, [contenteditable]"), hidden = types || wasUp ? Math.max(before ?? 0, height) - view.height : 0;
   const turned = wasUp && types === true && before === undefined;
   least = turned ? Math.min(least, view.height) : Infinity;
-  const up = hidden > LEAST_PX || (turned && view.height < least + LEAST_PX);
+  const native = said(), up = native === undefined ? hidden > LEAST_PX || (turned && view.height < least + LEAST_PX) : native > 0;
   takes = up ? hidden : 0;
   // one that comes up slowly makes the page a little shorter many times
-  if (!up && !(types && before !== undefined && height < before)) whole.set(width, height);
+  if (!up && (native === 0 || !(types && before !== undefined && height < before))) whole.set(width, height);
   keyboard.measure(up);
   // the engine reads it there
   document.documentElement.toggleAttribute("data-keyboard", up);
@@ -48,6 +50,7 @@ const measure = (): void => {
   wasUp = up;
 };
 view?.addEventListener("resize", measure);
+window.addEventListener("ovis-native-ime", measure);
 measure();
 document.addEventListener("focusout", () => setTimeout(() => { if (!document.activeElement?.closest(".terminal")) ask(false); }));
 

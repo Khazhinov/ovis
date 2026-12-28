@@ -1912,6 +1912,28 @@ export const TERMINAL_WAYS: Ways = {
     ok(!await brings(field));
   } },
 
+  "in half a screen of the Android app there is no keyboard where the app says so, and there is one once it says that": { on: "chromium", device: ANDROID, async walk({ page, pc, open }) {
+    await page.addInitScript(() => { Object.assign(window, { __ovisNativeIme: 0 }); });
+    const terminal = pc.terminal("pay"), says = (tall: number): Promise<unknown> => page.evaluate((tall) => { Object.assign(window, { __ovisNativeIme: tall }); dispatchEvent(new CustomEvent("ovis-native-ime", { detail: tall })); }, tall);
+    const shown = (name: string): Locator => page.getByRole("button", { name });
+    terminal.print("$ ");
+    await open(TERMINAL);
+    await shows(page, "$");
+    await tap(canvas(page));
+    await until(() => typing(page));
+    // another app has the other half: as wide as before, and with the field still in use
+    await page.setViewportSize({ width: 390, height: 480 });
+    await until(() => page.evaluate("innerHeight === 480"));
+    await Bun.sleep(300);
+    deepEqual([await shown("Show keyboard").count(), await shown("Hide keyboard").count(), await page.evaluate("document.documentElement.hasAttribute('data-keyboard')")], [1, 0, false]);
+    await says(200);
+    await keyboard(page, true);
+    await see(shown("Hide keyboard"));
+    await says(0);
+    await keyboard(page, false);
+    await see(shown("Show keyboard"));
+  } },
+
   "the line one types in stays in sight over what the key bar opens, and no size changes": { async walk({ page, pc, open }) {
     const terminal = pc.terminal("pay"), line = (text: string): Locator => face(page).locator(".ghostty-row", { hasText: text }).first();
     terminal.grid = { columns: 44, rows: 36 };
