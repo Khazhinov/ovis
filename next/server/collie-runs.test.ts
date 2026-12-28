@@ -86,9 +86,9 @@ runs("ends a command with the shell of its terminal, and says that nobody knows 
 
 runs("says that nobody knows where who was beside a command is gone, and waits no longer", async () => {
   const { home, at, of } = await there(), pid = join(home, "pid");
-  at.begin("a", "echo $$ > pid; sleep 60", home);
-  await until(() => existsSync(pid) && readFileSync(pid, "utf8") !== "");
-  process.kill(Number(readFileSync(of("a", "beside"), "utf8")), "SIGKILL");
+  at.begin("a", "echo $PPID > pid; sleep 60", home);
+  await until(() => existsSync(pid) && readFileSync(pid, "utf8") !== "" && existsSync(of("a", "group")));
+  process.kill(Number(readFileSync(pid, "utf8")), "SIGKILL");
   expect(await at.over("a")).toMatchObject({ isError: true, text: expect.stringMatching(/^Nobody knows how it ended/) });
   process.kill(-Number(readFileSync(of("a", "group"), "utf8")), "SIGKILL");
 }, 20_000);

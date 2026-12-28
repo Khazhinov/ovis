@@ -12,13 +12,13 @@ const LOOK_MS = 50, BEGINS_MS = 15_000, ENDS_MS = 4_000;
  * Runs one command, and stays beside it: only who began it can tell for certain that its number is its own still. It ends all of
  * the command's group once somebody has written `stop`, once it lasts or says too much, also while no Ovis runs, and with the shell
  * that began it, in a group of its own too: whoever ends all of the shell's leaves it there to do that. `why` and `code` are
- * there whole or not at all.
+ * there whole or not at all. The pipe `beside` is open as long as it lives: a number would seem to live on until the shell looks.
  */
 const BESIDE = String.raw`
 use POSIX ":sys_wait_h"; delete @ENV{"PERL_BADLANG", "D"}; my ($c) = @ARGV; my $shell = getppid(); setpgrp(0, 0); my ($why, $since) = ("", time);
 sub puts { my ($name, $text) = @_; open(my $f, ">", "$c/$name.new") or return; print $f $text; close $f; rename("$c/$name.new", "$c/$name"); }
 my $most = do { open(my $f, "<", "$c/seconds") or exit; <$f> + 0 }; my $command = do { local $/; open(my $f, "<", "$c/command") or exit; <$f> };
-puts("beside", $$); if (-e "$c/stop") { puts("why", "stop"); puts("code", 143); exit }
+POSIX::mkfifo("$c/beside.new", 0600) or exit; open(my $here, "+<", "$c/beside.new") or exit; rename("$c/beside.new", "$c/beside"); if (-e "$c/stop") { puts("why", "stop"); puts("code", 143); exit }
 defined(my $its = fork) or exit;
 if (!$its) { setpgrp(0, 0); $SIG{$_} = "DEFAULT" for qw(HUP TERM INT); exec("/bin/sh", "-c", $command); exit 127 }
 setpgrp($its, $its); puts("group", $its); my $gone = 0; $SIG{$_} = sub { $gone = 1 } for qw(HUP TERM INT); my $told = 0;
@@ -43,7 +43,8 @@ done) & R=$!`;
 
 export interface Ran { text: string; isError: boolean }
 const read = (path: string): string | null => { try { return readFileSync(path, "utf8"); } catch { return null; } };
-const lives = (pid: number): boolean => { try { return process.kill(pid, 0); } catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM"; } };
+/** Whether somebody has this pipe open to read from. */
+const isRead = (pipe: string): boolean => { try { closeSync(openSync(pipe, constants.O_WRONLY | constants.O_NONBLOCK)); return true; } catch { return false; } };
 /** What stands at the end of a file, and how much there is in all. */
 function endOf(path: string): { text: string; size: number } {
   let file: number | undefined;
@@ -84,15 +85,15 @@ export class Runs {
       if (existsSync(of("never"))) return { text: `${SAYS["stop"]} It had not begun.`, isError: true };
       // who is beside it ends with the shell, a moment later
       const waits = Date.now() - since;
-      const beside = read(of("beside")), isAlone = beside !== null && !lives(Number(beside)) && read(of("code")) === null;
-      if (isAlone || (this.#isGone && waits > ENDS_MS) || (beside === null && waits > BEGINS_MS)) { this.stop(name); why = "unknown"; break; }
+      const isBeside = existsSync(of("beside")), isAlone = isBeside && !isRead(of("beside")) && read(of("code")) === null;
+      if (isAlone || (this.#isGone && waits > ENDS_MS) || (!isBeside && waits > BEGINS_MS)) { this.stop(name); why = "unknown"; break; }
     }
     why ??= read(of("why")) ?? "";
     const { text, size } = endOf(of("out")), ended = SAYS[why] ?? (code?.trim() === "0" ? "" : `It ended with ${code?.trim()}.`);
     return { text: [size > MOST_TOLD ? `(${size} bytes in all, this is the end of them)` : "", text, ended].filter(Boolean).join("\n") || "It said nothing.", isError: ended !== "" };
   }
   /** Whether the shell that runs them is gone. */
-  get #isGone(): boolean { try { closeSync(openSync(join(this.#folder, "next"), constants.O_WRONLY | constants.O_NONBLOCK)); return false; } catch { return true; } }
+  get #isGone(): boolean { return !isRead(join(this.#folder, "next")); }
 }
 const SAYS: Readonly<Record<string, string>> = {
   stop: "The person stopped it.", long: "It was ended, as its time was over. Take more time for it, or hand on what goes on for long.", much: "It was ended, as it said too much.",
