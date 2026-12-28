@@ -28,7 +28,8 @@ it("shows and drives the page beside a pane that went to another workspace, whic
     of: (pane) => { asked.push(pane); return pane === "w2:p5" ? { id: "bp_1", held: false, picture: null, page: { url: "https://example.com/", title: "Shop", loading: false, back: false, forward: false, taken: false, driven: false } } : null; },
     does: async (pane, deed) => { done.push([pane, deed.type]); return undefined; },
     gives: async (pane, file) => { done.push([pane, file]); return true; },
-    size: async () => {}, listen: () => {}, left: () => [],
+    size: async () => {}, listen: () => {}, left: () => [], opens: () => undefined, choose: () => false,
+    browsers: () => ({ browsers: [], chosen: null, auto: null, opens: null }),
   };
   const next = nextOvis(folder, {
     usage: () => false, hidden: () => null, order: () => [], access: () => "all", muted: () => false, mute: () => {}, finish: () => undefined, typed: () => {}, seen: () => {},

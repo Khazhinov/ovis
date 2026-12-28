@@ -32,9 +32,14 @@ export class ScriptedBrowser {
   stands = false;
   readonly #wires = new Set<Wire>();
   #picture: Uint8Array<ArrayBuffer> | null = null;
+  /** The one of the PC's browsers that its page is in. */
+  #in: string | undefined;
+
+  constructor(/** The one that its next page opens in, where the PC says that. */ private readonly opens: () => string | undefined = () => undefined) {}
 
   /** Another page, or something else about the one that is there. */
   put(page: Partial<Page> | null): void {
+    if (!this.page) this.#in = this.opens();
     this.page = page && { ...NEW, ...this.page, ...page };
     for (const wire of this.#wires) this.#tell(wire);
   }
@@ -58,7 +63,7 @@ export class ScriptedBrowser {
   /** Every connection to it is lost. */
   cut(): void { for (const wire of [...this.#wires]) wire.terminate(); }
 
-  #tell(wire: Wire): void { wire.send(JSON.stringify({ type: "page", uses: this.uses, page: this.page } satisfies BrowserWord)); }
+  #tell(wire: Wire): void { wire.send(JSON.stringify({ type: "page", uses: this.uses, browser: this.page ? this.#in : this.opens(), page: this.page } satisfies BrowserWord)); }
 
   open(wire: Wire): void {
     const { viewer, width, height, sharpness } = BrowserQuery.parse(Object.fromEntries(wire.data.query));

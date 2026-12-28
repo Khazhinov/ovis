@@ -1,5 +1,5 @@
 import type * as z from "zod/mini";
-import { BrowserInput, BrowserQuery, type BrowserWord, type PageAct } from "../protocol/v1.ts";
+import { type BrowserChoice, BrowserInput, BrowserQuery, type BrowserWord, type PageAct } from "../protocol/v1.ts";
 import type { Until } from "./index.ts";
 import type { Wire, Wired } from "./terminals.ts";
 import type { Handed } from "./upload.ts";
@@ -14,6 +14,8 @@ export interface Beside {
   /** What is told of it; but where it is only to who may use it while it is `held`: a person does, if only for the moment. */
   page: NonNullable<Extract<BrowserWord, { type: "page" }>["page"]>;
   held: boolean;
+  /** The browser that it is in, by its name: not there while it is being opened. */
+  browser?: string | undefined;
   /** The last one of it, a JPEG: another object when it is another one. */
   picture: Uint8Array | null;
   /** What it was drawn in: what stands in front, by the name that `page` has for that, or what did before. */
@@ -33,6 +35,11 @@ export type Answer = Exclude<BrowserWord, { type: "page" | "act" | "acts" }>;
  */
 export interface Pages {
   of(pane: string): Beside | null;
+  /** The browser in which the next one opens, by its name; undefined where there is none for that. */
+  opens(): string | undefined;
+  browsers(): BrowserChoice;
+  /** The next one opens in that one of them, or with null in the one that the PC takes by itself. false: it is not there to choose. */
+  choose(chosen: string | null): boolean;
   /** Those that a person has though their pane is gone: `of` finds each by its own id too. */
   left(): { id: string; pane: string; url: string; title: string }[];
   /** Hears of each change of any of them. */
@@ -338,7 +345,7 @@ export class Browsers {
     if (!beside?.page.taken) viewer.begun.delete(WORD);
     // who only watches is not told either what becomes of it meanwhile, as that a window opened there
     const page = beside && (uses ? beside.page : { ...beside.page, pictured: undefined, document: undefined, front: undefined, blank: undefined, dialog: undefined, pick: undefined, file: undefined, note: undefined, ...beside.held && { url: undefined, title: undefined, shape: undefined, window: undefined, loading: false, back: false, forward: false } });
-    const told = JSON.stringify({ type: "page", uses, page } satisfies BrowserWord);
+    const told = JSON.stringify({ type: "page", uses, browser: uses ? beside?.browser ?? this.pages.opens() : undefined, page } satisfies BrowserWord);
     if (again || told !== viewer.told) wire.send(told);
     viewer.told = told;
     if (uses) this.#acts(viewer, beside);

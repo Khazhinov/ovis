@@ -5,7 +5,7 @@ import { isAbsolute, join } from "node:path";
 import type { Context } from "../protocol/context.ts";
 import { NO_CONNECTION, PAGE_HOST, PAGE_POLICY } from "../protocol/page.ts";
 import { Find, type Found, type Lined, Lines } from "../protocol/old-lines.ts";
-import { Again, type Agents, type AgentUpdates, AlertDevice, type AlertKey, AllowsChange, Answer, ConversationChange, AsideQuestion, type Begun, Change, type Changed, type Changes, type Chat, type Commands, type Conversations, type Counting, type Detail, type Event, type Failure, type Finds, type HeldPages, Late, Later as Wish, type Load, Look, Message, ModelChange, type Models, MOST_BYTES, Mute, type NamedFiles, Now, type OtherPc, type Pane, type Pc, type Piece, type Pin, PinChange, type Receipt, RunAgentUpdate, Seen, Stop, type Stopped, Tapped, Told, type Uploaded, type Work, type Worktrees, type Writing as Written, type Viewing, type Workspace } from "../protocol/v1.ts";
+import { Again, type Agents, type AgentUpdates, AlertDevice, type AlertKey, AllowsChange, Answer, ConversationChange, AsideQuestion, type Begun, type BrowserChoice, BrowserPick, Change, type Changed, type Changes, type Chat, type Commands, type Conversations, type Counting, type Detail, type Event, type Failure, type Finds, type HeldPages, Late, Later as Wish, type Load, Look, Message, ModelChange, type Models, MOST_BYTES, Mute, type NamedFiles, Now, type OtherPc, type Pane, type Pc, type Piece, type Pin, PinChange, type Receipt, RunAgentUpdate, Seen, Stop, type Stopped, Tapped, Told, type Uploaded, type Work, type Worktrees, type Writing as Written, type Viewing, type Workspace } from "../protocol/v1.ts";
 import { carried } from "./carried.ts";
 import { changes, patch, type Compared } from "./changes.ts";
 import { cutsOf, mayClose, mayEnd } from "./closing.ts";
@@ -422,6 +422,17 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
     return given.data.before === undefined ? new Response(null, { status: 204 }) : Response.json({ placed: true });
   }
 
+  /** In which of its browsers this PC opens pages, once somebody has chosen that one if they do. */
+  async function browsersOf(request: Request): Promise<Response> {
+    const pages = host?.pages, given = request.method === "PUT" ? BrowserPick.safeParse(await request.json().catch(() => null)) : null;
+    if (!pages) return failure(404, "not_found", "No web pages are shown on this PC");
+    if (given && !given.success) return failure(400, "invalid", "Say which browser, or null for the one that this PC takes by itself");
+    try {
+      if (given && !pages.choose(given.data.chosen)) return failure(409, "not_there", "There is no such browser to choose on this PC");
+    } catch (error) { return failure(500, "failed", error instanceof Error ? error.message : String(error)); }
+    return Response.json(pages.browsers() satisfies BrowserChoice);
+  }
+
   /** What the agents of the other PCs write. */
   const farWriting = new Map<string, FarWriting>();
   const writes = (pc?: string): Writes => {
@@ -523,6 +534,7 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
       if (pathname === "/v1/pin") return use("POST") ?? pin(request);
       if (pathname === "/v1/look") return use("POST") ?? look(request, owner);
       if (pathname === "/v1/pages") return use("POST") ?? Response.json({ pages: host?.pages?.left().map(({ id, url, title }) => ({ id, url, title })) ?? [] } satisfies HeldPages, { headers: { "cache-control": "no-store" } });
+      if (pathname === "/v1/browsers") return (request.method === "PUT" ? null : use("POST")) ?? browsersOf(request);
       if (runtime.elsewhere && DISK.test(pathname) && !(there && pathname === "/v1/files" && request.method === "GET")) return failure(404, "elsewhere", "The files of that machine are not on this PC");
       if (pathname === "/v1/layout") return use("POST") ?? change(request, until);
       if (pathname === "/v1/stopped") return use("POST") ?? again(request);

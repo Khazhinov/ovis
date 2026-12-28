@@ -28,7 +28,13 @@ export const ja: Words = {
   noPage: "まだ開いているページはありません", opensOn: (pc) => `上にアドレスを入力すると、${pc} のブラウザーで開きます。`, showsToo: (agent) => `${agent} が開いたページもここに表示されます。`,
   pageClosed: "このページは閉じています。", onlyWatches: "このデバイスは閲覧のみのため、ページは表示されません。",
   keysGoThere: (key) => `ページ。入力したキーはページに届き、${key} でアドレス欄に移ります`,
+  inBrowser: (name) => `ブラウザー: ${name}`, browserOf: (pc) => `${pc} でページを開くブラウザー`, automatic: "自動",
+  eachItsOwn: "サインインはブラウザーごとに別々に残ります。変えるとサイトにもう一度サインインが必要になり、戻すと前のサインインがそのまま残っています。",
+  asksBrowsers: "ブラウザーを探しています…", browsersUnread: "ブラウザーを探せませんでした。もう一度試す", browserGone: (gone, opens) => `${gone} がなくなったため、${opens} で開きます。`,
+  browserFixed: (path) => `その PC の OVIS_CHROME_PATH で決まっているため、ここでは変えられません: ${path}`,
+  staysIn: (here, opens) => `このページは ${here} のままです。次のページから ${opens} で開きます。`, openAnewIn: (opens) => `今すぐ ${opens} で開き直す`, anewLoses: "ページに入力した内容は失われます。",
   lost: "接続が切れました。再接続中…",
+  notStarted: (name) => `その PC で ${name} を起動できませんでした。上で別のブラウザーを選ぶか、その PC にインストールしてください。`,
   failed: {
     browser: "その PC でブラウザーを起動できませんでした。Chrome、Edge、Brave のいずれかがインストールされているか確認してください。", full: "その PC で開けるページ数の上限です。先に 1 つ閉じてください。", address: "ウェブページのアドレスではありません。例: example.com",
     gone: "ページは閉じられました。", stuck: "ページが応答しないため、今は何も送っていません。", file: "ページにそのファイルを渡せませんでした。ファイルがあるか、Ovis が開けるファイルか確認してください。", failed: "うまくいきませんでした。もう一度お試しください。",

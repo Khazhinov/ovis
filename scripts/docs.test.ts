@@ -5,6 +5,10 @@ import { join, posix } from "node:path";
 import { JA } from "../apps/web/src/lib/i18n.ja.ts";
 import { KO } from "../apps/web/src/lib/i18n.ko.ts";
 import { ZH } from "../apps/web/src/lib/i18n.zh.ts";
+import { words as en } from "../next/client/words/settings/en.ts";
+import { words as ja } from "../next/client/words/settings/ja.ts";
+import { words as ko } from "../next/client/words/settings/ko.ts";
+import { words as zh } from "../next/client/words/settings/zh.ts";
 import { fail, lineOf, read, repo } from "./source-scan.ts";
 
 /**
@@ -59,12 +63,15 @@ function settingsLabels(): string[] {
 const LABELS = settingsLabels();
 /** As the app shows a key: its translation, else the English before any `|context`. */
 const shown = (key: string, dictionary?: Record<string, string>): string => dictionary?.[key] ?? key.split("|", 1)[0]!;
+/** The dialog's page names in one language, and those that only the new screens have (`groups` of their words). */
+const pages = (groups: Record<string, string>, dictionary?: Record<string, string>): string[] =>
+  [...new Set([...LABELS.map((label) => shown(label, dictionary)), ...Object.values(groups)])];
 /** Each language's word for Settings, and the page names that language shows. */
 const PAGE_NAMES: Record<string, string[]> = {
-  Settings: LABELS.map((label) => shown(label)),
-  설정: LABELS.map((label) => shown(label, KO)),
-  設定: LABELS.map((label) => shown(label, JA)),
-  设置: LABELS.map((label) => shown(label, ZH)),
+  Settings: pages(en.groups),
+  설정: pages(ko.groups, KO),
+  設定: pages(ja.groups, JA),
+  设置: pages(zh.groups, ZH),
 };
 
 /** Settings pages of other programs that the docs send people to, each with its program. */
@@ -129,7 +136,7 @@ describe("Settings paths in the docs", () => {
   // Someone following a doc looks for the page it names; a renamed page leaves them lost.
   it("name a page the Settings dialog has, in the language of the doc", () => {
     fail(scanned.flatMap((file) => settingsPaths(file, read(file))).filter((offender) => !oldName(offender)),
-      `Name the Settings page as the app shows it (\`label\` in apps/web/src/components/SettingsDialog.tsx): ${PAGE_NAMES["Settings"]!.join(", ")}. In Korean, Japanese and Chinese use the app's own words (apps/web/src/lib/i18n.ko.ts, i18n.ja.ts, i18n.zh.ts): ${["설정", "設定", "设置"].map((word) => `${word} → ${PAGE_NAMES[word]!.join(" / ")}`).join("; ")}. A group or a button goes after the page (Settings → PCs & devices → Manage account). Another program's settings page goes in OTHER_PROGRAMS in scripts/docs.test.ts with its program:`);
+      `Name the Settings page as the app shows it (\`label\` in apps/web/src/components/SettingsDialog.tsx, \`groups\` in next/client/words/settings/en.ts): ${PAGE_NAMES["Settings"]!.join(", ")}. In Korean, Japanese and Chinese use the app's own words (apps/web/src/lib/i18n.ko.ts, i18n.ja.ts, i18n.zh.ts): ${["설정", "設定", "设置"].map((word) => `${word} → ${PAGE_NAMES[word]!.join(" / ")}`).join("; ")}. A group or a button goes after the page (Settings → PCs & devices → Manage account). Another program's settings page goes in OTHER_PROGRAMS in scripts/docs.test.ts with its program:`);
   });
 
   it("leave out only files that exist, and old names still written", () => {

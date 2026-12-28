@@ -13,7 +13,7 @@ import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 import { join } from "node:path";
-import { AGENT_BROWSER_DIR } from "../apps/host/services/browser/headless-page.ts";
+import { AGENT_BROWSER_DIR } from "../apps/host/services/browser/agent-browsers.ts";
 import { createOvisClient } from "../packages/sdk/index.ts";
 import { withBrowser } from "./browser-page.ts";
 import { chromePath } from "./chrome-path.ts";
@@ -420,7 +420,7 @@ const report = await withBrowser(undefined, (browser) => withScene({ browser, tr
     };
     // a browser that closed took its lock and socket off the profile itself; the host takes them off one it had to kill,
     // a moment after that browser is gone. One a signal ended leaves them for the next start to judge
-    const locks = (): string[] => readdirSync(join(stack.stateDir, AGENT_BROWSER_DIR)).filter((name) => name.startsWith("Singleton"));
+    const profile = readdirSync(stack.stateDir, { withFileTypes: true }).find((one) => one.isDirectory() && one.name.startsWith(AGENT_BROWSER_DIR))!.name, locks = (): string[] => readdirSync(join(stack.stateDir, profile)).filter((name) => name.startsWith("Singleton"));
     // the browser is asked to close and has up to 5 s to write its profile out (headless-page.ts)
     for (let tries = 0; tries < 100 && (children() !== "" || locks().length > 0); tries++) await Bun.sleep(100);
     assert.equal(children(), "", "browser processes still under the host");

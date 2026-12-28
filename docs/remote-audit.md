@@ -42,6 +42,7 @@ anywhere.
     `POST /v1/layout split` a change of what is open, whose last word says which one (`close`, `new_tab`,
     `new_worktree`, `delete_worktree` and the like). `POST /v1/mute on` is an agent nobody wants to hear of any more. `/pc/:id` before it: on another PC, which `target` names.
     `POST /v1/panes/:id/pieces` is a file attached or pasted there; it comes in pieces, the first of which leaves the line, once more where it was sent again.
+    `PUT /v1/browsers` is another browser for the web pages of a PC from then on, and `option` says which one.
     `POST /v1/panes/:id/later` is a message that is typed only once a usage limit is over, and leaves no line of its own then; with `off` behind it, that was taken back.
     An answer with `keys` behind it was typed into a dialog that Ovis cannot read; which ones is not said.
     `(unread)` stands there where the log could not follow the request's body, as one of more than 64 KiB.

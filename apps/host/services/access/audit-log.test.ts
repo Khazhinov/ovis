@@ -297,6 +297,9 @@ describe("the new screens", () => {
       ["POST", "/v1/pin", { pin: { kind: "pane", id: "w1:p2" }, on: true }],
       ["POST", "/v1/pin", { pin: { kind: "workspace", id: "w2", pc: "b1" }, on: false }],
       ["POST", "/v1/stopped", { restart: "x", do: "start", panes: ["w1:p2", "w1:p3"] }],
+      ["PUT", "/v1/browsers", { chosen: "brave", path: "/hunter2" }],
+      ["PUT", "/v1/browsers", { chosen: null }],
+      ["PUT", "/v1/browsers", { chosen: 1 }, 400],
     )).toEqual([
       ["POST /v1/panes/:id/message", { pane: "w1:p2" }, "handled"],
       ["POST /v1/panes/:id/answer", { pane: "w1:p2", option: "1,3" }, "handled"],
@@ -323,6 +326,9 @@ describe("the new screens", () => {
       ["POST /v1/pin on", { pane: "w1:p2" }, "ok"],
       ["POST /v1/pin off", { workspace: "w2", pc: "b1" }, "ok"],
       ["POST /v1/stopped start", { pane: "w1:p2,w1:p3" }, "handled"],
+      ["PUT /v1/browsers", { option: "brave" }, "ok"],
+      ["PUT /v1/browsers", { option: "automatic" }, "ok"],
+      ["PUT /v1/browsers (unread)", undefined, "refused"],
     ]);
   });
 
@@ -335,7 +341,7 @@ describe("the new screens", () => {
       ["GET", "/v1/panes/p/changes?path=src/app.ts"],
       ["POST", "/pc/b1/v1/panes/p/message", { request: "r", text: "hunter2", files: [] }],
       ["POST", "/pc/b1/v1/layout", { do: "close", pane: "p" }, 502],
-      ["POST", "/v1/here"], ["POST", "/v1/look", { reader: "r", panes: [{ pane: "p" }] }], ["POST", "/v1/counts", {}], ["POST", "/v1/late", {}], ["POST", "/v1/panes/p/seen", { since: 1 }], ["POST", "/v1/panes/p/find", { words: "hunter2" }], ["POST", "/v1/panes/p/lines", { by: -1 }],
+      ["POST", "/v1/here"], ["POST", "/v1/browsers"], ["POST", "/v1/look", { reader: "r", panes: [{ pane: "p" }] }], ["POST", "/v1/counts", {}], ["POST", "/v1/late", {}], ["POST", "/v1/panes/p/seen", { since: 1 }], ["POST", "/v1/panes/p/find", { words: "hunter2" }], ["POST", "/v1/panes/p/lines", { by: -1 }],
       ["GET", "/v1/events"], ["GET", "/v1/panes/p/chat"], ["GET", "/v1/panes/p/changes"], ["GET", "/v1/panes/p/files?named=hunter2"],
     )).toEqual([
       ["GET /v1/files", { pane: "w1:p2", path: "notes.md" }, "ok"],

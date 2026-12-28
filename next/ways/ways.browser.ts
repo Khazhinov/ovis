@@ -7,19 +7,19 @@ import { push } from "./shop.ts";
 import { box, gone, see, tap, until, type Ways } from "./ways.ts";
 import { DEVICES, type } from "./ways.typing.ts";
 
-const PC = { size: { width: 1440, height: 900 }, device: { platform: "Linux x86_64", touch: 0 } };
-const SITE = "https://jobs.example.com/apply", PLACE = "/pane/pay/web/-";
+export const PC = { size: { width: 1440, height: 900 }, device: { platform: "Linux x86_64", touch: 0 } };
+export const SITE = "https://jobs.example.com/apply", PLACE = "/pane/pay/web/-";
 
 /** The keys that go to the page, and what shows it. */
 const field = (page: Page): Locator => page.getByRole("textbox", { name: /^The page\. What you type goes there/ });
 const picture = (page: Page): Locator => page.locator("canvas[role=img]");
-const button = (page: Page, name: string): Locator => page.getByRole("button", { name, exact: true });
-const address = (page: Page): Locator => page.getByRole("textbox", { name: "Address", exact: true });
+export const button = (page: Page, name: string): Locator => page.getByRole("button", { name, exact: true });
+export const address = (page: Page): Locator => page.getByRole("textbox", { name: "Address", exact: true });
 /** What is typed goes to the page. */
-const typesThere = async (page: Page): Promise<void> => { await until(async () => await field(page).evaluate((field) => field === field.ownerDocument.activeElement)); };
+export const typesThere = async (page: Page): Promise<void> => { await until(async () => await field(page).evaluate((field) => field === field.ownerDocument.activeElement)); };
 
 /** This PC shows its web pages, as each does whose Ovis is not older. */
-const browses = (pc: ScriptedPc): void => pc.put({ ...pc.entities.get("pc") as Pc, browses: true });
+export const browses = (pc: ScriptedPc): void => pc.put({ ...pc.entities.get("pc") as Pc, browses: true });
 /** A picture of a page, as large as that, as the PC sends one. */
 async function shot(page: Page, { width, height, colour = "#2f6f4e", written = false }: { width: number; height: number; colour?: string; /** All of it is full of words. */ written?: boolean }): Promise<Buffer> {
   const other = await page.context().newPage();
@@ -42,7 +42,7 @@ async function clipboard(page: Page): Promise<(text: string) => Promise<void>> {
 /** What an input method says as somebody writes a word with it. */
 const composes = (page: Page, what: "start" | "update" | "end", data: string): Promise<void> => field(page).evaluate((field, [what, data]) => { field.dispatchEvent(new CompositionEvent(`composition${what}`, { bubbles: true, data: data! })); }, [what, data]);
 /** The agent of a pane has a page there, and is at work on it. */
-async function atWork(page: Page, pc: ScriptedPc, pane = "pay"): Promise<ScriptedBrowser> {
+export async function atWork(page: Page, pc: ScriptedPc, pane = "pay"): Promise<ScriptedBrowser> {
   const browser = pc.browser(pane);
   browses(pc);
   pc.gone("question:q1");
@@ -72,7 +72,7 @@ async function view(page: Page): Promise<void> {
 const waits = (page: Page): Locator => page.locator(".agents h3", { hasText: /^Needs you\s*1/ });
 
 /** It is drawn in the room that somebody has for it, as soon as that stays the same. */
-async function fills(page: Page, browser: ScriptedBrowser, colour?: string): Promise<Room> {
+export async function fills(page: Page, browser: ScriptedBrowser, colour?: string): Promise<Room> {
   let room = "";
   await until(async () => { const was = room; room = browser.rooms.at(-1) ?? ""; await Bun.sleep(150); return room !== "" && room === was; });
   const [width, height, sharpness] = room.split(/[x@]/).map(Number) as [number, number, number], round = (side: number): number => Math.round(side * sharpness);
@@ -90,7 +90,7 @@ async function within(page: Page): Promise<(across: number, down: number) => [nu
 }
 const middle = async (what: Locator): Promise<[number, number]> => { const { x, y, width, height } = (await what.boundingBox())!; return [x + width / 2, y + height / 2]; };
 /** Whether this was done there since it was asked last, in short, and nothing else. */
-function news(browser: ScriptedBrowser): (...all: string[]) => Promise<void> {
+export function news(browser: ScriptedBrowser): (...all: string[]) => Promise<void> {
   let from = 0;
   const short = (word: BrowserInput): string => {
     const held = "held" in word && word.held?.length ? `${word.held.join("+")}+` : "";

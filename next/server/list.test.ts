@@ -303,6 +303,23 @@ it("tells everybody that a person has a page whose pane is gone, and what it is 
   expect(await told(true)).not.toContain('"pages"');
 });
 
+it("says in which browser its pages open, and has them open in the one that somebody chooses, where that is there and can be kept", async () => {
+  let chosen: string | null = null;
+  const choice = () => ({ browsers: [{ id: "chrome", name: "Chrome", pages: 0 }, { id: "brave", name: "Brave", pages: 1 }], chosen, auto: "chrome", opens: chosen ?? "chrome" });
+  const pages = { of: () => null, left: () => [], listen: () => {}, browsers: choice, choose(next: string | null) { if (next === "full") throw new Error("No space is left"); if (next !== null && next !== "brave") return false; chosen = next; return true; } };
+  const ask = async (method: string, body?: unknown, its: object | undefined = pages): Promise<unknown[]> => {
+    const next = createNext(fake({ reading }), null, { usage: () => false, hidden: () => null, order: () => [], kept: [], access: () => "all", muted: () => false, others: () => [], pages: its } as unknown as Host);
+    const answer = (await next.fetch(new Request("http://pc/v1/browsers", { method, ...body !== undefined && { body: typeof body === "string" ? body : JSON.stringify(body) } })))!, said = await answer.json() as { error?: { code: string; message: string } };
+    return [answer.status, said.error ? said.error.code : said];
+  };
+  expect(await ask("POST")).toEqual([200, { ...choice(), chosen: null, opens: "chrome" }]);
+  expect(await ask("PUT", { chosen: "brave" })).toEqual([200, { ...choice(), chosen: "brave", opens: "brave" }]);
+  for (const [given, status, code] of [[{ chosen: "edge" }, 409, "not_there"], [{ chosen: "full" }, 500, "failed"], [{ chosen: 1 }, 400, "invalid"], [{}, 400, "invalid"], ["no json", 400, "invalid"]] as const) expect(await ask("PUT", given)).toEqual([status, code]);
+  expect((await ask("POST"))[1]).toMatchObject({ chosen: "brave" });
+  expect(await ask("PUT", { chosen: null })).toEqual([200, { ...choice(), chosen: null, opens: "chrome" }]);
+  expect([await ask("GET"), await ask("POST", undefined, null as never)]).toEqual([[405, expect.any(String)], [404, "not_found"]]);
+});
+
 it("tells a device that may only look that it is one", async () => {
   const told = async (types: boolean): Promise<unknown> => {
     const reader = (await createNext(fake({ reading })).fetch(new Request("http://pc/v1/events"), undefined, null, types))!.body!.getReader();

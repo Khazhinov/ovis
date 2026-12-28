@@ -1,10 +1,11 @@
 /**
- * The agent's browser: a headless Chrome this server runs on this PC (AgentBrowser), with the pages that the controls of agents
+ * The agent's browser: a headless Chrome this server runs on this PC (AgentBrowser), or another one that is made of the same
+ * (installed-browsers.ts; agent-browsers.ts says which one, as there may be several), with the pages that the controls of agents
  * drive (controlled-page.ts). The server speaks the Chrome DevTools Protocol to it over the pipe Chrome opens on its
  * file descriptors 3 and 4 (`--remote-debugging-pipe`), so no port is opened that another program on this PC could
  * reach.
  *
- * The browser keeps one profile, the agent profile, in a folder of Ovis's state (AGENT_BROWSER_DIR), never the PC
+ * The browser keeps one profile, the agent profile, in a folder of Ovis's state (agent-browsers.ts), never the PC
  * user's own browser profile, and does not take over their account of this PC there: what an agent signs in to stays
  * signed in for the next control. A control may ask for a fresh profile instead: its page then opens in a browser
  * context of its own (`Target.createBrowserContext`), empty, kept in memory and gone with the control. The browser runs
@@ -19,17 +20,16 @@
  * control is refused unless the person running Ovis set OVIS_BROWSER_NO_SANDBOX=1.
  */
 import { spawn, type ChildProcess } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, readlinkSync, realpathSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readlinkSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { CONTROL_VIEWPORT } from "../../../../packages/protocol/browser-control.ts";
 import { type Cdp, overPipe } from "./chrome-cdp.ts";
 import { type Browser, type Came, comes, type Made, type OpenPage, openTab, type Screen, type Tab } from "./controlled-page.ts";
+import type { Installed } from "./installed-browsers.ts";
 import { Downloads, downloadsFolder } from "./page-downloads.ts";
 
-/** The agent profile's folder, in Ovis's state folder. */
-export const AGENT_BROWSER_DIR = "agent-browser";
 /** How long a browser asked to close has to write its profile out before it is killed. */
 const CLOSE_WAIT_MS = 5_000;
 /** How long the last words of a browser that ended as it started are waited for: they say why it did. */
@@ -44,24 +44,6 @@ const PROFILE_COOKIE = "SingletonCookie";
  */
 const PROFILE_IN_USE = 21;
 
-/** Where Chrome, Chromium, Edge or Brave is on this PC: OVIS_CHROME_PATH when set, else the usual places. */
-export function findChrome(env: NodeJS.ProcessEnv = process.env): string | null {
-  const named = env["OVIS_CHROME_PATH"];
-  if (named) return existsSync(named) ? named : null;
-  for (const name of ["google-chrome-stable", "google-chrome", "chromium-browser", "chromium", "brave-browser", "microsoft-edge", "chrome"]) {
-    const found = Bun.which(name);
-    if (found) return found;
-  }
-  const programs = [env["ProgramFiles"], env["ProgramFiles(x86)"], env["LOCALAPPDATA"]].filter((dir): dir is string => dir !== undefined);
-  const places = process.platform === "darwin"
-    ? ["Google Chrome.app/Contents/MacOS/Google Chrome", "Chromium.app/Contents/MacOS/Chromium", "Microsoft Edge.app/Contents/MacOS/Microsoft Edge", "Brave Browser.app/Contents/MacOS/Brave Browser"]
-      .flatMap((app) => [join("/Applications", app), join(env["HOME"] ?? "", "Applications", app)])
-    : process.platform === "win32"
-      ? programs.flatMap((dir) => [join(dir, "Google", "Chrome", "Application", "chrome.exe"), join(dir, "Microsoft", "Edge", "Application", "msedge.exe")])
-      : [];
-  return places.find((place) => existsSync(place)) ?? null;
-}
-
 /**
  * What is off in it, by the one switch for that: of several only the last one counts. Each page has a window (openTab), and nobody
  * sees the buttons and the menu for which Chrome runs a page of its own in each. Edge takes over the account of the computer by
@@ -70,22 +52,9 @@ export function findChrome(env: NodeJS.ProcessEnv = process.env): string | null 
  */
 const OFF = ["WebUIReloadButton", "WebUIOmniboxPopup", "msImplicitSignin", "msAutoToggleAADPrtSSOForNonAADProfile", "msAutoToggleMSAPrtSSOForNonMSAProfile", "msEnableAADSignInOnLinux"];
 
-/**
- * The folder of its profile: the one that all of them share, but for Edge, and for each of them where Edge has had that. It may stand
- * signed in there with that account, from before this was off: so that one stays as it is, and nobody uses it any more. Whoever has
- * begun one of its own stays there, also once the other is deleted.
- */
-function folderOf(program: string, shared: string): string {
-  let file = program;
-  // the name of a link may say nothing of whom it leads to
-  try { file = realpathSync(program); } catch { /* as it is named */ }
-  const files = `${basename(program)} ${basename(file)}`.toLowerCase(), name = ["edge", "brave", "chromium"].find((one) => files.includes(one)) ?? "chrome", own = `${shared}-${name}`;
-  if (name === "edge" || existsSync(own)) return own;
-  // in what a browser keeps of itself there, Edge has a part of that name
-  try { if ("edge" in (JSON.parse(readFileSync(join(shared, "Local State"), "utf8")) as object)) return own; } catch { /* none has run there */ }
-  return shared;
-}
-/** In such a folder, that somebody has read that they have to sign in to sites once more. */
+/** One that can be started, with the folder of its profile. `anew`: nobody chose it, and in another one of before somebody may have signed in to sites. */
+export interface Starts extends Omit<Installed, "id"> { readonly profile: string; readonly anew: boolean }
+/** In that folder, that somebody has read that they have to sign in to sites once more. */
 const READ = "ovis-read";
 
 /** The agent's browser while it runs. */
@@ -159,10 +128,10 @@ class OwnScreen implements Screen {
   }
 }
 
-/** The browser `chrome` on its profile, in the folder `shared` or beside that, with those `cookies` in it. Its pages save into the folder `saves`, and `holds` keeps it for as long as one is under way there. */
-async function startBrowser(chrome: string | null, shared: string, mac: boolean, saves: string, holds: () => () => void, cookies: readonly Cookie[]): Promise<Running> {
-  if (chrome === null) throw new Error("no Chrome, Chromium, Edge or Brave found (set OVIS_CHROME_PATH)");
-  const profile = folderOf(chrome, shared), read = join(profile, READ);
+/** That browser, with those `cookies` in it. Its pages save into the folder `saves`, and `holds` keeps it for as long as one is under way there. */
+async function startBrowser(browser: Starts | undefined, mac: boolean, saves: string, holds: () => () => void, cookies: readonly Cookie[]): Promise<Running> {
+  if (!browser) throw new Error("no Chrome, Chromium, Edge or Brave found (set OVIS_CHROME_PATH)");
+  const { name, program, profile } = browser, read = join(profile, READ);
   // the profile holds the agent's sign-ins: this user's alone, a folder made by an earlier release or by hand included
   mkdirSync(profile, { recursive: true, mode: 0o700 });
   if (process.platform !== "win32") chmodSync(profile, 0o700);
@@ -180,7 +149,7 @@ async function startBrowser(chrome: string | null, shared: string, mac: boolean,
     ...(process.env["OVIS_BROWSER_NO_SANDBOX"] === "1" ? ["--no-sandbox"] : []),
     "about:blank",
   ];
-  const child: ChildProcess = spawn(chrome, args, { env: surroundings(), stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"] });
+  const child: ChildProcess = spawn(program, args, { env: surroundings(), stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"] });
   // a process that could not be started reports `error` and may never report `exit`
   let failed: (Error & { code?: string }) | undefined;
   let code: number | null | undefined;
@@ -242,12 +211,12 @@ async function startBrowser(chrome: string | null, shared: string, mac: boolean,
         const timer = setTimeout(resolve, LAST_WORDS_MS);
         void saidAll.then(() => { clearTimeout(timer); resolve(); });
       });
-      if (/No usable sandbox/.test(said)) throw new Error("Chrome has no usable sandbox here; set OVIS_BROWSER_NO_SANDBOX=1 to run the agent's browser without one");
+      if (/No usable sandbox/.test(said)) throw new Error(`${name} has no usable sandbox here; set OVIS_BROWSER_NO_SANDBOX=1 to run the agent's browser without one`);
       // By that code Chrome left the profile to the browser that has it. Its own lock, had it written one, went as it
       // ended (clearLock): the lock on the profile is that browser's. Without the code a lock there says nothing: one
       // a browser of this PC left behind gives way to the next start, and is still there if that start failed first
       const theirs = code === PROFILE_IN_USE ? linkIn(profile, PROFILE_LOCK) : null;
-      throw new Error(theirs === null ? `the browser ended as it started. It said: ${said.trim().slice(0, 500)}` : `another browser has the agent profile (its lock ${join(profile, PROFILE_LOCK)} reads ${theirs})`);
+      throw new Error(theirs === null ? `${name} ended as it started. It said: ${said.trim().slice(0, 500)}` : `another browser has the agent profile (its lock ${join(profile, PROFILE_LOCK)} reads ${theirs})`);
     }
     // each by itself: one that it does not take keeps out no other
     await Promise.all(cookies.map((cookie) => cdp.call("Storage.setCookies", { cookies: [cookie] }).catch(() => undefined)));
@@ -302,9 +271,8 @@ async function startBrowser(chrome: string | null, shared: string, mac: boolean,
       throw error;
     }
   };
-  const running: Running = { cdp, mac, gone, exits, tabs, downloads, makes, passing, close };
-  // somebody may have signed in to sites in the one before
-  if (profile !== shared && existsSync(join(shared, "Local State")) && !existsSync(read)) running.news = {
+  const running: Running = { name, cdp, mac, gone, exits, tabs, downloads, makes, passing, close };
+  if (browser.anew && !existsSync(read)) running.news = {
     // each thing that a page did has a number
     note: { id: "anew", kind: "anew" },
     read() {
@@ -317,7 +285,7 @@ async function startBrowser(chrome: string | null, shared: string, mac: boolean,
 }
 
 /**
- * The agent's browser on this PC, on the agent profile in `profile`: started for the first page asked of it and closed
+ * One of the agent's browsers on this PC, on a profile of its own: started for the first page asked of it and closed
  * once no page is left in it. A browser being closed is waited for before the next one starts, as both would take
  * the same profile.
  */
@@ -330,18 +298,17 @@ export class AgentBrowser {
   private forgotten: Cookie[] = [];
 
   constructor(
-    private readonly profile: string,
+    /** what it is by now, as it starts */
+    private readonly browser: () => Starts | undefined,
     /** whose Chrome has screens of a whole number of dots to a pixel alone */
     private readonly mac = process.platform === "darwin",
     /** the folder that its pages save into */
     private readonly saves = downloadsFolder(),
-    /** where it is, asked for each start */
-    private readonly finds: () => string | null = findChrome,
   ) {}
 
   private running(): Promise<Running> {
     if (this.current === null) {
-      const starting = this.previous.then(() => startBrowser(this.finds(), this.profile, this.mac, this.saves, () => { this.pages += 1; return () => this.release(); }, this.forgotten));
+      const starting = this.previous.then(() => startBrowser(this.browser(), this.mac, this.saves, () => { this.pages += 1; return () => this.release(); }, this.forgotten));
       this.current = starting;
       // from here on it knows better: a sign-in that ended there does not come back, though it crashes
       void starting.then(() => { this.forgotten = []; }, () => undefined);

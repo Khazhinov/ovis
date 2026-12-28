@@ -88,6 +88,8 @@ export interface PageWindow {
 
 /** The page of a control. Its windows are closed with it. */
 export interface ControlledPage extends PageWindow {
+  /** the name of the browser that it is in */
+  readonly browser: string;
   /** the windows of it that are open, the newest last */
   windows(): readonly PageWindow[];
   /** the one that is shown and driven: the newest of those, else the page itself */
@@ -210,6 +212,7 @@ export interface Made {
 
 /** A browser as its pages need it. */
 export interface Browser extends News {
+  readonly name: string;
   readonly cdp: Cdp;
   /** runs on a Mac */
   readonly mac: boolean;
@@ -806,6 +809,7 @@ export async function openTab(browser: Browser, { onFrame, onChange, onWindow, o
     browser.exits.add(exit);
     const page: ControlledPage = {
       ...main,
+      browser: browser.name,
       windows: () => [...pages.values()].slice(1),
       front: () => shown === main ? page : shown,
       dialog: () => dialogs.first(),

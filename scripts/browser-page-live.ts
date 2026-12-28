@@ -15,6 +15,7 @@
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { installedBrowsers } from "../apps/host/services/browser/installed-browsers.ts";
 import type { BrowserInput, BrowserWord, Pc } from "../next/protocol/v1.ts";
 import { createOvisClient } from "../packages/sdk/index.ts";
 import { appContext } from "./app-context.ts";
@@ -159,7 +160,8 @@ const ROOM: Room = { width: 700, height: 500, sharpness: 2 };
 async function uses(way: string, origin: string, path: string): Promise<Window> {
   const window = await look(origin, path, ROOM);
   await check(`${way}: a person opens a page, which has the size and the sharpness of their window`, async () => {
-    assert.deepEqual(window.words, [{ type: "page", uses: true, page: null }]);
+    // a panel without a page names the browser in which one would open
+    assert.deepEqual(window.words, [{ type: "page", uses: true, browser: installedBrowsers()[0]!.name, page: null }]);
     heard = [];
     window.says({ type: "open", url: at("/") });
     await until("the page is there", () => told("here").length === 1);

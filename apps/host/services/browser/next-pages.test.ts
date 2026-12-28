@@ -68,6 +68,8 @@ it("takes the key for shortcuts for the one the PC has, and does with it where s
   }
 });
 
+/** The one browser of a PC whose browsers are of no matter. */
+const BROWSERS = { opens: () => "Chrome", choose: () => false, choice: () => ({ browsers: [], chosen: null, auto: null, opens: null }) };
 /** A PC with the panes `w1:p1` and `w1:p2`, its pages as the new screens have them, and what each was given to do. */
 async function pcOf(dir: string, open?: OpenPage) {
   const machines = [{ id: "local", name: "local", kind: "local" as const, enabled: true, state: "connected" as const, error: null, snapshot: roster([pane("w1:p1", "w1:t1", "term-a"), pane("w1:p2", "w1:t2", "term-b")]) }];
@@ -80,15 +82,28 @@ async function pcOf(dir: string, open?: OpenPage) {
     return fakePage(url, (line) => sent.push(line), { url: () => url, go, way: () => ({ loading: false, back: true, forward: false }), input: async (given) => { calls.push(...given); } });
   };
   const controls = new BrowserControls({ panels, machines: () => machines, openPage: open ?? openPage });
-  return { panels, controls, sent, calls, pages: nextPages(controls), draws: (picture: string, document?: string) => draw?.({ data: `data:image/jpeg;base64,${Buffer.from(picture).toString("base64")}`, width: 1280, height: 800 }, undefined, document) };
+  return { panels, controls, sent, calls, pages: nextPages(controls, BROWSERS), draws: (picture: string, document?: string) => draw?.({ data: `data:image/jpeg;base64,${Buffer.from(picture).toString("base64")}`, width: 1280, height: 800 }, undefined, document) };
 }
 /** Why it could not be done; anything else that was answered as it was. */
 const why = async (pages: Pages, deed: Deed, pane = "w1:p1", within?: string, by: object = pages) => { const answer = await pages.does(pane, deed, by, within); return answer?.type === "failed" ? answer.why : answer; };
 const turns = async (): Promise<void> => { for (let turn = 0; turn < 50; turn++) await Promise.resolve(); };
 
+it("names the browser that a page is in, counts the pages in each, and tells every panel once another one is chosen", () => withTempDir("ovis-pages-", async (dir) => {
+  let chosen = "Chrome", changes = 0;
+  const { controls } = await pcOf(dir, async () => fakePage("about:blank", () => undefined, { browser: chosen }));
+  const pages = nextPages(controls, { opens: () => chosen, choose: (id) => { if (id === null) return false; chosen = id; return true; }, choice: (open) => ({ browsers: ["Chrome", "Edge"].map((name) => ({ id: name, name, pages: open(name) })), chosen, auto: null, opens: chosen }) });
+  pages.listen(() => { changes += 1; });
+  expect([await why(pages, { type: "open", url: SITE }), pages.of("w1:p1")?.browser]).toEqual([undefined, "Chrome"]);
+  changes = 0;
+  expect([pages.choose(null), changes, pages.choose("Edge"), changes, pages.opens()]).toEqual([false, 0, true, 1, "Edge"]);
+  // the one that is open stays where it is
+  expect([await why(pages, { type: "open", url: SITE }, "w1:p2"), pages.of("w1:p1")?.browser, pages.of("w1:p2")?.browser]).toEqual([undefined, "Chrome", "Edge"]);
+  expect(pages.browsers().browsers.map(({ name, pages }) => [name, pages])).toEqual([["Chrome", 1], ["Edge", 1]]);
+}));
+
 it("shows the page beside a pane as it is, its picture once for all, and one that is being opened as on its way", () => withTempDir("ovis-pages-", async (dir) => {
   const opening = Promise.withResolvers<ControlledPage>();
-  const slow = nextPages((await pcOf(join(dir, "slow"), () => opening.promise)).controls), asked = why(slow, { type: "open", url: SITE });
+  const slow = nextPages((await pcOf(join(dir, "slow"), () => opening.promise)).controls, BROWSERS), asked = why(slow, { type: "open", url: SITE });
   for (let turn = 0; turn < 50 && slow.of("w1:p1") === null; turn++) await Promise.resolve();
   expect(slow.of("w1:p1")).toMatchObject({ held: true, page: { url: "", title: "", loading: true, taken: true, driven: false }, picture: null });
   opening.resolve(fakePage("about:blank", () => undefined, { title: () => "about:blank" }));
@@ -101,7 +116,7 @@ it("shows the page beside a pane as it is, its picture once for all, and one tha
   expect(pages.of("w1:p1")).toBeNull();
   expect(await why(pages, { type: "open", url: SITE })).toBeUndefined();
   const { id } = pages.of("w1:p1")!;
-  expect(pages.of("w1:p1")).toEqual({ id, held: true, page: { url: SITE, title: "App", loading: false, back: true, forward: false, taken: true, driven: false, shape: undefined, front: "target-1", blank: true }, acts: [], picture: null });
+  expect(pages.of("w1:p1")).toEqual({ id, held: true, browser: "Chrome", page: { url: SITE, title: "App", loading: false, back: true, forward: false, taken: true, driven: false, shape: undefined, front: "target-1", blank: true }, acts: [], picture: null });
   expect(pages.of("w1:p2")).toBeNull();
   const before = changes;
   draws("one");

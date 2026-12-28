@@ -3,6 +3,7 @@ import type { Page } from "playwright-core";
 import type { AgentCatalogResponse } from "../protocol/settings-agents.ts";
 import type { Pane, Workspace } from "../protocol/v1.ts";
 import type { Way } from "./run.ts";
+import { browses, PLACE } from "./ways.browser.ts";
 import { gone, see, until, type Ways } from "./ways.ts";
 
 /** Whether the words of the app have room: each language at the width of a folded phone, a phone and a PC. What somebody named themselves may be cut, so all names here are short. */
@@ -34,7 +35,7 @@ const NONE = { platform: "linux", agents: [["claude", "Claude Code"], ["opencode
   id: id!, name: name!, detect: { binaries: [id!] }, sign_in: null, install: { primary: { command: `install ${id}` } }, no_install: null, min_version: null, state: { installed: false, binary: null, on_path: false, version: null, version_ok: null },
 })) } as unknown as AgentCatalogResponse;
 
-async function look({ page, open }: Way, wide: number, language: keyof typeof LARGE): Promise<string[]> {
+async function look({ page, pc, open }: Way, wide: number, language: keyof typeof LARGE): Promise<string[]> {
   const faults: string[] = [], add = (where: string, all: readonly string[]): void => { faults.push(...all.map((one) => `${where}, ${wide}: ${one}`)); }, narrow = wide < 700;
   const at = async (where: string, path: string, root = DIALOG, least = 60): Promise<void> => { await open(path); await see(page.locator(root)); await until(async () => (await page.locator(root).filter({ visible: true }).last().innerText()).length > least); await Bun.sleep(150); add(where, await wrong(page, root)); };
   await at("new work", "/new");
@@ -48,9 +49,11 @@ async function look({ page, open }: Way, wide: number, language: keyof typeof LA
   await page.locator("details").evaluateAll((all) => { for (const one of all) (one as HTMLDetailsElement).open = true; });
   await see(page.locator("[data-agent=opencode]"));
   add("agents", await wrong(page, DIALOG));
-  await at("devices", "/settings/devices");
-  // beside a button the text is no narrow column
-  add("devices", await page.getByRole("dialog").locator("[data-row]").evaluateAll((rows) => rows.flatMap((row) => { const note = row.firstElementChild!, { width, height } = note.getBoundingClientRect(); return width < 150 && height > 90 ? [`squeezed: ${note.textContent}`] : []; })));
+  for (const where of ["devices", "browser"]) {
+    await at(where, `/settings/${where}`);
+    // beside a button the text is no narrow column
+    add(where, await page.getByRole("dialog").locator("[data-row]").evaluateAll((rows) => rows.flatMap((row) => { const note = row.firstElementChild!, { width, height } = note.getBoundingClientRect(); return width < 150 && height > 90 ? [`squeezed: ${note.textContent}`] : []; })));
+  }
   await at("about", "/settings/about");
   await page.locator("details summary").click();
   await see(page.locator("details pre"));
@@ -75,12 +78,23 @@ async function look({ page, open }: Way, wide: number, language: keyof typeof LA
       return false;
     });
     add("more of a terminal", await wrong(page, DIALOG));
+  } else {
+    browses(pc);
+    pc.browser("pay").put({ url: "https://example.com/", taken: true });
+    await open(PLACE);
+    await page.locator(".box button[aria-haspopup=dialog]", { hasText: "Chrome" }).click();
+    // with all that is said there: the one that was chosen is gone, and the page stays where it is
+    await page.locator(DIALOG).getByRole("radio", { name: "Brave" }).click();
+    await until(async () => await page.locator(DIALOG).getByRole("button").count() === 1);
+    add("the browser of a page", await wrong(page, DIALOG));
   }
   return faults;
 }
-async function ready({ page, pc }: Way, language: string): Promise<void> {
+async function ready({ page, pc, pcs }: Way, language: string): Promise<void> {
   pc.gone("question:q1");
   pc.catalog = NONE;
+  pc.choice = { browsers: [{ id: "chrome", name: "Chrome", pages: 1 }, { id: "brave", name: "Brave", pages: 12 }, { id: "edge", name: "Edge", gone: true }], chosen: "edge", auto: "chrome", opens: "chrome" };
+  pcs.get("mini")!.choice = { browsers: [], chosen: null, auto: null, opens: null, fixed: "/Applications/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing" };
   pc.countsBlocked = true;
   pc.countsSent = { opened_in_the_new_screens_and_begun_from_the_overview: ["pull_requests_of_all_pcs", "a_worktree"] };
   // its window is on the PC, and larger than a phone

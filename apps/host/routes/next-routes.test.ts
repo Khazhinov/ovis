@@ -128,7 +128,8 @@ it("connects a phone that comes through the relay to a terminal, and to the page
     const said: unknown = await phone.openSocket("/v1/panes/p/terminal?viewer=v&columns=80&rows=24").until(() => true);
     expect(said).toEqual({ type: "here", mark: expect.any(String), typed: null, goes_on: false, types: true });
     const page: unknown = await phone.openSocket("/v1/panes/p/browser?viewer=v&width=390&height=700&sharpness=2.5").until(() => true);
-    expect(page).toEqual({ type: "page", uses: true, page: null });
+    // which browser one would open in is this PC's own matter
+    expect(page).toEqual({ type: "page", uses: true, browser: page && (page as { browser?: string }).browser, page: null });
   } finally { await fixture.close(); }
 });
 
@@ -139,6 +140,17 @@ it("tells what the pages are that a person has to a window of Ovis alone, and to
   expect((await ask({ origin: "https://elsewhere.example" }))[0]).toBe(403);
   expect(await ask(window)).toEqual([200, { pages: [] }]);
   expect((await ask(window, "PUT"))[0]).toBe(405);
+}));
+
+it("tells a window of Ovis alone which browsers its web pages can open in, and lets no program and no watching device choose one", () => withTestServer({ token: "secret", machines: false }, async ({ port, context: { services: { devices } } }) => {
+  const ask = (method: string, headers: Record<string, string>) => fetch(`http://127.0.0.1:${port}/v1/browsers`, { method, headers: { authorization: "Bearer secret", ...headers }, ...method === "PUT" && { body: '{"chosen":null}' } }).then(async (answer) => [answer.status, await answer.json()] as const);
+  const window = { origin: `http://127.0.0.1:${port}` }, watches = { ...window, authorization: `Device ${devices.pair(devices.startPairing().code, "Viewer", "watch")!.token}` };
+  for (const program of [{}, { ...window, "x-ovis-client": "sdk" }]) for (const method of ["POST", "PUT"]) expect(await ask(method, program)).toMatchObject([403, { error: { code: "browser_control_person_only" } }]);
+  for (const method of ["POST", "PUT"]) {
+    expect(await ask(method, watches)).toMatchObject([403, { error: { code: "read_only" } }]);
+    // this PC shows no pages
+    expect(await ask(method, window)).toMatchObject([404, { error: { code: "not_found" } }]);
+  }
 }));
 
 it("lets a window of Ovis alone hand over a file for a web page, and no program", () => withTestServer({ token: "secret", machines: false }, async ({ port, context: { services: { devices } } }) => {

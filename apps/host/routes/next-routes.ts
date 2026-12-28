@@ -46,8 +46,8 @@ export function nextRoutes(route: RouteRequest): RouteAnswer | Promise<RouteAnsw
     : machines && line ? passOnSocket(machines, pc, path + url.search, permissions.readOnly) : null;
   // nor does another page draw a file of another PC, which cannot see who asks
   if ((relay || pc !== null) && !sameOrigin(request)) return failure(403, "invalid_origin", "Another page asks for this");
-  // an agent of this PC would see there what a person does in the page they took from it, or give it a file: one that forges a window's request is not told apart
-  if ((relay && line === "browser" || path === "/v1/pages" || GIVES.test(path)) && !personCaller(route, { device: pc === null })) return failure(403, "browser_control_person_only", BROWSER_REFUSALS.browser_control_person_only.message);
+  // an agent of this PC would see there what a person does in the page they took from it, give it a file, or have the pages open in another browser: one that forges a window's request is not told apart
+  if ((relay && line === "browser" || PERSONS.test(path)) && !personCaller(route, { device: pc === null })) return failure(403, "browser_control_person_only", BROWSER_REFUSALS.browser_control_person_only.message);
   const wired = relay && actor && pane ? heard(relay, line === "browser", ctx.services.auditLog.frames(actor), { pane_id: decoded(pane), ...pc === null ? {} : { machine_id: pc } }, url.searchParams.has("take"), permissions.readOnly || url.searchParams.has("watches")) : relay;
   if (wired && ctx.upgrade(request, { data: connectionData({ relay: wired, ...permissions.terminalGrant() }) })) return undefined;
   ctx.timeout(request, 60);
@@ -95,8 +95,8 @@ export function relayKeepsOut(status: RelayStatus, now = Date.now()): NonNullabl
 const failure = (status: number, code: string, message: string): Response => jsonResponse({ error: { code, message } }, status);
 /** Whose terminal a socket is of, or whose web page. */
 const LINE = /^\/v1\/panes\/([^/]+)\/(terminal|browser)$/;
-/** Where a file goes that somebody gives a web page. */
-const GIVES = /^\/v1\/panes\/[^/]+\/browser\/pieces$/;
+/** What else is a person's alone: the pages that they have, the choice of the browser for them, and where a file goes that they give a page. */
+const PERSONS = /^\/v1\/(?:pages|browsers|panes\/[^/]+\/browser\/pieces)$/;
 
 /** What somebody does with a web page by this message, as the log of remote actions calls it. */
 function pageDone(message: string | Uint8Array): PageFrame["type"] | undefined {

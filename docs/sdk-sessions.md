@@ -268,10 +268,15 @@ other site opens on this PC and is drawn by the agent browser while an agent dri
 what the agent does, and the person's input there makes the page theirs. While they hold it the agent can neither act on
 the page nor read it: every call fails with `browser_control_paused`, one that was under way too, and `browser.state`
 says who holds the page and nothing of what is on it. That keeps out whoever asks as an agent does: a program on this PC
-that forges a window's request, on the new screens' connection to the page too, is not told apart from a window. The agent
-browser keeps one profile in Ovis's state folder, so sign-ins last from one control to the next; `fresh` gives a control
-an empty profile of its own. It does not take over the account of the computer either, as Edge would by itself in a new
-profile. A sign-in that its site keeps only until the browser closes lasts until Ovis is started again.
+that forges a window's request, on the new screens' connection to the page too, is not told apart from a window.
+
+The agent browser is the Chrome, Edge, Brave or Chromium of this PC that the person chose in **Settings → Browser**, else
+the one that Ovis took first; `OVIS_CHROME_PATH` names one instead of both. It never uses the windows and sign-ins that they
+have in it themselves, and does not take over the account of the computer either, as Edge would by itself in a new profile.
+Each of these browsers keeps one profile in Ovis's state folder, so sign-ins last from one control to the next, but are not
+there in another one; `fresh` gives a control an empty profile of its own. A sign-in that its site keeps only until the
+browser closes lasts until Ovis is started again. A page that is open stays in its browser when the person chooses another
+one, and the next one opens in that.
 
 `browser.end` gives up the control and closes nothing: the page stays open in its panel for the person. The agent that had it
 goes on there as it left it, with a `browser.control` in the same conversation. Where Ovis cannot tell that it is the same

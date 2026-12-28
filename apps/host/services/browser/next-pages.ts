@@ -5,6 +5,7 @@
  */
 import type { Answer, Deed, Pages } from "../../../../next/server/browser.ts";
 import { type ControlFrame, ONE_CHARACTER } from "../../../../packages/protocol/browser-control.ts";
+import type { AgentBrowsers } from "./agent-browsers.ts";
 import type { BrowserControls } from "./browser-control.ts";
 import { BrowserPanelRefused, type PanelRefusal } from "./browser-panels.ts";
 import { inTime } from "./chrome-cdp.ts";
@@ -93,7 +94,7 @@ const nameOf = (page: ControlledPage | null): { url: string; title: string } => 
   return front === page ? { url: named(url), title: named(title) } : { url, title };
 };
 
-export function nextPages(controls: BrowserControls): Pages {
+export function nextPages(controls: BrowserControls, browsers: Pick<AgentBrowsers, "opens" | "choice" | "choose">): Pages {
   /** Told of what the controls do not know: the shape of a mouse, and what a field has open. */
   let changed = (): void => {};
   /** By page, as by each window of one: what was sent to it last, and what is read there now, for which the next waits. */
@@ -236,7 +237,15 @@ export function nextPages(controls: BrowserControls): Pages {
       const field = taken ? openIn(front) : undefined, pick = field && { id: field.id, ...field.open.pick }, file = taken ? page?.file() : undefined;
       // one that is being opened is on its way
       const way = front?.way() ?? { loading: true, back: false, forward: false }, window = page && front !== page ? true : undefined;
-      return { id, held, page: { url, title, pictured, document: drawnOf, ...way, taken, driven, other: other || undefined, reason, shape, front: front?.targetId, window, dialog: page?.dialog(), pick, file, note: page?.note(), blank: frame ? undefined : true }, acts, picture: frame && bytes(frame), drawnIn };
+      return { id, held, browser: page?.browser, page: { url, title, pictured, document: drawnOf, ...way, taken, driven, other: other || undefined, reason, shape, front: front?.targetId, window, dialog: page?.dialog(), pick, file, note: page?.note(), blank: frame ? undefined : true }, acts, picture: frame && bytes(frame), drawnIn };
+    },
+    opens: () => browsers.opens(),
+    browsers: () => browsers.choice((name) => controls.openIn(name)),
+    choose(chosen) {
+      const is = browsers.choose(chosen);
+      // a panel without a page names the one in which that would open
+      if (is) changed();
+      return is;
     },
     left: () => controls.left().map(({ id, pane, page }) => ({ id, pane, ...nameOf(page) })),
     listen(hear) {
