@@ -148,6 +148,8 @@ async function lookAtBegin({ page, pc, open }: Way): Promise<string[]> {
   await see(place.locator("textarea"));
   await at("ready");
   for (const nth of [0, 1]) { await place.locator("button[aria-controls]").nth(nth).tap(); await Bun.sleep(300); await at(nth === 0 ? "the folder" : "the permissions"); }
+  for (const each of await place.locator("select").all()) await each.selectOption({ index: await each.locator("option").count() - 1 });
+  await at("all that can be chosen");
   return faults;
 }
 

@@ -280,6 +280,11 @@ export const BEGIN_WAYS: Ways = {
     equal(await canPress(start), false);
     for (let swipes = 0; swipes < 4 && !await canPress(start); swipes += 1) { await swipesUp(page); await Bun.sleep(400); }
     ok(await canPress(start));
+    // what was chosen there is said in words, also once it is folded away again
+    await place(page).getByRole("combobox", { name: "Permissions" }).selectOption("plan");
+    await button(page, "Permissions and model: Plan").tap();
+    await gone(place(page).getByRole("combobox", { name: "Permissions" }));
+    await see(button(page, "Permissions and model: Plan").getByText("Plan", { exact: true }));
     // nothing of it is wider than the phone
     equal(await page.evaluate("document.documentElement.scrollWidth > innerWidth"), false);
   } },

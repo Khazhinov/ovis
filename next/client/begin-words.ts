@@ -16,7 +16,7 @@ const ko: BeginWords = {
 };
 const ja: BeginWords = {
   what: "何を任せますか？", hint: "書いた内容ですぐに開始します。空のままでも開始できます。", how: "権限とモデル",
-  needsSignIn: (agent) => `${agent} にサインインが必要です。`, onItsPage: (service) => `${service} のサインインページで行います。`, signIn: "サインイン",
+  needsSignIn: (agent) => `${agent} へのサインインが必要です。`, onItsPage: (service) => `${service} のサインインページで行います。`, signIn: "サインイン",
   none: "この PC にはまだエージェントがありません", oneMore: "1 つインストールすると、ここからすぐに仕事を任せられます。", whatItDoes: "「インストール」を押すと、この PC でターミナルが開き、提供元のインストールコマンドが実行されます。",
   installing: (agent) => `${agent} をインストール中…`, soon: "完了すると、ここからすぐに開始できます。", others: (n) => `ほかのエージェント ${n} 個`, onlyTerminal: "ターミナルだけを開く",
 };
