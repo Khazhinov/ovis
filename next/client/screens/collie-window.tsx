@@ -31,7 +31,7 @@ async function ask(address: string, path: string, body?: object): Promise<{ said
 
 /** Makes a Collie on one of these PCs, or gives the one of `pane` another name, purpose or face. */
 export function CollieWindow({ pcs, pane, onClose }: { pcs: readonly PcView[]; pane?: Pane; onClose: () => void }) {
-  const is = pane?.collie, [at, setAt] = useState(pcs[0]!.address), [face, setFace] = useState(is?.face ?? FACES[0]!), [busy, setBusy] = useState(false), [said, say] = useState(""), [away, setAway] = useState<PutAway[]>([]), [agents, setAgents] = useState<CollieAgent[]>([]), [agent, setAgent] = useState(is?.agent), form = useRef<HTMLFormElement>(null);
+  const is = pane?.collie, [at, setAt] = useState(pcs[0]!.address), [face, setFace] = useState(is?.face ?? FACES[0]!), [busy, setBusy] = useState(false), [said, say] = useState(""), [away, setAway] = useState<PutAway[]>([]), [agents, setAgents] = useState<CollieAgent[]>([]), [agent, setAgent] = useState(is?.agent), /** What this PC has is known, or will not be told. */ [isTold, setTold] = useState(pane !== undefined), form = useRef<HTMLFormElement>(null);
   // the same press again, after an answer that was lost, makes no second one
   const request = useRef(uuid());
   useEffect(() => {
@@ -39,19 +39,21 @@ export function CollieWindow({ pcs, pane, onClose }: { pcs: readonly PcView[]; p
     // those of the PC before are not this one's
     setAway([]);
     setAgents([]);
+    if (!pane) { setAgent(undefined); setTold(false); }
     void ask(at, "").then((answer) => {
       if (left) return;
+      setTold(true);
       const { away = [], agents = [] } = answer && "said" in answer ? PutAways.safeParse(answer.said).data ?? {} : {};
       if (!pane) setAway(away);
       setAgents(agents);
-      // the first that can be taken there; one that was chosen on another PC may not be
-      if (!pane) setAgent((now) => agents.some(({ id, why }) => id === now && !why) ? now : agents.find(({ why }) => !why)?.id);
+      // the first that can be taken there
+      if (!pane) setAgent(agents.find(({ why }) => !why)?.id);
     });
     return () => { left = true; };
   }, [at, pane === undefined]);
   const submit = async (): Promise<void> => {
     const given = new FormData(form.current!), text = (key: string): string => { const value = given.get(key); return typeof value === "string" ? value.trim() : ""; }, about: CollieAbout = { name: text("name"), about: text("about"), face, /** What nobody has touched is no choice. */ ...agent !== undefined && agents.length > 0 && agent !== is?.agent && { agent } };
-    if (!about.name || busy) return;
+    if (!about.name || busy || !isTold) return;
     say("");
     setBusy(true);
     const answer = await ask(at, pane ? `/${pane.id}` : "", pane ? about : { ...about, request: request.current }), made = answer && "said" in answer ? Changed.safeParse(answer.said).data?.pane : undefined;
@@ -63,7 +65,7 @@ export function CollieWindow({ pcs, pane, onClose }: { pcs: readonly PcView[]; p
   };
   return <Window title={pane ? WORDS.change : WORDS.anew} busy={busy} onClose={onClose} foot={<>
     <button type="button" className={BTN} disabled={busy} onClick={onClose}>{t.cancel}</button>
-    <button type="submit" form="collie" className={BTN_PRIMARY} disabled={busy}>{pane ? WORDS.save : WORDS.make}</button>
+    <button type="submit" form="collie" className={BTN_PRIMARY} disabled={busy || !isTold}>{pane ? WORDS.save : WORDS.make}</button>
   </>}>
     <form id="collie" ref={form} className="min-h-0 overflow-y-auto overscroll-contain px-5 pt-1 pb-5" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
       <fieldset><legend className={LABEL}>{WORDS.face}</legend>

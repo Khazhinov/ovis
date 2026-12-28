@@ -86,6 +86,8 @@ async function answersStill({ page }: Walk, text: string): Promise<void> {
 /** That the words written are still in the box, and why they did not go is said; answers all that is said. */
 async function notSent({ page }: Walk, text: string, says: RegExp, not: RegExp): Promise<void> {
   const said = await until(async () => { const all = (await page.locator("body").innerText()).split("\n").filter((line) => /claude|클로드/i.test(line) || says.test(line)); return all.some((line) => says.test(line)) || all.some((line) => not.test(line)) ? all.join(" | ") : ""; }, "a sentence that says why the message did not go", 30_000).catch((error: Error) => error);
+  // until they are back in the box they stand in the chat: whichever window is first takes them from there
+  await until(async () => await box(page).inputValue() === text, "the words in the box", 5_000).catch(() => undefined);
   const kept = await box(page).inputValue({ timeout: 2_000 }).catch(() => null);
   if (kept !== text) throw new Error(`The words written are ${kept === null ? "gone, and the box too" : `not in the box any more: ${JSON.stringify(kept)}`}. ${said instanceof Error ? said.message : `Said: ${said}`}`);
   if (said instanceof Error) throw said;
@@ -481,9 +483,13 @@ const WAYS: Way[] = [
     // what goes through that in WebKit nobody here holds back
     await page.addInitScript("delete Navigator.prototype.serviceWorker");
     step("Collie is opened"); await openCollie(walk);
-    step("nobody is signed in with Codex"); file("codex-signed-out"); await page.getByRole("button", { name: "새 콜리", exact: true }).click();
+    step("the PC has not said yet which agents it has"); file("codex-signed-out"); const tells = Promise.withResolvers<void>(), all = /\/v1\/collies$/; await page.route(all, async (route) => { await tells.promise; await route.continue(); });
+    await page.getByRole("button", { name: "새 콜리", exact: true }).click(); await see(made, "the window"); await made.getByLabel("이름").fill("너무 이른 이름"); await made.getByLabel("이름").press("Enter");
+    same("Whether one can be made before that", await made.getByRole("button", { name: "만들기" }).isEnabled(), false); tells.resolve();
+    step("nobody is signed in with Codex");
     await see(made.getByText("이 PC에서 로그인 필요"), "why Codex cannot be taken");
     same("Whether each can be taken, and is", await Promise.all(["Claude", "Codex"].map(async (name) => [await agent(name).isEnabled(), await agent(name).isChecked()])), [[true, true], [false, false]]);
+    same("Collies that were made too early", readdirSync(ovis.home).includes("ovis-collies"), false); await page.unroute(all);
     await page.keyboard.press("Escape"); await gone(made, "the window"); rmSync(join(ovis.home, "codex-signed-out"));
     step("one is made with Codex"); await page.getByRole("button", { name: "새 콜리", exact: true }).click();
     await made.getByLabel("이름").fill("코덱스 담당"); await see(made.getByText("Codex", { exact: true }), "Codex to choose"); await agent("Codex").check({ force: true });
