@@ -600,10 +600,11 @@ export class Channel {
     writePrivate(join(this.#run, "start"), `export D=${quoted(this.#run)}
 PATH=${["$PATH", ...places, ...USUAL_PLACES].join(":")}
 not() { printf '{"type":"ovis","why":"%s"}\\n' "$1" > "$D/0"; exit; }
+cd ${quoted(this.home)} || exit
 command -v ${id} > /dev/null || not not_installed
 (${signedIn}) < /dev/null > ${isTold ? '"$D/first"' : "/dev/null"} 2> /dev/null
 case $? in 0) ;; ${isTold ? "4) not lacks ;; 5) not failed ;; " : ""}*) not signed_out ;; esac
-cd ${quoted(this.home)} && mkfifo -m 600 "$D/in" || exit
+mkfifo -m 600 "$D/in" || exit
 echo 'Collie of Ovis runs here. What it says is in Ovis.'
 ${before}
 ${this.program.runs ? RUNNER : "R="}

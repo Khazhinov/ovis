@@ -22,6 +22,11 @@ it("knows the record of its conversation by the id behind the time", () => {
   expect([`${at}${id}.jsonl`, `${at}${id}_01a2bba8-d990-7001-bd07-c608f869aaaa.jsonl`, `${at}01a2bba8-d990-7001-bd07-c608f869aaaa.jsonl`, `/h/${id}/rollout-x.jsonl`].map((path) => CODEX_SPEAKS.isRecord(path, id))).toEqual([true, true, false, false]);
 });
 
+it("asks for one thread, whichever comes first and however often it is told of the servers of tools", () => {
+  const voice = CODEX_SPEAKS.voice(), first = voice.hears(JSON.stringify(CONFIG)), hello = voice.hello("h", { session: null, home: "/home/me/collie", told: {} });
+  expect([first, hello.filter((line) => (line as { method?: string }).method === "thread/start").length, voice.hears(JSON.stringify(CONFIG))]).toEqual([[], 1, []]);
+});
+
 it("hears why it did not begin at all, and knows its answer in its record", () => {
   expect((["signed_out", "not_installed", "lacks", "failed"] as const).map((why) => CODEX_SPEAKS.voice().hears(JSON.stringify({ type: "ovis", why })))).toEqual([[{ is: "why", why: "signed_out" }], [{ is: "why", why: "not_installed" }], [{ is: "why", why: "lacks" }], [{ is: "why", why: "failed" }]]);
   const line = (role: string, text: string): string => JSON.stringify({ type: "response_item", payload: { type: "message", id: "msg_1", role, content: [{ type: `${role === "user" ? "in" : "out"}put_text`, text }] } });

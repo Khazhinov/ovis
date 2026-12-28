@@ -3,17 +3,28 @@
  * somebody may go by a provider of their own. What it answers of its settings has keys in it, as a provider's or those of a server of
  * tools: this reads it in the shell and says names alone, a line of JSON: `mcp`, the servers of tools there are, and `needs`, the
  * variable that the provider asks for where that is not set. It ends with 0, with 3 where a sign-in is missing, with 4 where that variable
- * is, and with 5 where Codex does not tell. By the `perl` that every Linux and Mac has.
+ * is, and with 5 where Codex does not tell, or tells something that this cannot read to its end. Codex is ended with all that it began. By the `perl` that every Linux and Mac has.
  */
-export const GOES = String.raw`use IPC::Open2; $SIG{ALRM} = sub { exit 5 }; $SIG{PIPE} = "IGNORE"; alarm 15; my ($out, $in);
-my $s = qr/"(?:[^"\\]|\\.)*+"/s; our $o; $o = qr/\{(?:[^{}"]++|$s|(??{$o}))*+\}/s;
-my $pid = eval { open2($out, $in, "codex", "app-server") } or exit 5; select($in); $| = 1; select(STDOUT);
-sub asks { my ($id, $rest) = @_; print $in "{\"id\":\"$id\",$rest}\n"; while (my $l = <$out>) { next unless $l =~ /^\{"id":"$id"/; exit 5 if $l =~ /^\{"id":"$id","error"/; return $l } exit 5 }
-sub each_in { my ($all) = @_; my @all; $all =~ s/^\{|\}$//gs; push @all, [$1, $2] while $all =~ /\G\s*,?\s*($s)\s*:\s*($o|null)/gc; return @all }
+export const GOES = String.raw`$SIG{ALRM} = $SIG{TERM} = $SIG{HUP} = sub { exit 5 }; $SIG{PIPE} = "IGNORE"; delete $ENV{RUST_LOG}; alarm 8; my $pid;
+END { my $code = $?; if ($pid) { $SIG{$_} = "IGNORE" for qw(ALRM TERM HUP); kill "TERM", $pid, -$pid; for (1 .. 20) { last if waitpid $pid, 1; select undef, undef, undef, 0.05 } kill "KILL", $pid, -$pid } $? = $code }
+pipe(my $from, my $in) && pipe(my $out, my $to) or exit 5; $pid = fork; exit 5 unless defined $pid;
+unless ($pid) { setpgrp 0, 0; $SIG{PIPE} = "DEFAULT"; open STDIN, "<&", $from; open STDOUT, ">&", $to; exec "codex", "app-server"; exit 5 }
+close $from; close $to; select($in); $| = 1; select(STDOUT); my $s = qr/"[^"\\]*+(?:\\.[^"\\]*+)*+"/s;
+sub value {
+  if (/\G\s*\{/gc) { my %all; return \%all if /\G\s*\}/gc; while (1) { /\G\s*($s)\s*:/gc or exit 5; my $name = $1; $all{$name} = value(); next if /\G\s*,/gc; /\G\s*\}/gc or exit 5; return \%all } }
+  if (/\G\s*\[/gc) { my @all; return \@all if /\G\s*\]/gc; while (1) { push @all, value(); next if /\G\s*,/gc; /\G\s*\]/gc or exit 5; return \@all } }
+  /\G\s*($s|-?\d[\d.eE+-]*|true|false|null)/gc or exit 5; return $1;
+}
+sub within { my ($of, $name) = @_; my $is = $of->{"\"$name\""}; return {} if !defined $is || $is eq "null"; exit 5 unless ref $is eq "HASH"; return $is }
+sub asks {
+  my ($id, $rest) = @_; print $in "{\"id\":\"$id\",$rest}\n";
+  while (defined($_ = <$out>)) { my $said = value(); /\G\s*\z/gc && ref $said eq "HASH" or exit 5; next unless ($said->{"\"id\""} // "") eq "\"$id\""; exit 5 unless ref $said->{"\"result\""} eq "HASH"; return $said->{"\"result\""} }
+  exit 5;
+}
 asks("i", "\"method\":\"initialize\",\"params\":{\"clientInfo\":{\"name\":\"ovis\",\"title\":\"Ovis\",\"version\":\"1\"},\"capabilities\":{\"experimentalApi\":true}}"); print $in "{\"method\":\"initialized\"}\n";
-my $c = asks("c", "\"method\":\"config/read\",\"params\":{\"includeLayers\":false}"); my $a = asks("a", "\"method\":\"account/read\",\"params\":{\"refreshToken\":false}"); close $in; kill "TERM", $pid; waitpid $pid, 0;
-my ($m) = $c =~ /"mcp_servers":($o)/; my ($by) = $c =~ /"model_provider":($s)/; my ($all) = $c =~ /"model_providers":($o)/; my $k;
-if ($by && $all) { for (each_in($all)) { ($k) = $$_[1] =~ /"env_key":"(\w+)"/ if $$_[0] eq $by } }
-undef $k if $k && length($ENV{$k} // ""); print "{\"type\":\"ovis\",\"mcp\":[", join(",", map { $$_[0] } $m ? each_in($m) : ()), "]", $k ? ",\"needs\":\"$k\"" : "", "}\n";
-exit($a =~ /"requiresOpenaiAuth":false|"account":\{/ ? $k ? 4 : 0 : 3);
+my $config = asks("c", "\"method\":\"config/read\",\"params\":{\"includeLayers\":false}")->{"\"config\""}; exit 5 unless ref $config eq "HASH";
+my $account = asks("a", "\"method\":\"account/read\",\"params\":{\"refreshToken\":false}"); my $needs = within(within($config, "model_providers"), substr($config->{"\"model_provider\""} // "null", 1, -1))->{"\"env_key\""} // "null";
+if ($needs eq "null") { undef $needs } else { $needs =~ /^"([A-Za-z_][A-Za-z0-9_]*)"\z/ or exit 5; $needs = $1; undef $needs if length($ENV{$needs} // "") }
+print "{\"type\":\"ovis\",\"mcp\":[", join(",", keys %{within($config, "mcp_servers")}), "]", $needs ? ",\"needs\":\"$needs\"" : "", "}\n";
+exit(($account->{"\"requiresOpenaiAuth\""} // "") eq "false" || ref $account->{"\"account\""} eq "HASH" ? $needs ? 4 : 0 : 3);
 `;

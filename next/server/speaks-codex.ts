@@ -74,7 +74,7 @@ const LOOK = "Answer with nothing.";
 class CodexVoice implements Voice {
   #known: Known;
   /** What is said of both threads, while this one starts it. An Ovis that reads the lines of a start again, which another one said, goes on with none of it. */
-  #starts: { session: string | null; home: string; told: object } | undefined;
+  #starts: { session: string | null; home: string; told: object; isAsked?: true } | undefined;
   /** The names of the person's servers of tools, until its thread is asked for; and what it was greeted with. */
   #mcp: readonly string[] | undefined; #hello: string | undefined;
   /** It is to end the turn that it does not know yet. */
@@ -89,7 +89,9 @@ class CodexVoice implements Voice {
   }
   /** Its thread, once it was greeted and the person's own servers of tools are known by their names: those are begun with a thread. */
   #begins(of: string): readonly object[] {
-    if (!this.#starts || !this.#mcp) return [];
+    // once alone: another thread would go on beside the first
+    if (!this.#starts || this.#starts.isAsked || !this.#mcp) return [];
+    this.#starts.isAsked = true;
     const { session, home, told } = this.#starts, mcp_servers = Object.fromEntries(this.#mcp.map((name) => [name, { enabled: false }]));
     this.#mcp = undefined;
     this.#starts.told = { ...told, mcp_servers };
