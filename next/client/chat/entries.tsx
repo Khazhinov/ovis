@@ -269,15 +269,20 @@ function ToolRow({ tool, isNamed, shared, working, reader }: { tool: Tool; isNam
   // a call that goes on has more to tell once it has ended
   useEffect(() => {
     if (!open) return;
-    let over = false, again: ReturnType<typeof setTimeout> | undefined;
+    let over = false, again: ReturnType<typeof setTimeout> | undefined, goesOn = false, waits = MORE_MS;
     const show = (more: Detail | string): void => { if (!over) { setMore(more); setAsked(false); } };
     const look = (): void => void reader.detail(tool.id).then((all) => {
       const tells = all.answer?.trim() || Object.keys(all.given).length > 0;
       // one that comes late says less than the one that was asked for after it
       if (tells && own && !over) keepLast(known, own, all, KNOWN);
       show(tells || all.goesOn ? all : t.nothingMore);
-      if (all.goesOn && !over) again = setTimeout(look, MORE_MS);
-    }, () => show(t.chatFailed));
+      [goesOn, waits] = [all.goesOn === true, MORE_MS];
+      if (goesOn && !over) again = setTimeout(look, waits);
+    }, () => {
+      if (!goesOn) return show(t.chatFailed);
+      // what it had said so far stays, and it is asked again
+      if (!over) again = setTimeout(look, waits = Math.min(waits * 2, 15_000));
+    });
     look();
     return () => { over = true; clearTimeout(again); };
   }, [open, own, reader, tool.id, tool.summary, tool.ok]);

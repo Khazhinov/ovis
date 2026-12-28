@@ -52,6 +52,8 @@ export interface Speaks {
   readonly runs?: true;
   /** Whether this file is the record of that conversation. */
   isRecord(path: string, session: string): boolean;
+  /** Whether these lines of a record have `text` as words of that message: the same may stand in them elsewhere, as where the person asks to have it said. */
+  hasSaid(record: string, message: string, text: string): boolean;
   /** Whether its tools are counted as it starts: one that began while Ovis ended is begun anew then. */
   readonly isCounted: boolean;
   /** Whether one was started with all of these closed. `read`: what is in a file of its start. */

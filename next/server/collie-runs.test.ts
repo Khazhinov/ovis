@@ -29,6 +29,13 @@ runs("runs a command in the home as it is written, and tells what it said and ho
   expect(await at.over("b")).toEqual({ text: "It said nothing.", isError: false });
 }, 20_000);
 
+runs("ends with a command what it left running in the background", async () => {
+  const { home, at } = await there();
+  at.begin("a", "sleep 60 & echo $! > child", home);
+  expect(await at.over("a")).toEqual({ text: "It said nothing.", isError: false });
+  await until(() => !lives(Number(readFileSync(join(home, "child"), "utf8"))));
+}, 20_000);
+
 runs("never runs one twice, and tells another Ovis what came of it", async () => {
   const { run, home, at } = await there(), count = join(home, "count");
   at.begin("a", "echo once >> count", home);

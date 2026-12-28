@@ -23,7 +23,7 @@ const ASKS = "message_user/request_user_input", ASKS_BY = "item/tool/requestUser
 const PROFILE = "collie", COUNTS = "ovis_looks";
 /** What Ovis gives it, in the words of `app-server`. Both threads have them, so that a tool of its own that is called the same is counted as one too many. */
 const TOOLS = [...LOOKS, {
-  name: "run", description: "Runs a command in a shell, in your folder, as the person would. They are asked first, unless they have chosen that they need not be. It tells what the command said once that has ended.",
+  name: "run", description: "Runs a command in a shell, in your folder, as the person would. They are asked first, unless they have chosen that they need not be. It tells what the command said once that has ended, and what it leaves running in the background is ended with it.",
   inputSchema: { type: "object", additionalProperties: false, required: ["command", "why"], properties: { command: { type: "string" }, why: { type: "string", description: "What it is for, in a few words of the person's language" }, seconds: { type: "integer", description: "So long it may take at most, 120 without it, up to 3600" } } },
 }, {
   name: "write", description: "Writes a text file, a new one or all of one that is there. The person is asked first, but for MEMORY.md of your folder.",
@@ -103,8 +103,10 @@ class CodexVoice implements Voice {
   tells({ call }: { call: string | number }, text: string, isError: boolean): object { return { id: call, result: { success: !isError, contentItems: [{ type: "inputText", text }] } }; }
 
   hears(line: string): readonly Heard[] {
+    // it would pass for a line of Codex's own, of which any part may be missing
+    if (line.startsWith('{"type":"ovis"')) return ovis(line);
     let said: z.infer<typeof Line>;
-    try { said = Line.parse(JSON.parse(line)); } catch { return ovis(line); }
+    try { said = Line.parse(JSON.parse(line)); } catch { return []; }
     const { id, method, result, error, params } = said, { thread, look } = this.#known;
     if (method === undefined) return typeof id === "string" ? this.#answered(id, result, error?.message) : [];
     if (id !== undefined && method === "item/tool/call" && thread !== undefined && params?.threadId === thread && params.turnId && params.turnId === this.#known.turn && params.callId && params.tool) return Object.hasOwn(ASKED, params.tool) ? this.#asks(params.tool as keyof typeof ASKED, id, `${params.turnId} ${params.callId}`, params.arguments) : [{ is: "calls", call: { request: `${params.turnId} ${params.callId}`, call: id, use: undefined, tool: params.tool, input: params.arguments } }];
@@ -159,6 +161,7 @@ class CodexVoice implements Voice {
 }
 const no = (id: string | number): object => ({ id, error: { code: -32601, message: "This is not to be had here. Say in words what you want of the person." } });
 /** What the script says that starts it. */
+const Answered = z.object({ type: z.literal("response_item"), payload: z.object({ type: z.literal("message"), role: z.literal("assistant"), content: z.array(z.object({ text: z.optional(z.string()) })) }) });
 const ovis = (line: string): readonly Heard[] => {
   const why = /^\{"type":"ovis","why":"(\w+)"\}$/.exec(line)?.[1];
   return why === "not_installed" || why === "signed_out" ? [{ is: "why", why }] : [];
@@ -179,6 +182,10 @@ function counts(may: readonly string[]): { port: number; found: Promise<string[]
 export const CODEX_SPEAKS: Speaks = {
   id: "codex", name: "Codex", places: ["$HOME/.local/bin"], signedIn: "codex login status", reads: ["AGENTS.md", "AGENTS.override.md", "ABOUT.md", "MEMORY.md", ".codex", ".agents"], readsIn: ".", isCounted: true,
   // one that was gone back in has another id behind the first
+  // the record may call a message otherwise: the words are those of this turn, which began with the last ones of the person
+  hasSaid: (record, _message, text) => record.slice(Math.max(0, record.lastIndexOf('"role":"user"'))).split("\n").some((line) => {
+    try { return Answered.parse(line.includes('"assistant"') ? JSON.parse(line) : null).payload.content.some((part) => part.text === text); } catch { return false; }
+  }),
   isRecord: (path, session) => basename(path).replace(/(?:_[a-f0-9-]{36})?\.jsonl$/i, "").endsWith(`-${session}`), looks: LOOKS.map(({ name }) => name), runs: true,
   start(_closed, _session, folder) {
     const look = counts([ASKS, ...TOOLS.map(({ name }) => name)]), told = {

@@ -94,9 +94,13 @@ const VOICE: Voice = {
 };
 
 /** Claude Code, by `claude -p` with lines of JSON both ways. */
+const Answered = z.object({ type: z.literal("assistant"), message: z.object({ id: z.string(), content: z.array(z.object({ text: z.optional(z.string()) })) }) });
 export const CLAUDE_SPEAKS: Speaks = {
   id: "claude", name: "Claude", places: ["$HOME/.local/bin", "$HOME/.claude/local"], signedIn: "claude auth status", reads: FIRST, readsIn: ".claude", isCounted: false, hasAside: true,
   isRecord: (path, session) => basename(path) === `${session}.jsonl`,
+  hasSaid: (record, message, text) => record.split("\n").some((line) => {
+    try { const { id, content } = Answered.parse(line.includes(message) ? JSON.parse(line) : null).message; return id === message && content.some((part) => part.text === text); } catch { return false; }
+  }),
   start: (closed, session) => ({
     files: { "settings.json": JSON.stringify(settings(closed)) },
     with: `-p --input-format stream-json --output-format stream-json --include-partial-messages --verbose --permission-prompt-tool stdio --permission-mode default --tools ${TOOLS.join()} --strict-mcp-config --settings "$D/settings.json"${session ? ` --resume ${quoted(session)}` : ""}`,
