@@ -306,7 +306,7 @@ export const BROWSER_WAYS: Ways = {
     await did("open");
     deepEqual(browser.did[0], { type: "open", url: "https://example.com/apply" });
     // it is theirs from its beginning, and what they type goes there
-    await see(page.getByText("You opened this page"));
+    await see(page.getByText("You have this page"));
     await typesThere(page);
     equal(await field.inputValue(), "example.com/apply");
     browser.put({ title: "Apply", back: true });
@@ -343,6 +343,11 @@ export const BROWSER_WAYS: Ways = {
     // nobody else would have it back: it ends with its box
     browser.stands = false;
     await button(page, "Hand it to Claude Code").click();
+    await see(page.getByText("Nobody uses it now"));
+    await see(page.getByText("Ask in the chat, and Claude Code goes on with it"));
+    // another agent left it there: the one in the pane would begin in a page of its own
+    browser.put({ other: true });
+    await gone(page.getByText("Ask in the chat"));
     await see(page.getByText("Nobody uses it now"));
     await button(page, "Close page").click();
     await see(page.getByText("No page is open here yet"));
@@ -616,8 +621,14 @@ export const BROWSER_WAYS: Ways = {
     await typesThere(page);
     await did();
 
-    // a date has the field of this browser, which shows its calendar where it has one
-    const date = page.locator("input[aria-label='Your choice']"), shown = await page.evaluateHandle(() => { const shown: string[] = [], kinds = (globalThis as unknown as { HTMLInputElement: { prototype: { type: string; showPicker?: () => void } } }).HTMLInputElement.prototype; kinds.showPicker = function (this: { type: string }) { shown.push(this.type); }; return shown; });
+    // a date has the field of this browser, which shows its calendar where it has one. As Safari it shows none over a field that has no place yet
+    const date = page.locator("input[aria-label='Your choice']"), shown = await page.evaluateHandle(() => {
+      interface Field { type: string; getBoundingClientRect: (this: Field) => unknown; showPicker?: (this: Field) => void }
+      const shown: string[] = [], placed = new Set<Field>(), { prototype } = (globalThis as unknown as { HTMLInputElement: { prototype: Field } }).HTMLInputElement, { getBoundingClientRect } = prototype;
+      prototype.getBoundingClientRect = function () { placed.add(this); return getBoundingClientRect.call(this); };
+      prototype.showPicker = function () { if (placed.has(this)) shown.push(this.type); };
+      return shown;
+    });
     browser.put({ pick: { id: "7", ...place, kind: "date", value: "2026-12-27", min: "2026-12-01" } });
     await has(date);
     deepEqual([await date.getAttribute("type"), await date.inputValue(), await date.getAttribute("min"), await shown.jsonValue()], ["date", "2026-12-27", "2026-12-01", ["date"]]);
@@ -1011,6 +1022,20 @@ export const BROWSER_WAYS: Ways = {
     await opens.click();
     await until(async () => await address(page).inputValue() === "jobs.example.com/apply");
     equal(browser.did.length, 1);
+    // one that nobody has any more holds nobody up
+    browser.put({ taken: false });
+    await open(at);
+    await opens.click();
+    await until(() => browser.did.length > 1);
+    deepEqual(browser.did.slice(1), [{ type: "open", url }]);
+    await until(async () => await address(page).inputValue() === "localhost:5173");
+    // but where it is that very page it is shown as it was left
+    browser.put({ taken: false });
+    await open(at);
+    await opens.click();
+    await button(page, "Use it").click();
+    await until(() => browser.did.length > 2);
+    deepEqual(browser.did.slice(2), [{ type: "take" }]);
     // nor does it say so where the agent has a page
     mini.change("flag", { page: { url: SITE, at: 1, driven: "flag" } });
     await open(at);
@@ -1060,7 +1085,7 @@ export const BROWSER_WAYS: Ways = {
     own.draw(await shot(page, { width: 600, height: 800 }));
     await open("/pane/log/web/-");
     await see(picture(page));
-    equal(await page.getByText("You opened this page").count(), 0);
+    equal(await page.getByText("You have this page").count(), 0);
     await button(page, "Close").last().click();
     await done("close");
   } },

@@ -549,7 +549,9 @@ export const THUMB_WAYS: Ways = {
     // a place made for it without a press would have the browser pass by all of this page at the next back
     deepEqual([path(page), await asks.isVisible(), await page.evaluate("history.state?.over ?? 0")], [here, true, 0]);
     await gone(asks);
-    await until(() => path(page) === "/");
+    // it went on to its end
+    deepEqual(pc.layouts.map((change) => change.do === "close_workspace" && change.workspace), ["stock", "refund", "checkout"]);
+    equal(path(page), "/");
   } },
 
   "Android's back, which it tells to the list, closes what lies over the list first": { on: "chromium", device: { platform: "Linux armv8l", touch: 5, userAgent: "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36" }, async walk({ page, open }) {
@@ -630,7 +632,7 @@ export const THUMB_WAYS: Ways = {
     // no browser of these has such a bar: its room is in the padding by this alone
     ok(await box.evaluate((box) => {
       const rulesOf = (rules: CSSRuleList): CSSStyleRule[] => [...rules].flatMap((rule) => rule instanceof CSSStyleRule ? [rule] : rule instanceof CSSGroupingRule ? rulesOf(rule.cssRules) : []);
-      return [...document.styleSheets].flatMap((sheet) => rulesOf(sheet.cssRules)).some((rule) => /padding-bottom: var\(--foot, ?env\(safe-area-inset-bottom/.test(rule.style.cssText) && box.matches(rule.selectorText));
+      return [...document.styleSheets, ...document.adoptedStyleSheets].flatMap((sheet) => rulesOf(sheet.cssRules)).some((rule) => /padding-bottom: var\(--foot, ?env\(safe-area-inset-bottom/.test(rule.style.cssText) && box.matches(rule.selectorText));
     }));
     equal(await foot(), "34px");
     await keyboard(page, true);
@@ -738,6 +740,54 @@ export const THUMB_WAYS: Ways = {
       await page.setViewportSize(size);
       await until(async () => (await box.boundingBox())!.y > size.height - 320);
     }
+  } },
+
+  "the screen stays lit again once somebody comes back to the page, and where the device refuses that the chat works and the choice stays": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await page.addInitScript(() => {
+      const lit = { now: 0, asked: 0, refused: false }, held = new Set<() => void>();
+      Object.assign(globalThis, { lit });
+      Object.defineProperty(navigator, "wakeLock", { value: { request: async () => {
+        lit.asked++;
+        if (lit.refused || document.hidden) throw new DOMException("The battery is low", "NotAllowedError");
+        lit.now++;
+        const release = (): void => { if (held.delete(release)) lit.now--; };
+        held.add(release);
+        return { release: async () => { release(); } };
+      } } });
+      // as a browser does by itself, before the page hears of it
+      document.addEventListener("visibilitychange", () => { if (document.hidden) for (const release of [...held]) release(); }, true);
+      if (sessionStorage.getItem("begun") === null) localStorage.setItem("ovis:settings", JSON.stringify({ keepScreenOn: true }));
+      sessionStorage.setItem("begun", "yes");
+    });
+    const failed: string[] = [];
+    page.on("pageerror", (error) => { failed.push(error.message); });
+    const lit = (): Promise<number> => page.evaluate("lit.now"), hide = (hidden: boolean): Promise<unknown> => page.evaluate(`Object.defineProperty(document, "hidden", { configurable: true, value: ${hidden} }); document.dispatchEvent(new Event("visibilitychange"))`);
+    await open("/pane/pay/chat");
+    await until(async () => await lit() === 1);
+    await hide(true);
+    equal(await lit(), 0);
+    const asked = await page.evaluate("lit.asked");
+    await hide(false);
+    await until(async () => await lit() === 1);
+    equal(await page.evaluate("lit.asked"), (asked as number) + 1);
+    await hide(true);
+    await page.evaluate("lit.refused = true");
+    await hide(false);
+    await until(async () => await page.evaluate("lit.asked") === (asked as number) + 2);
+    equal(await lit(), 0);
+    await page.getByRole("combobox").fill("Still here");
+    await page.getByRole("button", { name: "Send", exact: true }).tap();
+    await until(() => pc.typed.length === 1);
+    deepEqual(failed, []);
+    // and asked for again the next time, when the device may have more in its battery
+    await hide(true);
+    await page.evaluate("lit.refused = false");
+    await hide(false);
+    await until(async () => await lit() === 1);
+    // nor has the refusal taken the choice back
+    await page.reload();
+    await until(async () => await lit() === 1);
   } },
 
   "the screen stays lit while somebody looks at an agent, where they asked for it": { async walk({ page, pc, open }) {
@@ -892,6 +942,8 @@ export const THUMB_WAYS: Ways = {
     await until(async () => { await fingers(page, [{ 1: at }, { 1: at }], 300); return await sheet.isVisible(); });
     equal(await kept(), true);
     deepEqual(await parts(sheet), ["Copy link,Open link,Share link"]);
+    // its title may stand under the finger now, and is not marked by that
+    equal(await sheet.getByText("the docs", { exact: true }).last().evaluate((title) => getComputedStyle(title).webkitUserSelect), "none");
     await tap(sheet.getByRole("button", { name: "Share link" }));
     await until(() => page.evaluate("globalThis.shared === 'https://docs.test/guide'"));
     await gone(sheet);
@@ -964,7 +1016,7 @@ export const THUMB_WAYS: Ways = {
     pc.notices = { open: "10.0.0.1:7421", devices: [], version: { id: "v9", name: "9.0.0" } };
     const safeInsideList = (): Promise<string[]> => page.locator(".list").evaluate((list) => {
       const rules: CSSStyleRule[] = [];
-      for (const sheet of document.styleSheets) {
+      for (const sheet of [...document.styleSheets, ...document.adoptedStyleSheets]) {
         let listRules: CSSRuleList;
         try { listRules = sheet.cssRules; } catch { continue; }
         for (const rule of listRules) if (rule instanceof CSSStyleRule) rules.push(rule);

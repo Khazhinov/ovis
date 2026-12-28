@@ -47,7 +47,7 @@ export class List {
   /** By pane, until when it is looked at because something was typed into it. */
   #expected = new Map<string, number>();
 
-  constructor(private readonly runtime: Runtime, name: string, private readonly everyMs = 1_000, private readonly chats = new Chats(runtime), private readonly questions = new Questions(runtime, chats), private readonly rests = new Rests(runtime, chats), private readonly limits: Limits | null = null, private readonly known: (pane: string) => Pick<Pane, "quiet" | "finish" | "parent" | "context" | "plan" | "page" | "handed"> = () => ({}), private readonly told: () => Pick<Pc, "run" | "server" | "others" | "usage" | "stopped" | "settings" | "browses" | "pages"> = () => ({}), private readonly asksPulls: () => boolean = () => true) {
+  constructor(private readonly runtime: Runtime, name: string, private readonly everyMs = 1_000, private readonly chats = new Chats(runtime), private readonly questions = new Questions(runtime, chats), private readonly rests = new Rests(runtime, chats), private readonly limits: Limits | null = null, private readonly known: (pane: string) => Pick<Pane, "quiet" | "finish" | "parent" | "context" | "plan" | "page" | "handed"> = () => ({}), private readonly told: () => Pick<Pc, "run" | "server" | "others" | "usage" | "stopped" | "settings" | "only_marks" | "browses" | "pages"> = () => ({}), private readonly asksPulls: () => boolean = () => true) {
     this.#pulls = new Pulls(chats);
     this.#called = new Called(chats);
     this.#pc = { kind: "pc", name, runtime: runtime.kind, version: null, problem: null, workspaces: [], looks: true };
@@ -144,9 +144,9 @@ export class List {
 
   async #read(): Promise<void> {
     try {
-      const { version, workspaces, tabs, panes: found, marks, logout, lost } = await this.runtime.read();
+      const { version, workspaces, tabs, panes: found, marks, logout, lost, front } = await this.runtime.read();
       const [placed, rested, chats] = await Promise.all([this.runtime.elsewhere ? workspaces.map((workspace) => ({ ...workspace, worktrees: undefined })) : this.#repos.place(workspaces), this.#ask(this.#called.of(this.#names.of(found, tabs), this.runtime.elsewhere ? new Map() : this.#names.bare, marks), marks).then((panes) => this.rests.of(panes, marks)), this.chats.marks(found.map(({ id }) => id))]), first = this.#pc.version === null;
-      this.#pc = { ...this.#pc, version, problem: null, off: undefined, workspaces: workspaces.map(({ id }) => id), logout, lost, ...this.told() };
+      this.#pc = { ...this.#pc, version, problem: null, off: undefined, workspaces: workspaces.map(({ id }) => id), logout, lost, front, ...this.told() };
       const here = new Set(found.map(({ id }) => id));
       // herdr tells of a closed tab, not of its panes: the host may still name one that ended with it
       const known = ({ id, parent }: Pane): Partial<Pane> => {

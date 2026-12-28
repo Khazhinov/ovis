@@ -14,7 +14,7 @@ const ONLY_HERE = ["Within a state", "Open next waiting pane", "Jump to my messa
 const OF_HERDR_CORE = ["Scrollback", "Show pictures in the terminal"];
 /** What the new screens do not do, or always do in one way: it has no row here, and stays as today's settings left it. */
 const NOT_HERE: ReadonlySet<string> = new Set(["Chat Markdown", "Sidebar rows", "Name tabs from the first message", "Sidebar filter", "Show the sidebar on hover", "Background workspaces apart", "List switch atop the sidebar", "Fold helpers under their agent", "Agent logos", "Working indicator",
-  "Collapse work", "Show delegated tasks", "Open files", "Web links", "Send queued messages automatically", "Edit text files", "Reopen files on return", "Reuse tab for external links", "Predictive echo (experimental)", "Ghostty config", "Reopen closed panel", "Hold message in chat", "Use herdr's prefix keys", "Collie", "OMP: side conversations chip"]);
+  "Collapse work", "Show delegated tasks", "Open files", "Web links", "Send queued messages automatically", "Edit text files", "Reopen files on return", "Reuse tab for external links", "Ghostty config", "Reopen closed panel", "Hold message in chat", "Use herdr's prefix keys", "Collie", "OMP: side conversations chip"]);
 const sheet = (page: Page) => page.getByRole("dialog", { name: "Settings", exact: true });
 const results = (page: Page) => sheet(page).getByRole("region", { name: "Search results" });
 /** The keys somebody chose, as both clients keep them. */
@@ -696,7 +696,9 @@ export const SETTINGS_WAYS: Ways = {
     // it was held in truth: a worker that has the page may go past a route
     equal(await page.locator(".terminal").count(), 0);
     go();
-    await see(page.locator(".terminal").first());
+    // the section stands there before the terminal in it, which then takes the keyboard or leaves it
+    await page.locator("textarea.xterm-helper-textarea").first().waitFor({ state: "attached" });
+    await page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))));
     equal(await limits.isVisible(), true);
     equal(await limits.evaluate((one) => one.contains(document.activeElement)), true);
   } },

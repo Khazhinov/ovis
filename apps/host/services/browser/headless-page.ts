@@ -159,9 +159,8 @@ class OwnScreen implements Screen {
   }
 }
 
-/** The browser on its profile, in the folder `shared` or beside that, with those `cookies` in it. Its pages save into the folder `saves`, and `holds` keeps it for as long as one is under way there. */
-async function startBrowser(shared: string, mac: boolean, saves: string, holds: () => () => void, cookies: readonly Cookie[]): Promise<Running> {
-  const chrome = findChrome();
+/** The browser `chrome` on its profile, in the folder `shared` or beside that, with those `cookies` in it. Its pages save into the folder `saves`, and `holds` keeps it for as long as one is under way there. */
+async function startBrowser(chrome: string | null, shared: string, mac: boolean, saves: string, holds: () => () => void, cookies: readonly Cookie[]): Promise<Running> {
   if (chrome === null) throw new Error("no Chrome, Chromium, Edge or Brave found (set OVIS_CHROME_PATH)");
   const profile = folderOf(chrome, shared), read = join(profile, READ);
   // the profile holds the agent's sign-ins: this user's alone, a folder made by an earlier release or by hand included
@@ -302,7 +301,7 @@ async function startBrowser(shared: string, mac: boolean, saves: string, holds: 
       throw error;
     }
   };
-  const running: Running = { cdp, gone, exits, tabs, downloads, makes, passing, close };
+  const running: Running = { cdp, mac, gone, exits, tabs, downloads, makes, passing, close };
   // somebody may have signed in to sites in the one before
   if (profile !== shared && existsSync(join(shared, "Local State")) && !existsSync(read)) running.news = {
     // each thing that a page did has a number
@@ -335,11 +334,13 @@ export class AgentBrowser {
     private readonly mac = process.platform === "darwin",
     /** the folder that its pages save into */
     private readonly saves = downloadsFolder(),
+    /** where it is, asked for each start */
+    private readonly finds: () => string | null = findChrome,
   ) {}
 
   private running(): Promise<Running> {
     if (this.current === null) {
-      const starting = this.previous.then(() => startBrowser(this.profile, this.mac, this.saves, () => { this.pages += 1; return () => this.release(); }, this.forgotten));
+      const starting = this.previous.then(() => startBrowser(this.finds(), this.profile, this.mac, this.saves, () => { this.pages += 1; return () => this.release(); }, this.forgotten));
       this.current = starting;
       // from here on it knows better: a sign-in that ended there does not come back, though it crashes
       void starting.then(() => { this.forgotten = []; }, () => undefined);

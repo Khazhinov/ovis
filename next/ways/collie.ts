@@ -376,6 +376,37 @@ const WAYS: Way[] = [
     await see(words(page, "처음 들은 말은 이것입니다: 뒤의 대화"), "an answer that knows the first message of the new conversation");
   } },
 
+  { name: "16 a button begins a new conversation, and the one before is gone back to, on a phone too", async walk(walk) {
+    const { page, step } = walk, anew = page.getByRole("button", { name: "새 대화", exact: true }), heard = (text: string) => words(page, `들은 말은 이것입니다: ${text}`);
+    step("Collie is opened"); await openCollie(walk);
+    await see(anew, "the button for a new conversation");
+    same("Nothing to go back to is offered yet", await page.getByRole("button", { name: "이전 대화", exact: true }).count(), 0);
+    step("the first message"); await answersStill(walk, "앞의 대화");
+    step("a new conversation"); await anew.click(); await gone(heard("앞의 대화"), "the conversation before");
+    step("its first message"); await answersStill(walk, "뒤의 대화");
+    await page.setViewportSize({ width: 390, height: 844 });
+    step("the one before is chosen"); await page.getByRole("button", { name: "이전 대화", exact: true }).click(); await page.getByRole("button", { name: /^앞의 대화/ }).click();
+    await see(heard("앞의 대화"), "the answer of the conversation before"); await gone(heard("뒤의 대화"), "that of the one after it");
+    step("it goes on there"); await write(page, "처음에 뭐라고 했지? [first]");
+    await see(words(page, "처음 들은 말은 이것입니다: 앞의 대화"), "an answer that knows the first message of that conversation");
+  } },
+
+  { name: "16b where the record of a conversation is gone, the new one in its place has a name of its own", async walk(walk) {
+    const { page, ovis, step } = walk, anew = page.getByRole("button", { name: "새 대화", exact: true }), before = page.getByRole("button", { name: "이전 대화", exact: true }), records = join(ovis.home, ".claude/projects");
+    step("Collie is opened"); await openCollie(walk);
+    step("the first message"); await answersStill(walk, "앞의 대화");
+    step("a new conversation"); await anew.click(); await answersStill(walk, "뒤의 대화");
+    step("the one before is chosen"); await before.click(); await page.getByRole("menuitem", { name: /^앞의 대화/ }).click();
+    await see(words(page, "들은 말은 이것입니다: 앞의 대화"), "the answer of the conversation before");
+    const own = readdirSync(records).filter((name) => name.endsWith("-ovis-collie"));
+    same("Folders of Collie's records", own.length, 1);
+    rmSync(join(records, own[0]!), { recursive: true });
+    step("its record is gone, and somebody writes"); await page.reload(); await answersStill(walk, "다시 처음부터");
+    step("that one is left"); await anew.click(); await before.click();
+    await see(page.getByRole("menuitem", { name: /^다시 처음부터/ }), "the conversation by its own first words");
+    same("Conversations by the name of the one that is gone", await page.getByRole("menuitem", { name: /^앞의 대화/ }).count(), 0);
+  } },
+
   { name: "11 the terminal it runs in is seen neither in Work nor in today's screens, also not for a moment", async walk(walk) {
     const { page, ovis, file, heard, step } = walk;
     step("a terminal of Work is there"); await ovis.terminal("가게");
@@ -487,6 +518,8 @@ async function walk(browser: Browser, way: Way): Promise<string[]> {
   const ovis = await startOvis(runtime, way.claude === "missing" ? null : programs, way.env);
   try { return await walkIn(ovis, browser, way); } finally { await ovis.end(); }
 }
+/** WebKit alone says this of a page that is left while it asks its cache for something, also where the page has caught that. */
+const LEFT = "Cache API operation failed: Context is stopped";
 async function walkIn(ovis: Ovis, browser: Browser, way: Way): Promise<string[]> {
   const faults: string[] = [], context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "ko-KR", colorScheme: "dark" });
   const heard = (): Heard[] => { try { return readFileSync(join(ovis.home, "stand-in.jsonl"), "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line) as Heard); } catch { return []; } };
@@ -496,7 +529,7 @@ async function walkIn(ovis: Ovis, browser: Browser, way: Way): Promise<string[]>
     if (way.claude === "signed out") file("signed-out");
     context.setDefaultTimeout(10_000);
     const page = await context.newPage();
-    page.on("pageerror", (error) => { if (!/access control checks|ResizeObserver loop/.test(error.message)) faults.push(`On the page: ${error}`); });
+    page.on("pageerror", (error) => { if (!/access control checks|ResizeObserver loop/.test(error.message) && !(browser.browserType().name() === "webkit" && String(error) === LEFT)) faults.push(`On the page: ${error}`); });
     const walked = way.walk({ page, ovis, heard, file, wrong: (fault) => faults.push(`${now}: ${fault}`), step: (name) => { now = name; } });
     await Promise.race([walked, Bun.sleep(LIMIT_MS).then(() => { throw new Error(`Took more than ${LIMIT_MS / 1000} s`); })]).catch(async (error: unknown) => {
       faults.push(`${now}: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`);
