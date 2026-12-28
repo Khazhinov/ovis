@@ -14,7 +14,7 @@ export interface Call { request: string; call: string | number; use: string | un
 /** What a line that it said comes to. */
 export type Heard =
   /** Why it did not begin. `lost`: that conversation is not there any more. */
-  | { is: "why"; why: Missing | "lost" | undefined }
+  | { is: "why"; why: Missing | "lost" | "failed" | undefined }
   /** A turn has begun, in this conversation. */
   | { is: "begins"; session: string | undefined }
   /** It is at another message of its own; it begins with words there; there are more of them; and these are whole. */

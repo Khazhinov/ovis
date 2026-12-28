@@ -102,7 +102,8 @@ class CodexVoice implements Voice {
   #answered(id: string, result: z.infer<typeof Line>["result"], error: string | undefined): readonly Heard[] {
     const [what, of = ""] = id.split(" ", 2);
     // whoever is too old for a part of what is asked here says so, and a thread that is not there any more too
-    if (error !== undefined) return what === "turn" ? [{ is: "over" }] : what === "stop" ? [] : [{ is: "why", why: /no rollout found|thread not found/i.test(error) ? "lost" : /experimentalApi|unknown (?:field|variant)|missing field|method not found/i.test(error) ? "too_old" : undefined }];
+    if (error !== undefined && what !== "turn" && what !== "stop") console.error(`Codex does not start as Collie (${what}): ${error}`);
+    if (error !== undefined) return what === "turn" ? [{ is: "over" }] : what === "stop" ? [] : [{ is: "why", why: /no rollout found|thread not found/i.test(error) ? "lost" : /experimentalApi|unknown (?:field|variant)|missing field|method not found/i.test(error) ? "too_old" : "failed" }];
     if (what === "config" && this.#starts) {
       const { session, home, told } = this.#starts, mcp_servers = Object.fromEntries(Object.keys(result?.config?.mcp_servers ?? {}).map((name) => [name, { enabled: false }]));
       this.#starts.told = { ...told, mcp_servers };

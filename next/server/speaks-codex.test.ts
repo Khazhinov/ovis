@@ -1,4 +1,6 @@
-import { expect, it } from "bun:test";
+import { afterEach, expect, it } from "bun:test";
+import { Channel } from "./channel.ts";
+import { collieFolder, runtimeFor } from "./collie.fixture.ts";
 import { CODEX_SPEAKS, toolsIn } from "./speaks-codex.ts";
 
 const CONFIG = { id: "config h", result: { config: { mcp_servers: { theirs: { command: "sh" } } } } };
@@ -45,3 +47,56 @@ it("hears its own thread alone, ends a turn that asks for what it has not, and s
   expect(next.stops("early")).toEqual([]);
   expect(next.hears(JSON.stringify({ id: "turn a", result: { turn: { id: "u2" } } }))).toMatchObject([{ is: "wants", line: { method: "turn/interrupt", params: { turnId: "u2" } } }]);
 });
+
+// it runs in a pipe with a name, which Windows has otherwise
+const runs = it.skipIf(process.platform === "win32"), open: (() => unknown)[] = [];
+afterEach(async () => { for (const ends of open.splice(0).reverse()) await ends(); });
+/** Codex, played by the test: it begins as the real one does, up to the step that `until` names, and offers its model `tools`. */
+function codex() {
+  const program = collieFolder(), now = { tools: [] as string[], until: "end" }, reached = [Promise.withResolvers<void>()];
+  open.push(program.clear);
+  program.ends();
+  program.notes({ run: undefined, allows: "small" });
+  const starts = async (): Promise<void> => {
+    program.begins();
+    const [, , { id }] = await program.hears(3), of = id.split(" ")[1];
+    program.says({ ...CONFIG, id });
+    const [{ params }] = await program.hears(1);
+    program.says({ ...began(), id: `thread ${of}` });
+    await program.hears(1);
+    program.says({ id: `look ${of}`, result: { thread: { id: "t2" } } });
+    await program.hears(1);
+    if (now.until !== "count") await fetch(`${params.config.model_providers.ovis_looks.base_url}/responses`, { method: "POST", body: JSON.stringify({ input: [{ tools: now.tools.map((name) => ({ name })) }] }) });
+    reached.at(-1)!.resolve();
+  }, runtime = { ...runtimeFor(program), type: async () => void starts() };
+  const anew = (): Channel => { const channel = new Channel(runtime, program.place, CODEX_SPEAKS); open.push(() => channel.close()); return channel; };
+  return { program, now, runtime, anew, reached: () => reached.at(-1)!.promise, again: () => { reached.push(Promise.withResolvers()); } };
+}
+
+runs("says nothing to one that has a tool which Ovis does not know, and to one without after it was counted alone", async () => {
+  const { program, now, anew } = codex(), channel = anew();
+  now.tools = ["exec"];
+  expect(await channel.say("Hello")).toBe("other_tools");
+  now.tools = [];
+  expect(await channel.say("Hello")).toBe("all");
+  expect(await program.hears(1)).toMatchObject([{ method: "turn/start", params: { threadId: "t1", input: [{ text: "Hello" }] } }]);
+}, 20_000);
+
+runs("begins one anew whose tools were not counted before its Ovis ended, and goes on with one that was", async () => {
+  const { program, now, runtime, anew, reached, again } = codex(), first = anew(), lost = first.say("Hello").catch(() => "ended"), begun = () => runtime.did.filter((change) => change.do === "new_workspace").length;
+  now.until = "count";
+  await reached();
+  await first.close();
+  await lost;
+  again();
+  now.until = "end";
+  const second = anew();
+  expect([await second.say("Hello"), begun()]).toEqual(["all", 2]);
+  expect(await program.hears(1)).toMatchObject([{ method: "turn/start" }]);
+  program.says(on("turn/started", { turn: { id: "u1" } }), on("turn/completed", { turn: { id: "u1" } }));
+  await second.close();
+  const third = anew();
+  expect([await third.say("Go on"), begun()]).toEqual(["all", 2]);
+  // it reads the lines of the start again and says nothing of it once more
+  expect(await program.hears(1)).toMatchObject([{ method: "turn/start", params: { threadId: "t1", input: [{ text: "Go on" }] } }]);
+}, 20_000);

@@ -124,7 +124,7 @@ export class Channel {
   #changes = 0; #turns = 0;
   /** Its pipe holds half a line that an Ovis before this one wrote: whatever comes after it, the program ends at it. */
   #isBroken = false;
-  #works = false; #isSignedOut = false; #why: Missing | "lost" | undefined;
+  #works = false; #isSignedOut = false; #why: Missing | "lost" | "failed" | undefined;
   /** Somebody waits for it to stop. */
   #isStopped = false;
   /** So far its files were read, where the last whole line ended there, and what came of the next one, which is so long by now. */
