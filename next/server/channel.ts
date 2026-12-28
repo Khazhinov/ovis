@@ -47,6 +47,8 @@ const Kept = z.object({
   session: z.optional(z.string()), record: z.optional(z.string()), cut: z.optional(z.boolean()),
   /** The mark of this start of the program, which no other has, and the terminal that it runs in. */
   run: z.optional(z.string().check(z.regex(MARK))), pane: z.optional(z.string()),
+  /** The start whose tools were counted. */
+  counted: z.optional(z.string()),
   /** Its process, and when that began. */
   began: z.optional(z.object({ pid: z.number(), born: z.number() })),
   /** What was known at a place in what it says: whoever starts anew reads on from there. */
@@ -122,7 +124,7 @@ export class Channel {
   #changes = 0; #turns = 0;
   /** Its pipe holds half a line that an Ovis before this one wrote: whatever comes after it, the program ends at it. */
   #isBroken = false;
-  #works = false; #isSignedOut = false; #why: Missing | undefined;
+  #works = false; #isSignedOut = false; #why: Missing | "lost" | undefined;
   /** Somebody waits for it to stop. */
   #isStopped = false;
   /** So far its files were read, where the last whole line ended there, and what came of the next one, which is so long by now. */
@@ -487,7 +489,7 @@ export class Channel {
 
   async #begin(access: AbortSignal | undefined): Promise<Missing | "failed" | "none" | null> {
     // whoever signed in since is known to a new one alone
-    if (this.#lives() && !this.#isSignedOut && !this.#isBroken && (this.#works || this.#asks.length > 0 || !this.#isOpen())) return null;
+    if (this.#lives() && !this.#isSignedOut && !this.#isBroken && (!this.program.isCounted || this.#known.counted === this.#known.run) && (this.#works || this.#asks.length > 0 || !this.#isOpen())) return null;
     if (this.#over) return "failed";
     const cancel = this.#cancel = new AbortController(), ends = access ? AbortSignal.any([access, cancel.signal]) : cancel.signal;
     let came: Missing | "failed" | "lost" | null = "failed";
@@ -516,13 +518,18 @@ export class Channel {
     if (this.#homeNow() !== this.#found) throw new Error(`${this.home} is not the folder it was`);
     const linked = this.#linked();
     if (linked) { console.error(`Collie does not start: ${linked} is a link, or no file of its own`); return "linked"; }
-    const { id, places, signedIn } = this.program, { files, with: args } = this.program.start(this.#shut, session);
-    for (const [name, text] of Object.entries(this.program.home(this.#about()))) writePrivate(join(this.home, name), text);
-    if (!existsSync(join(this.home, "MEMORY.md"))) writePrivate(join(this.home, "MEMORY.md"), "");
+    const memory = join(this.home, "MEMORY.md");
+    if (!existsSync(memory)) writePrivate(memory, "");
+    for (const [name, text] of Object.entries(this.program.home(this.#about(), read(memory)))) writePrivate(join(this.home, name), text);
     const run = crypto.randomUUID().slice(0, 8);
     this.#keep({ run, cut: false, began: undefined });
     this.#voice = this.program.voice();
     mkdirSync(this.#run, { mode: 0o700 });
+    const how = this.program.start(this.#shut, session, this.#run);
+    try { return await this.#starts(how, session, access); } finally { how.counts?.end(); }
+  }
+  async #starts({ files, with: args, before = ":", told = {}, counts }: ReturnType<Speaks["start"]>, session: string | null, access: AbortSignal): Promise<Missing | "failed" | "lost" | null> {
+    const { id, places, signedIn } = this.program, { run } = this.#known;
     for (const [name, text] of Object.entries(files)) writePrivate(join(this.#run, name), text);
     writePrivate(join(this.#run, "start"), `export D=${quoted(this.#run)}
 PATH=${["$PATH", ...places].join(":")}:/usr/local/bin:/opt/homebrew/bin
@@ -531,6 +538,7 @@ command -v ${id} > /dev/null || not not_installed
 ${signedIn} < /dev/null > /dev/null 2>&1 || not signed_out
 cd ${quoted(this.home)} && mkfifo -m 600 "$D/in" || exit
 echo 'Collie of Ovis runs here. What it says is in Ovis.'
+${before}
 # a Mac's dd keeps what came until a whole piece of it is there, and the end of a line with it
 size="bs=${PIECE}"; [ "$(uname)" != Darwin ] || size="ibs=${PIECE} obs=1"
 sh -c 'echo $$ > "$D/pid"; exec ${id} "$@"' ${id} ${args} <> "$D/in" 2> "$D/err" | {
@@ -563,13 +571,24 @@ sh -c 'echo $$ > "$D/pid"; exec ${id} "$@"' ${id} ${args} <> "$D/in" 2> "$D/err"
       if (!this.#known.began) this.#note();
       this.#read();
       if (this.#why) return this.#why;
-      if (this.#heard.has(hello)) return null;
+      if (this.#heard.has(hello)) return await this.#counted(counts, end, access);
       if (!this.#lives()) { if (came || this.#wasThere()) return this.program.isLost(read(join(this.#run, "err"))) ? "lost" : "failed"; } else if (!came) {
         came = true;
-        void this.#put(this.#voice.hello(hello, { session, home: this.home }), 0);
+        for (const line of this.#voice.hello(hello, { session, home: this.home, told })) void this.#put(line, 0);
       }
     }
     return "failed";
+  }
+
+  /** Lets nothing go to one that has a tool which Ovis does not know, or of which nobody could count them. */
+  async #counted(counts: ReturnType<Speaks["start"]>["counts"], end: number, access: AbortSignal): Promise<Missing | null> {
+    if (!counts) return null;
+    const late = Promise.withResolvers<null>(), timer = setTimeout(() => late.resolve(null), Math.max(0, end - Date.now()));
+    const more = await Promise.race([counts.found, late.promise]).finally(() => clearTimeout(timer));
+    access.throwIfAborted();
+    if (more?.length === 0) { this.#keep({ counted: this.#known.run }); return null; }
+    console.error(more ? `Collie does not start: ${this.program.id} has tools that Ovis does not know: ${more.join(", ")}` : `Collie does not start: ${this.program.id} told nobody which tools it has`);
+    return "other_tools";
   }
 
   /** Whether it has begun and ended already, as it may between two looks. Only what is certain counts: when a process began cannot always be read. */

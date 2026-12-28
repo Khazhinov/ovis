@@ -32,7 +32,7 @@ You are Collie, who helps the owner of this PC in Ovis. They write to you from a
 const CLAUDE = "@AGENTS.md\n\n@MEMORY.md\n";
 
 /** The person's words of it. An `@` before a path would have Claude read that file at its start. */
-const aboutFile = ({ name, about }: { name: string; about: string }): string => `# Who you are here\n\nThe person calls you ${JSON.stringify(name)}. That is your name with them.${about && ` What you are for, in their words:\n\n${about}`}\n`.replace(/@(?=\S)/g, "@ ");
+export const aboutFile = ({ name, about }: { name: string; about: string }): string => `# Who you are here\n\nThe person calls you ${JSON.stringify(name)}. That is your name with them.${about && ` What you are for, in their words:\n\n${about}`}\n`.replace(/@(?=\S)/g, "@ ");
 
 /** What Claude reads by itself in the folder it starts in, or takes its settings from. */
 const FIRST = ["AGENTS.md", "ABOUT.md", "CLAUDE.md", "CLAUDE.local.md", "MEMORY.md", ".mcp.json", ".claude"];
@@ -81,7 +81,7 @@ const inMcp = (request: string, id: string | number, result: object): object => 
 /** It names nothing of its own in a line, so there is nothing to keep. */
 const VOICE: Voice = {
   kept: undefined, hears,
-  hello: (id) => ({ type: "control_request", request_id: id, request: { subtype: "initialize", sdkMcpServers: ["ovis"] } }),
+  hello: (id) => [{ type: "control_request", request_id: id, request: { subtype: "initialize", sdkMcpServers: ["ovis"] } }],
   says: (text) => ({ type: "user", message: { role: "user", content: text }, parent_tool_use_id: null }),
   stops: (id) => ({ type: "control_request", request_id: id, request: { subtype: "interrupt" } }),
   answers: answer,
@@ -91,7 +91,7 @@ const VOICE: Voice = {
 
 /** Claude Code, by `claude -p` with lines of JSON both ways. */
 export const CLAUDE_SPEAKS: Speaks = {
-  id: "claude", places: ["$HOME/.local/bin", "$HOME/.claude/local"], signedIn: "claude auth status", reads: FIRST, readsIn: ".claude",
+  id: "claude", places: ["$HOME/.local/bin", "$HOME/.claude/local"], signedIn: "claude auth status", reads: FIRST, readsIn: ".claude", isCounted: false,
   start: (closed, session) => ({
     files: { "settings.json": JSON.stringify(settings(closed)) },
     with: `-p --input-format stream-json --output-format stream-json --include-partial-messages --verbose --permission-prompt-tool stdio --permission-mode default --tools ${TOOLS.join()} --strict-mcp-config --settings "$D/settings.json"${session ? ` --resume ${quoted(session)}` : ""}`,

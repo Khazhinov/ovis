@@ -1,8 +1,8 @@
 import * as z from "zod/mini";
 import type { CollieAbout } from "../protocol/v1.ts";
 
-/** Why nothing was begun: its program is not on this PC, nobody is signed in with it, or something that it reads at its start is no file of its own. */
-export type Missing = "not_installed" | "signed_out" | "linked";
+/** Why nothing was begun: its program is not on this PC, nobody is signed in with it, or something that it reads at its start is no file of its own; it is too old for what is asked of it, goes by other rules than it was told, or has tools that Ovis does not know. */
+export type Missing = "not_installed" | "signed_out" | "linked" | "too_old" | "other_rules" | "other_tools";
 /** What is said to something that it asks for. */
 export type Reply = { behavior: "allow"; updatedInput?: Record<string, unknown> } | { behavior: "deny"; message?: string };
 /** It asks whether it may use this tool; or, with its own tool for that, what the person thinks. */
@@ -13,8 +13,8 @@ export interface Call { request: string; call: string | number; use: string | un
 
 /** What a line that it said comes to. */
 export type Heard =
-  /** Why it did not begin. */
-  | { is: "why"; why: Missing | undefined }
+  /** Why it did not begin. `lost`: that conversation is not there any more. */
+  | { is: "why"; why: Missing | "lost" | undefined }
   /** A turn has begun, in this conversation. */
   | { is: "begins"; session: string | undefined }
   /** It is at another message of its own; it begins with words there; there are more of them; and these are whole. */
@@ -40,12 +40,14 @@ export interface Speaks {
   readonly places: readonly string[];
   /** Whether somebody is signed in with it: a command of the shell that fails where not. */
   readonly signedIn: string;
-  /** What it is started with, as the shell reads it: `$D` is the folder of this start, which has `files` in it. `closed`: what it reads nowhere, a pattern each. */
-  start(closed: readonly string[], session: string | null): { files: Readonly<Record<string, string>>; with: string };
+  /** What it is started with, as the shell reads it: `$D` is `folder`, that of this start, which has `files` in it. `closed`: what it reads nowhere, a pattern each. */
+  start(closed: readonly string[], session: string | null, folder: string): { files: Readonly<Record<string, string>>; with: string; /** What the shell does first. */ before?: string; /** What the voice of this start is to say of it. */ told?: object; /** Which tools it has that it may not have: nothing goes to it before that is known. */ counts?: { found: Promise<string[]>; end: () => void } };
+  /** Whether its tools are counted as it starts: one that began while Ovis ended is begun anew then. */
+  readonly isCounted: boolean;
   /** Whether one was started with all of these closed. `read`: what is in a file of its start. */
   isShut(closed: readonly string[], read: (file: string) => string): boolean;
-  /** What is written into its home for it at each start. */
-  home(about: Pick<CollieAbout, "name" | "about"> | undefined): Readonly<Record<string, string>>;
+  /** What is written into its home for it at each start. `memory`: what it wrote down there itself. */
+  home(about: Pick<CollieAbout, "name" | "about"> | undefined, memory: string): Readonly<Record<string, string>>;
   /** All that it reads in its home by itself, or takes its settings from, and how the folders among that begin. */
   readonly reads: readonly string[]; readonly readsIn: string;
   /** Whether it ended as that conversation is not there any more, by what it wrote as its errors. */
@@ -57,8 +59,8 @@ export interface Speaks {
 export interface Voice {
   /** What another one has to know to go on here, as JSON has it. */
   readonly kept: unknown;
-  /** The first that is said to it. Once all is done that has to be before a message, by what it `wants` in between, `id` is `heard`. */
-  hello(id: string, start: { session: string | null; home: string }): object;
+  /** The first lines that are said to it. Once all is done that has to be before a message, by what it `wants` in between, `id` is `heard`. */
+  hello(id: string, start: { session: string | null; home: string; told: object }): readonly object[];
   says(text: string): object;
   /** Ends its turn. */
   stops(id: string): object;
