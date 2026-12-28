@@ -4,7 +4,7 @@ import type { Allows, AllowsChange, Pane } from "../protocol/v1.ts";
 import { t } from "./chat/words.ts";
 import { More } from "./more.tsx";
 import { act, uuid } from "./outbox.ts";
-import { insideOf, WORDS } from "./such.ts";
+import { shortOf, WORDS } from "./such.ts";
 
 const ICONS = { ask: ShieldCheck, small: Shield, all: ShieldOff } as const;
 
@@ -26,7 +26,7 @@ export function AllowsPill({ address, pane, allows: { now, turn, such = [] } }: 
     trigger={<><Icon size={14} className={`flex-none ${failed || now === "all" ? "text-blocked" : ""}`} /><span className="whitespace-nowrap">{says}</span></>}
     choices={[
       ...(["ask", "small", "all"] as const).map((one) => ({ id: one, icon: ICONS[one], label: t.allows[one].label, on: one === now, off: sent === turn, act: () => void choose(one) })),
-      ...such.map((one, i) => ({ id: JSON.stringify(one), ...i === 0 && { part: WORDS.such }, icon: Undo2, label: insideOf([one]), hint: WORDS.back, off: sent === turn, act: () => void choose(now, one) })),
+      ...such.map((one, i) => ({ id: JSON.stringify(one), ...i === 0 && { part: WORDS.such }, icon: Undo2, label: shortOf(one), hint: WORDS.back, off: sent === turn, act: () => void choose(now, one) })),
       ...such.length > 1 ? [{ id: "without any", icon: Undo2, label: WORDS.all, off: sent === turn, act: () => void choose(now) }] : [],
     ]} />;
 }

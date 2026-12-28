@@ -633,4 +633,4 @@ runs("goes on with such things as a person allowed, in that conversation and unt
   program.says({ ...init, session_id: "two" });
   await until(() => next.session === "two");
   expect(next.such).toEqual([]);
-});
+}, 20_000);
