@@ -369,8 +369,8 @@ export class Channel {
     if (this.isOther(of)) return "conversation";
     this.#says += 1;
     try {
-      // what the person says while it is still at the news ends nothing of that: it goes on with both
-      const before = this.#known.news === true, is = news || (before && this.#works);
+      // what the person says while it is still at the news, or that is still on its way, ends nothing of that: it goes on with both
+      const before = this.#known.news === true, is = news || (before && (this.#works || this.#says > 1));
       // written down first: what it does with it may come at once
       if (is !== before && !this.#surely({ news: is })) return "failed";
       const went = await this.#say(text, access, news ? of : undefined);

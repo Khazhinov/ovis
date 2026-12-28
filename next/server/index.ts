@@ -155,6 +155,8 @@ const HOSTS = { "content-type": "text/html; charset=utf-8", "content-security-po
 /** What is read or written on this PC's own disk. */
 const DISK = /^\/v1\/(?:worktrees|files|load|limits|updates|panes\/[^/]+\/(?:files|pieces|changes|commands|model))$/;
 const COLLIES = /^\/v1\/collies(?:\/([^/]+)(\/gone)?)?$/;
+/** Between two looks whether what a new agent asked is answered. */
+const ASKED_MS = 1_000;
 const PANE = /^\/v1\/panes\/([^/]+)\/(?:(answer|message|allows|conversation|stop|now|later|files|pieces|seen|terminal|browser(?:\/pieces)?|find|lines|commands|changes|model|aside|writing|work|view)|chat(?:\/([^/]+)(?:\/(\d+))?)?)$/;
 
 /**
@@ -306,15 +308,37 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
     changing = done.catch(() => {});
     return done;
   } };
+  let isOver = false;
   collie?.hands(async ({ name, agent, folder: place, text }) => {
     const never = new AbortController().signal, first = { request: crypto.randomUUID(), text };
     const went: Parameters<Tells["went"]>[1][] = [];
     const pane = await begin(inOrder, { do: "new_workspace", folder: place, name, start: { agent, first } }, turns, never, asking(folder, (one) => host?.asks?.(one) ?? true), { place: firstsIn, went: (_, how) => void went.push(how) });
     void list.news();
     if (!pane) throw new Error("No terminal was opened for it.");
-    if (went.includes("told")) talk.begun(first.request, true);
-    else if ((await talk.first(pane, { ...first, files: [] }, never)).result === "refused") throw new Error(`${name} was opened, but it was not told what to do. The person can write to it in Work.`);
-    return pane;
+    /** The terminal in the pane, null where that is gone and undefined where it cannot be seen now. */
+    const termNow = (): Promise<string | null | undefined> => runtime.read().then(({ panes }) => panes.find(({ id }) => id === pane)?.term ?? null, () => undefined);
+    let term = await termNow();
+    for (let look = 0; look < 5 && term === undefined && !isOver; look += 1) { await Bun.sleep(ASKED_MS); term = await termNow(); }
+    const opened = { pane, ...term && { term } };
+    if (went.includes("told")) { talk.begun(first.request, true); return { ...opened, told: true }; }
+    /** What it asks first, as whether to trust the folder, is the person's to answer: it is told once that is gone. */
+    const tell = async (request: string): Promise<boolean> => {
+      if (!term) return false;
+      const receipt = await talk.first(pane, { request, text, files: [], agent, term }, never);
+      if (receipt.result !== "refused") return true;
+      if (receipt.why !== "question") return false;
+      for (; !isOver; await Bun.sleep(ASKED_MS)) {
+        const now = await termNow();
+        if (now === undefined) continue;
+        // the id of a pane can be given to another one, which is not to be told this
+        if (now !== term) return false;
+        const look = await questions.look(pane).catch(() => undefined);
+        if (look === null) return false;
+        if (look && !look.question) return tell(crypto.randomUUID());
+      }
+      return false;
+    };
+    return { ...opened, told: tell(first.request) };
   });
   async function change(request: Request, until: Until | undefined): Promise<Response> {
     const access = new AbortController(), over = until?.(() => access.abort());
@@ -545,7 +569,7 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
 
   return {
     alerts: { has: (endpoint) => push?.has(endpoint) ?? false, tells: (...asked) => alerts?.tells(...asked) ?? false, wish(endpoint, wishes) { push?.wish(endpoint, wishes); }, drop(endpoint) { push?.drop(endpoint); alerts?.follow(); } },
-    async stop() { talk.end(); const left = collie?.stop(); alerts?.end(); terminals.stop(); later.stop(); agentUpdates.stop(); await Promise.all([left, asides.stop()]); },
+    async stop() { isOver = true; talk.end(); const left = collie?.stop(); alerts?.end(); terminals.stop(); later.stop(); agentUpdates.stop(); await Promise.all([left, asides.stop()]); },
     giveWay: (own) => terminals.giveWay(own),
     socket({ pathname, searchParams }, types, until, owner = null) {
       if (pathname === "/v1/events") return carried(() => news(searchParams, until, owner, types));

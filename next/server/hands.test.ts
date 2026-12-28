@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from "bun:test";
+import { afterEach, expect, it, setSystemTime } from "bun:test";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,13 +15,13 @@ function there() {
   for (const folder of [home, state, shop]) mkdirSync(folder);
   const panes = new Map<string, { id: string; term: string; status: string; agent: { id: string } | null }>(), begun: { name: string; folder: string; text: string }[] = [], said: string[] = [];
   let handed: readonly Handed[] = [], isFree = true, session: string | null = "one";
-  const now = { hears: true, writes: true, reads: true, looks: true, knows: true, says: "Two drafts are there." };
+  const now = { hears: true, writes: true, reads: true, looks: true, knows: true, says: "Two drafts are there.", told: true as true | Promise<boolean> };
   const anew = (): Hands => {
     const hands = new Hands({ read: async () => { if (!now.looks) throw new Error("herdr is not there"); return { panes: [...panes.values()] }; } } as unknown as Runtime, { last: async () => ({ entries: [{ type: "text", text: now.says }] }) } as unknown as Pick<Chats, "last">, {
       home, beside: all, closed: [state], atWork: () => handed.filter(({ works, gone }) => works && !gone).length, session: () => session, record: async () => now.knows ? record : undefined, isFree: () => isFree, handed: () => handed, keep: (next) => { if (now.writes) handed = next; return now.writes; }, note: (next) => { handed = next; },
       number: () => crypto.randomUUID().replaceAll("-", "").slice(0, 16), say: async (text) => { if (!now.hears) return false; said.push(text); if (now.reads) appendFileSync(record, `${JSON.stringify({ content: text })}\n`); return true; },
     });
-    hands.starts = async ({ name, folder, text }) => { begun.push({ name, folder, text }); const id = `w${begun.length}`; panes.set(id, { id, term: `t${id}`, status: "working", agent: { id: "claude" } }); return id; };
+    hands.starts = async ({ name, folder, text }) => { begun.push({ name, folder, text }); const id = `w${begun.length}`; panes.set(id, { id, term: `t${id}`, status: "working", agent: { id: "claude" } }); return { pane: id, ...now.looks && { term: `t${id}` }, told: now.told }; };
     return hands;
   };
   return { all, home, state, shop, record, panes, begun, said, now, anew, hands: anew(), handed: () => handed, free: (is: boolean) => { isFree = is; }, goes: (to: string | null) => { session = to; } };
@@ -166,13 +166,6 @@ it("keeps news, said once, for as long as nobody knows where the record is", asy
   expect([said.length, handed()[0]!.news]).toEqual([1, undefined]);
 });
 
-it("calls none that has begun one that failed, where its terminal cannot be looked at then", async () => {
-  const { hands, begun, now, handed } = there();
-  now.looks = false;
-  expect(await hands.take(work())).toContain("do not hand it on again");
-  expect([begun.length, handed()[0]]).toEqual([1, expect.objectContaining({ pane: "w1", gone: true, works: false })]);
-});
-
 it("says that an agent has ended where only its terminal is left, and gives its place back, but not for a moment without it", async () => {
   const { hands, panes, said, handed } = there();
   await hands.take(work());
@@ -217,4 +210,56 @@ it("does not say news at once again where Ovis ended right after it, before the 
   expect([said.length, handed()[0]!.news?.said]).toEqual([1, true]);
   for (let look = 0; look < 3; look += 1) await next.look();
   expect([said.length, new Set(said).size]).toEqual([2, 1]);
+});
+
+it("counts one that has begun though nobody could look at it right then, and follows it from the next look on", async () => {
+  const { hands, panes, begun, said, now, handed } = there();
+  for (let at = 0; at < 4; at += 1) {
+    now.looks = at > 0;
+    expect(await hands.take(work({ name: `Work ${at}` }))).toContain("has begun");
+  }
+  await expect(hands.take(work({ name: "One too many" }))).rejects.toThrow("at work already");
+  await hands.look();
+  expect([begun.length, handed().at(-1)]).toEqual([4, expect.objectContaining({ pane: "w1", term: "tw1", works: true })]);
+  panes.get("w1")!.status = "done";
+  await hands.look();
+  expect(said.map(newsIn)).toMatchObject([{ name: "Work 0", isDone: true }]);
+});
+
+it("keeps one that asks something before it is told its work, calls it done only after that, and says where it never was told", async () => {
+  const { hands, panes, said, now, anew, handed } = there(), tells = Promise.withResolvers<boolean>();
+  now.told = tells.promise;
+  await hands.take(work());
+  // it asks, is answered, and rests: it knows of no work yet
+  for (const status of ["blocked", "idle"]) { panes.get("w1")!.status = status; await hands.look(); }
+  expect([handed()[0], said]).toEqual([expect.objectContaining({ works: true, untold: true }), []]);
+  tells.resolve(true);
+  await tells.promise;
+  await Bun.sleep(0);
+  for (const status of ["working", "done"]) { panes.get("w1")!.status = status; await hands.look(); }
+  expect(said.map(newsIn)).toMatchObject([{ name: "Homepage", isDone: true }]);
+  now.told = Promise.resolve(false);
+  await hands.take(work({ name: "Refused" }));
+  await Bun.sleep(0);
+  await hands.look();
+  now.told = new Promise(() => {});
+  await hands.take(work({ name: "Cut off" }));
+  // the next Ovis tells it nothing any more, and says one piece of news after the other
+  const next = anew();
+  for (let look = 0; look < 3; look += 1) await next.look();
+  expect(said.slice(1).map(newsIn)).toMatchObject([{ name: "Refused", isDone: false }, { name: "Cut off", isDone: false }]);
+});
+
+it("tells of one that was done between two looks, or rests without ever having been seen at work, and not before it had its time", async () => {
+  const { hands, panes, said } = there();
+  await hands.take(work());
+  panes.get("w1")!.status = "idle";
+  try {
+    setSystemTime(Date.now() + 50_000);
+    await hands.look();
+    expect(said).toEqual([]);
+    setSystemTime(Date.now() + 11_000);
+    await hands.look();
+  } finally { setSystemTime(); }
+  expect(said.map(newsIn)).toMatchObject([{ name: "Homepage", isDone: true, text: "Two drafts are there." }]);
 });

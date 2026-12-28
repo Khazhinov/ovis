@@ -160,9 +160,10 @@ export class Talk {
   /**
    * The first message of a new agent whose command could not take it: as any other, once its line is there. Whoever sends the
    * same one waits for this. Where the agent asks something first, as whether to trust the folder, it is not sent. Until then
-   * others may type there, as for the answer to that.
+   * others may type there, as for the answer to that. `term`: the terminal it is meant for, as the id of a pane can be given to
+   * another one while this waits. From its line on it is pinned by its program.
    */
-  first(pane: string, given: Message & { agent?: string | undefined }, access: AbortSignal, begins?: Begins): Promise<Receipt> {
+  first(pane: string, given: Message & { agent?: string | undefined; term?: string | undefined }, access: AbortSignal, begins?: Begins): Promise<Receipt> {
     return this.receipts.once(given.request, async () => {
       let target: { program: string | undefined; conversation: string | null } | undefined;
       try {
@@ -183,7 +184,9 @@ export class Talk {
           const look = await this.questions.look(pane).catch(() => null);
           if (look?.question) return { result: "refused", why: "question" };
           if (look?.agent && given.agent && look.agent.id !== given.agent) return { result: "refused", why: "conversation" };
-          const ready = look && (!found || look.agent === found.agent) && (!target?.conversation || conversation === target.conversation);
+          const terms = given.term === undefined ? undefined : await this.runtime.read().then(({ panes }) => panes.filter(({ id }) => id === pane).map(({ term }) => term), () => null);
+          if (terms && !terms.includes(given.term!)) return { result: "refused", why: "conversation" };
+          const ready = look && terms !== null && (!found || look.agent === found.agent) && (!target?.conversation || conversation === target.conversation);
           stands = ready && !look.early && line(look) ? stands + 1 : 0;
           if (stands >= STANDS && !target && look?.agent) target = { program: found?.program, conversation };
           if (stands < STANDS && Date.now() > end) return { result: "refused", why: !found?.program ? "no_agent" : target?.conversation && !conversation ? "conversation" : "no_input" };
