@@ -585,7 +585,7 @@ ${before}
 ${this.program.runs ? RUNNER : "R="}
 # a Mac's dd keeps what came until a whole piece of it is there, and the end of a line with it
 size="bs=${PIECE}"; [ "$(uname)" != Darwin ] || size="ibs=${PIECE} obs=1"
-sh -c 'echo $$ > "$D/pid"; exec ${id} "$@"' ${id} ${args} <> "$D/in" 2> "$D/err" | {
+sh -c 'echo $$ > "$D/pid"; unset D; exec ${id} "$@"' ${id} ${args} <> "$D/in" 2> "$D/err" | {
   n=0
   while :; do
     # on a full disk it would go on for nobody

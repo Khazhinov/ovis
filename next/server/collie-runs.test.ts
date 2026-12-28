@@ -25,7 +25,7 @@ runs("runs a command in the home as it is written, and tells what it said and ho
   at.begin("a", `pwd; echo "it's \\"$((1 + 1))\\""; echo lost >&2; exit 3`, home);
   expect(await at.over("a")).toEqual({ text: `${home}\nit's "2"\nlost\n\nIt ended with 3.`, isError: true });
   // and finds the surroundings as they were
-  at.begin("b", 'test -z "${PERL_BADLANG+x}"', home);
+  at.begin("b", 'test -z "${PERL_BADLANG+x}${D+x}"', home);
   expect(await at.over("b")).toEqual({ text: "It said nothing.", isError: false });
 }, 20_000);
 
@@ -56,6 +56,13 @@ runs("ends all that a command has begun once somebody stops it, or its time is o
   at.stop("b");
   appendFileSync(join(run, "runs/next"), "b\n");
   expect(await at.over("b")).toEqual({ text: "The person stopped it. It had not begun.", isError: true });
+  // and just as it begins: its name is through, and nobody is beside it yet
+  mkdirSync(join(run, "runs/d"));
+  writeFileSync(of("d", "command"), `cd '${home.replace("'", "'\\''")}'; echo d > b`);
+  writeFileSync(of("d", "seconds"), "9");
+  writeFileSync(of("d", "stop"), "");
+  appendFileSync(join(run, "runs/next"), "d\n");
+  expect(await at.over("d")).toEqual({ text: "The person stopped it.", isError: true });
   // nobody waits for this one, as while no Ovis is there
   at.begin("c", "echo $$ > last; sleep 60", home, 1_000);
   await until(() => pidIn("last") > 0);
@@ -76,6 +83,15 @@ runs("ends a command with the shell of its terminal, and says that nobody knows 
   expect(await at.over("b")).toMatchObject({ isError: true });
   expect([existsSync(join(home, "b")), await new Runs(join(run, "none")).over("c")]).toEqual([false, { text: "It was not begun, as Ovis ended or something failed just then.", isError: true }]);
 }, 30_000);
+
+runs("says that nobody knows where who was beside a command is gone, and waits no longer", async () => {
+  const { home, at, of } = await there(), pid = join(home, "pid");
+  at.begin("a", "echo $$ > pid; sleep 60", home);
+  await until(() => existsSync(pid) && readFileSync(pid, "utf8") !== "");
+  process.kill(Number(readFileSync(of("a", "beside"), "utf8")), "SIGKILL");
+  expect(await at.over("a")).toMatchObject({ isError: true, text: expect.stringMatching(/^Nobody knows how it ended/) });
+  process.kill(-Number(readFileSync(of("a", "group"), "utf8")), "SIGKILL");
+}, 20_000);
 
 runs("tells the end of what is long, and ends one that says too much", async () => {
   const { home, at } = await there();
