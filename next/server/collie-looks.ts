@@ -21,7 +21,8 @@ export const LOOKS = [
   { name: "search", description: "Looks for words, just as they are written, in the text files of a folder and of all below it.", inputSchema: { type: "object", additionalProperties: false, required: ["path", "words"], properties: { path: PATH, words: { type: "string" }, files: { type: "string", description: "Only in files that are called so, such as *.md" } } } },
 ] as const;
 
-const NO = "This is not there, or it is closed to you. Look for no way around that.";
+/** The same of all, so that nobody learns what is there. */
+const NO = "This is not there, it is no text or too large, or it is closed to you. Look for no way around that.";
 /** The file as it is, whatever comes in its place meanwhile: it is judged by where the opened one lies. */
 async function opened(place: string, closed: readonly string[]): Promise<{ file: FileHandle; text: string } | null> {
   const file = await open(place, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(() => null);
@@ -63,7 +64,7 @@ export async function look(tool: string, input: unknown, closed: readonly string
   }
   if (tool === "read") {
     const { from = 1, lines = MOST_LINES } = given.data as z.infer<typeof GIVEN.read>, text = await textOf(place, closed);
-    if (text === null) throw new Error(`${NO} Or it is no text.`);
+    if (text === null) throw new Error(NO);
     const all = text.replace(/\n$/, "").split("\n"), some = all.slice(from - 1, from - 1 + Math.min(lines, MOST_LINES)).map((line, at) => `${from + at}\t${short(line)}`);
     return `${told(some, "… cut here: read the rest by from")}${from - 1 + some.length < all.length ? `\n(${all.length} lines in all)` : ""}`;
   }
