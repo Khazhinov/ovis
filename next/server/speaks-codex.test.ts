@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from "bun:test";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Channel } from "./channel.ts";
 import { collieFolder, runtimeFor, until } from "./collie.fixture.ts";
@@ -257,6 +257,7 @@ runs("goes over to another agent with a new conversation and the same notes, and
   program.ends();
   writeFileSync(record, "{}\n");
   program.notes({ run: undefined, allows: "small", session: "one", record, title: "First" });
+  mkdirSync(program.home);
   writeFileSync(notes, "Herbs\n");
   const anew = (): Channel => { const channel = new Channel(runtimeFor(program), program.place); open.push(() => channel.close()); return channel; }, channel = anew();
   expect(channel.program.id).toBe("claude");

@@ -582,7 +582,7 @@ runs("goes on with the first one alone where the list cannot be read, and change
   // what the other one runs in stays out of Work, and somebody's own that is only called like it stands there
   const { collies } = anew(runtimeOf([first.called(), first.home], [other.called(), other.home], ["Collie deadbeef", "/shop"])), { panes, workspaces } = await collies.runtime.read();
   expect(workspaces.map(({ name }) => name)).toEqual(["Collie deadbeef"]);
-  expect(panes.filter(({ id }) => isCollie(id)).map(({ id, collie }) => [id, collie])).toEqual([[COLLIE, { unread: true }]]);
+  expect(panes.filter(({ id }) => isCollie(id)).map(({ id, collie }) => [id, collie])).toEqual([[COLLIE, { agent: "claude", unread: true }]]);
   await expect(collies.make({ request: "two", name: "Blog", about: "", face: "tan" })).rejects.toThrow();
   expect(() => collies.change(COLLIE, { name: "Bori", about: "", face: "tan" })).toThrow();
   expect(readFileSync(list, "utf8")).toBe("{");
