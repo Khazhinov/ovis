@@ -52,7 +52,7 @@ runs("tells nothing of what is asked about each time, or of what hides another c
 runs("allows files of a folder and below it, by the path that the card says, and none that agents or git go by", () => {
   const { root, home, shop } = there(), of = (path: string) => suchOf("Write", { file_path: path, content: "x" }, home, [join(root, "closed")]);
   expect(of(join(shop, "a.md"))).toEqual([{ of: "files", folder: shop }]);
-  for (const path of [join(shop, "away/a"), join(shop, "../shop/a"), "a.md", join(shop, ".env"), join(shop, ".git/config"), join(shop, "CLAUDE.md"), join(root, "closed/a"), join(shop, "none/a"), "/a", "/tmp/a"]) expect([path, of(path)]).toEqual([path, null]);
+  for (const path of [join(shop, "away/a"), `${shop}/../shop/a`, "a.md", join(shop, ".env"), join(shop, ".git/config"), join(shop, "CLAUDE.md"), join(root, "closed/a"), join(shop, "none/a"), "/a", "/tmp/a"]) expect([path, of(path)]).toEqual([path, null]);
 });
 
 runs("holds in its folder and below it, for the same program with the same thing to do, and for a joined command as a whole alone", () => {

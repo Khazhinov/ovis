@@ -100,14 +100,15 @@ export function suchOf(tool: string, input: Record<string, unknown>, home: strin
     if (folder === null) return null;
     let its = words, at = folder;
     if (its[0] === "git" && its[1] === "-C" && its[2] !== undefined) { const there = placeOf(resolve(folder, its[2])); if (there === null) return null; [its, at] = [["git", ...its.slice(3)], there]; }
-    // what only looks goes by itself as it is
-    if (plainly(its.map((word) => `'${word.replaceAll("'", "'\\''")}'`).join(" "), isClosed) !== null || (after === "|" && /^(?:head|tail|wc|cat|sort|uniq|grep|tr|cut)$/.test(its[0]!) && doesOf(its, at) !== null)) continue;
+    // what only looks goes by itself as it is, at the places that it means here
+    const meant = /^(?:ls|stat|du)$/.test(its[0]!) ? [its[0]!, ...its.slice(1).filter((word) => word.startsWith("-")), ...its.slice(1).some((word) => !word.startsWith("-")) ? its.slice(1).filter((word) => !word.startsWith("-")).map((word) => resolve(at, word)) : [at]] : its;
+    if (plainly(meant.map((word) => `'${word.replaceAll("'", "'\\''")}'`).join(" "), isClosed) !== null || (after === "|" && /^(?:head|tail|wc|cat|sort|uniq|grep|tr|cut)$/.test(its[0]!) && doesOf(its, at) !== null)) continue;
     const does = isTooWide(at) ? null : doesOf(its, at);
     if (does === null) return null;
     all.push({ of: "command", folder: at, does });
   }
   // after a `cd` that may not have happened nothing is certain
-  return parts && !parts.some(({ after, words }, i) => words[0] === "cd" && parts[i + 1] && parts[i + 1]!.after !== "&&") && all.length > 0 ? all.filter((one, i) => all.findIndex((other) => same(one, other)) === i) : null;
+  return parts && !parts.some(({ words }, i) => words[0] === "cd" && parts[i + 1] && parts[i + 1]!.after !== "&&") && all.length > 0 ? all.filter((one, i) => all.findIndex((other) => same(one, other)) === i) : null;
 }
 const same = (one: Such, other: Such): boolean => one.of === other.of && one.folder === other.folder && (one.of === "files" || one.does === (other as typeof one).does);
 /** Whether all of it was allowed, in its folder or one above. */
