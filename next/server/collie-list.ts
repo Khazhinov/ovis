@@ -1,13 +1,10 @@
 import { lstatSync, readFileSync } from "node:fs";
 import * as z from "zod/mini";
-import { COLLIE } from "../protocol/v1.ts";
+import { COLLIE, CollieAbout as About, type NewCollie } from "../protocol/v1.ts";
 import { writePrivate } from "./private.ts";
 
-/** What a person says of one: its name in one line, what it is for, and which of the drawn faces it has. */
-export const About = z.object({ name: z.string().check(z.trim(), z.minLength(1), z.maxLength(40), z.regex(/^\P{Cc}+$/u)), about: z.string().check(z.trim(), z.maxLength(500)), face: z.string().check(z.regex(/^[a-z]{1,20}$/)) });
-export type About = z.infer<typeof About>;
-/** `made`: its folders may be missing yet. `away`: it was put away, and its program may still run. */
-const Row = z.extend(About, { id: z.string().check(z.regex(/^collie-[0-9a-f]{8}$/)), at: z.number(), state: z.enum(["made", "there", "away"]) });
+/** `made`: its folders may be missing yet. `away`: it was put away, and its program may still run; `gone`: that has ended. `request`: what it was made for, which makes no second one. */
+const Row = z.extend(About, { id: z.string().check(z.regex(/^collie-[0-9a-f]{8}$/)), at: z.number(), state: z.enum(["made", "there", "away", "gone"]), request: z.string() });
 export type Row = z.infer<typeof Row>;
 const Kept = z.object({ first: z.optional(About), others: z.array(Row).check(z.refine((rows) => new Set(rows.map(({ id }) => id)).size === rows.length)) });
 
@@ -30,10 +27,12 @@ export class CollieList {
   about(id: string): About | undefined { return id === COLLIE ? this.#known.first : this.#known.others.find((row) => row.id === id); }
 
   /** Each throws where it cannot be written down, and then all is as it was. */
-  add(about: About, isFree: (id: string) => boolean): Row {
+  add({ name, about, face, request }: NewCollie, isFree: (id: string) => boolean): Row {
+    const known = this.#known.others.find((row) => row.request === request);
+    if (known) return known;
     let id: string;
     do id = `${COLLIE}-${crypto.randomUUID().slice(0, 8)}`; while (this.about(id) || !isFree(id));
-    const row: Row = { ...about, id, at: Date.now(), state: "made" };
+    const row: Row = { name, about, face, request, id, at: Date.now(), state: "made" };
     this.#write({ ...this.#known, others: [...this.#known.others, row] });
     return row;
   }
@@ -42,6 +41,8 @@ export class CollieList {
     this.#put(id, about);
   }
   turn(id: string, state: Row["state"]): void { this.#put(id, { state }); }
+  /** One whose folders could not be made. */
+  drop(id: string): void { this.#write({ ...this.#known, others: this.#known.others.filter((row) => row.id !== id) }); }
 
   #put(id: string, more: Partial<Row>): void {
     if (!this.about(id)) throw new Error(`There is no ${id}`);

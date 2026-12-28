@@ -1,10 +1,12 @@
 import { afterEach, expect, it } from "bun:test";
-import { appendFileSync, chmodSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { COLLIE } from "../protocol/v1.ts";
-import { Collies } from "./collie.ts";
-import { collieFolder, runtimeOf, until } from "./collie.fixture.ts";
+import { COLLIE, isCollie } from "../protocol/v1.ts";
+import { Collies, type Others } from "./collie.ts";
+import { collieFolder, runtimeFor, runtimeOf, until } from "./collie.fixture.ts";
+import { createNext } from "./index.ts";
 import { Receipts } from "./receipts.ts";
+import type { Runtime } from "./runtime.ts";
 import { Turns } from "./turns.ts";
 
 // it runs in a pipe with a name, which Windows has otherwise
@@ -474,3 +476,126 @@ runs("does nothing for a device that has no access any more", async () => {
   expect(await talk.answer(COLLIE, { request: "one", question: id, options: ["yes"], text: null }, access)).toMatchObject({ result: "refused" });
   expect((await question())?.id).toBe(id);
 });
+
+/** The first Collie and another one beside it, each with a program of its own that is the test itself. */
+function two() {
+  const first = collieFolder(), other = collieFolder(), id = "collie-0b0b0b0b", list = join(first.folder, "collies.json");
+  // each start has a mark of its own
+  other.ends();
+  other.notes({ run: "0b0b0b0b" });
+  other.begins();
+  // as they are started: with the home of the other one closed
+  for (const [one, its] of [[first, other], [other, first]] as const) writeFileSync(join(one.run(), "settings.json"), JSON.stringify({ permissions: { deny: [`Read(/${its.home}/**)`] } }));
+  const others: Others = { list, home: (of) => of === id ? other.home : join(first.home, "..", of), make: () => ({ folder: other.folder, home: other.home }) };
+  const row = { id, name: "Shop", about: "Orders and refunds", face: "tan", at: 1, state: "there", request: "one" };
+  writeFileSync(list, JSON.stringify({ others: [row] }));
+  const anew = (runtime: Runtime = runtimeOf([first.called(), first.home], [other.called(), other.home])) => { const collies = new Collies(runtime, first.place, () => {}, others); open.push(() => collies.stop()); return { collies, talk: collies.talk(collies.runtime, collies.questions, collies.chats, new Receipts(null), new Turns()) }; };
+  open.push(first.clear, other.clear);
+  return { first, other, id, list, row, anew, kept: () => JSON.parse(readFileSync(list, "utf8")).others };
+}
+
+runs("says what is meant for one Collie to that one alone: words, an answer, Stop and what it may do, also after a restart", async () => {
+  const { first, other, id, anew } = two(), { collies, talk } = anew(), statusOf = async (of: Collies) => (await of.runtime.read()).panes.map(({ id, status }) => [id, status]);
+  expect((await collies.runtime.read()).panes.map(({ id, given, collie }) => [id, given, collie?.about])).toEqual([[COLLIE, "Collie", undefined], [id, "Shop", "Orders and refunds"]]);
+  expect(await talk.message(id, { request: "say", text: "Count the orders", files: [] })).toMatchObject({ result: "delivered" });
+  expect(await other.hears(1)).toMatchObject([{ message: { content: "Count the orders" } }]);
+  other.says(other.asks("a", "Bash", { command: "rm a" }));
+  first.says(first.asks("a", "Bash", { command: "rm b" }));
+  await until(async () => (await statusOf(collies)).every(([, status]) => status === "blocked"));
+  await collies.stop();
+  const next = anew(), asked = (of: string) => next.collies.questions.look(of).then((look) => look!.question!);
+  expect([(await asked(COLLIE)).about, (await asked(id)).about]).toEqual(["rm b", "rm a"]);
+  // a question of the one is none of the other
+  expect(await next.talk.answer(COLLIE, { request: "wrong", question: (await asked(id)).id, options: ["yes"], text: null })).toMatchObject({ result: "gone" });
+  expect(await next.talk.answer(id, { request: "no", question: (await asked(id)).id, options: ["no"], text: null })).toMatchObject({ result: "delivered" });
+  expect(await other.hears(1)).toMatchObject([{ response: { request_id: "a", response: { behavior: "deny" } } }]);
+  expect(await next.talk.allow(id, { request: "all", allows: "all", turn: (await next.collies.runtime.read()).panes.find((pane) => pane.id === id)!.allows!.turn })).toMatchObject({ result: "delivered" });
+  expect((await next.collies.runtime.read()).panes.map(({ allows }) => allows!.now)).toEqual(["small", "all"]);
+  // the first one was told nothing of all that
+  expect(await asked(COLLIE)).toMatchObject({ about: "rm b" });
+  await expect(first.hears(1)).rejects.toThrow("Only 0 of 1");
+}, 20_000);
+
+runs("asks before it looks where the notes of another Collie are, whatever it may do by itself", async () => {
+  const { first, other, id, anew } = two(), { collies } = anew();
+  other.notes({ allows: "all" });
+  await collies.stop();
+  const next = anew().collies, about = async (of: string) => (await next.questions.look(of))!.question?.about ?? null;
+  other.says(other.asks("near", "Bash", { command: `cat ${other.home}/MEMORY.md` }));
+  expect(await other.hears(1)).toMatchObject([{ response: { request_id: "near", response: { behavior: "allow" } } }]);
+  other.says(other.asks("far", "Bash", { command: `cat ${first.home}/MEMORY.md` }));
+  await until(async () => await about(id) === `cat ${first.home}/MEMORY.md`);
+}, 10_000);
+
+runs("starts one anew with its next message where it began before there was another whose notes it may read", async () => {
+  const { first, other, id, anew } = two(), own = runtimeFor(other);
+  own.workspaces.push([first.called(), first.home], [other.called(), other.home]);
+  writeFileSync(join(other.run(), "settings.json"), JSON.stringify({ permissions: { deny: [] } }));
+  const { collies, talk } = anew(own);
+  expect(await talk.message(id, { request: "say", text: "Count the orders", files: [] })).toMatchObject({ result: "delivered" });
+  expect(own.did.map((change) => change.do)).toEqual(["close_workspace", "new_workspace"]);
+  expect(readFileSync(join(other.run(), "settings.json"), "utf8")).toContain(`Read(/${first.home}/**)`);
+  // the first one is as it was
+  expect((await collies.runtime.read()).panes.map(({ id }) => id)).toEqual([COLLIE, id]);
+}, 20_000);
+
+runs("puts one away only at rest, ends its program and leaves all it wrote, and an Ovis that starts anew knows", async () => {
+  const { first, other, id, anew, kept } = two(), spaces: [string, string][] = [[first.called(), first.home], [other.called(), other.home]], own = runtimeFor(other);
+  own.workspaces.push(...spaces);
+  const { collies } = anew(own), panes = async (of = collies) => (await of.runtime.read()).panes.map(({ id }) => id), of = async () => (await collies.runtime.state(id))!.status;
+  other.says({ type: "system", subtype: "init", session_id: "one" });
+  await until(async () => await of() === "working");
+  expect(await collies.putAway(id)).toBe("working");
+  other.says(other.asks("a", "Bash", { command: "rm a" }));
+  await until(async () => await of() === "blocked");
+  expect([await collies.putAway(id), kept()[0].state]).toEqual(["question", "there"]);
+  other.says({ type: "result", subtype: "success" });
+  await until(async () => await of() === "done");
+  expect(await collies.putAway(id)).toEqual({ id, name: "Shop", folder: other.home });
+  expect([await panes(), kept()[0].state, existsSync(other.home), own.workspaces]).toEqual([[COLLIE], "gone", true, [spaces[0]!]]);
+  expect(collies.away).toEqual([{ id, name: "Shop", folder: other.home }]);
+  await expect(collies.putAway(COLLIE)).rejects.toThrow();
+  await collies.stop();
+  const next = anew(own).collies;
+  expect([await panes(next), next.away.length]).toEqual([[COLLIE], 1]);
+}, 20_000);
+
+runs("ends one that an Ovis before it had put away and not ended yet, and finishes one that was only made", async () => {
+  for (const state of ["away", "made"]) {
+    const { first, other, id, list, row, anew, kept } = two(), own = runtimeFor(other);
+    own.workspaces.push([first.called(), first.home], [other.called(), other.home]);
+    writeFileSync(list, JSON.stringify({ others: [{ ...row, state }] }));
+    const { collies } = anew(own), read = () => collies.runtime.read();
+    expect((await read()).workspaces).toEqual([]);
+    await until(() => kept()[0].state === (state === "away" ? "gone" : "there"));
+    expect((await read()).panes.map(({ id }) => id)).toEqual(state === "away" ? [COLLIE] : [COLLIE, id]);
+  }
+}, 20_000);
+
+runs("goes on with the first one alone where the list cannot be read, and changes nothing of it then", async () => {
+  const { list, anew } = two();
+  writeFileSync(list, "{");
+  const { collies } = anew(), { panes } = await collies.runtime.read();
+  expect(panes.map(({ id, collie }) => [id, collie])).toEqual([[COLLIE, { unread: true }]]);
+  expect(() => collies.make({ request: "two", name: "Blog", about: "", face: "tan" })).toThrow();
+  expect(() => collies.change(COLLIE, { name: "Bori", about: "", face: "tan" })).toThrow();
+  expect(readFileSync(list, "utf8")).toBe("{");
+});
+
+runs("makes one for a request and no second one, over the address too, and says where one is not there any more", async () => {
+  const { id, list, anew, kept } = two();
+  writeFileSync(list, JSON.stringify({ others: [] }));
+  const { collies } = anew(), next = createNext(collies.runtime, null, null, collies.chats, collies.questions, undefined, collies);
+  open.push(() => next.stop());
+  const post = async (path: string, body: object, types = true) => { const answer = (await next.fetch(new Request(`http://pc/v1/${path}`, { method: "POST", body: JSON.stringify(body) }), undefined, null, types))!; return [answer.status, await answer.json() as { pane?: string }] as const; };
+  const shop = { request: crypto.randomUUID(), name: "Shop", about: "Orders\nand refunds", face: "tan" };
+  expect((await post("collies", shop, false))[0]).toBe(403);
+  expect((await post("collies", { ...shop, name: "a\nb" }))[0]).toBe(400);
+  const [status, { pane }] = await post("collies", shop);
+  expect([status, (await post("collies", shop))[1].pane, kept().length, isCollie(pane!)]).toEqual([200, pane, 1, true]);
+  expect((await post(`collies/${pane}`, { name: "Blog", about: "", face: "grey" }))[0]).toBe(200);
+  expect((await collies.runtime.read()).panes.find((one) => one.id === pane)).toMatchObject({ given: "Blog", collie: { face: "grey" } });
+  expect((await post(`collies/${COLLIE}/gone`, {}))[0]).toBe(400);
+  // never taken for a pane of Work
+  for (const path of [`panes/${id}/message`, `panes/${id}/stop`, `collies/${id}`, `collies/${id}/gone`]) expect(await post(path, { request: crypto.randomUUID(), text: "Hello", files: [] })).toMatchObject([404, { error: { code: "gone" } }]);
+}, 10_000);

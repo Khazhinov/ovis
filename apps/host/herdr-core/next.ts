@@ -35,9 +35,12 @@ export function collieOn(own: Runtime, stateDir: string, kept: readonly string[]
   if (process.env["OVIS_COLLIE"] !== "1" || process.platform === "win32") return null;
   let leave: (() => void) | undefined;
   try {
-    const folder = stateSubfolder(stateDir, "collie");
+    const folder = stateSubfolder(stateDir, "collie"), homes = `${basename(stateDir)}-collies`;
     leave = holdFolderForLife(folder);
-    return new Collies(own, { folder, home: stateSubfolder(dirname(stateDir), `${basename(stateDir)}-collie`), closed: [stateDir, ...kept], born: processStartIdentity }, leave);
+    return new Collies(own, { folder, home: stateSubfolder(dirname(stateDir), `${basename(stateDir)}-collie`), closed: [stateDir, ...kept], born: processStartIdentity }, leave, {
+      list: join(folder, "collies.json"), home: (id) => join(dirname(stateDir), homes, id),
+      make: (id) => ({ folder: stateSubfolder(stateSubfolder(stateDir, "collies"), id), home: stateSubfolder(stateSubfolder(dirname(stateDir), homes), id) }),
+    });
   } catch (error) {
     leave?.();
     console.error(`Ovis runs without Collie: ${error instanceof OwnerGuardBusy ? "another one that runs on the same state folder has it" : error instanceof Error ? error.message : String(error)}`);
