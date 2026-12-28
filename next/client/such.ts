@@ -8,16 +8,19 @@ export const WORDS = {
   ko: { other: "이 버전의 Ovis가 이름을 모르는 일", looks: "명령으로 파일 살펴보기 (키가 있는 곳은 빼고)", such: "이 대화에서는 이런 일 계속 허용", files: "파일 고치기", inside: (folder: string, what: string) => `${folder} 폴더와 그 아래에서: ${what}`, short: (what: string, folder: string) => `${what} · ${folder} 폴더`, back: "거두기", all: "모두 거두기" },
 }[language];
 
+/** What a program is to do; a file that it runs is told by its place in the folder. */
+const doesOf = ({ does = "", folder }: Such): string => does.replaceAll(`${folder}/`, does.startsWith(folder) ? "./" : "");
 /** What is allowed with these, each folder by itself, as a person reads it before they allow it. */
 export function insideOf(all: readonly Such[]): string {
   const within = all.filter(({ of }) => of === "files" || of === "command"), folders = [...new Set(within.map(({ folder }) => folder))];
-  return [...(["looks", "other"] as const).flatMap((kind) => all.some(({ of }) => of === kind) ? [WORDS[kind]] : []), ...folders.map((folder) => WORDS.inside(folder, within.filter((one) => one.folder === folder).map(({ of, does }) => of === "files" ? WORDS.files : does ?? "").join(", ")))].join("\n");
+  return [...(["looks", "other"] as const).flatMap((kind) => all.some(({ of }) => of === kind) ? [WORDS[kind]] : []), ...folders.map((folder) => WORDS.inside(folder, within.filter((one) => one.folder === folder).map((one) => one.of === "files" ? WORDS.files : doesOf(one)).join(", ")))].join("\n");
 }
 /** One of them in a line, which says first what it is. Of folders that are called the same so much of the way is told that one knows them apart. */
-export function shortOf({ of, does, folder }: Such, all: readonly Such[]): string {
+export function shortOf(one: Such, all: readonly Such[]): string {
+  const { of, folder } = one;
   if (of === "looks" || of === "other") return WORDS[of];
-  const names = folder.split("/").filter(Boolean), end = (n: number): string => names.slice(-n).join("/"), others = all.filter((one) => one.folder !== folder).map((one) => `/${one.folder}`);
+  const names = folder.split("/").filter(Boolean), end = (n: number): string => names.slice(-n).join("/"), others = all.filter((other) => other.folder !== folder).map((other) => `/${other.folder}`);
   let n = 1;
-  while (n < names.length && others.some((one) => one.endsWith(`/${end(n)}`))) n += 1;
-  return WORDS.short(of === "files" ? WORDS.files : does ?? "", end(n) || folder);
+  while (n < names.length && others.some((other) => other.endsWith(`/${end(n)}`))) n += 1;
+  return WORDS.short(of === "files" ? WORDS.files : doesOf(one), end(n) || folder);
 }

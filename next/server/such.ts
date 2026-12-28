@@ -13,14 +13,8 @@ import { opens, placeOf, shut } from "./allows.ts";
 export type { Such };
 
 const words = (text: string): Set<string> => new Set(text.split(/\s+/));
-/** Each time anew, as a yes to one says nothing of the next: what sends or publishes, signs in, pays, has other rights, reaches other PCs, brings programs for all of the PC, or ends what somebody else runs. */
-const ASKED = words(`sudo doas su pkexec ssh scp sftp rsync curl wget nc ncat socat telnet ftp lftp mosh ssh-copy-id sshfs rclone aria2c http https xh gh glab hub aws gcloud gsutil az azcopy s3cmd mc b2 kubectl helm terraform pulumi ansible ansible-playbook vercel netlify wrangler fly flyctl heroku firebase railway supabase
-  serverless sls sam cdk eb doctl hcloud surge ngrok cloudflared tailscale wg restic borg stripe paypal twilio op pass security gpg keyctl secret-tool pwsafe bw lpass vault doppler sops age gopass kwallet-query certutil mail mailx mutt sendmail swaks chown chgrp install setfacl ssh-keygen ssh-add ssh-agent docker podman nerdctl systemctl launchctl service crontab at
-  batch kill pkill killall dd mkfs mount umount shutdown reboot halt open xdg-open osascript claude codex agy gemini omo tmux screen herdr herdr-core ovis psql mysql mongosh redis-cli brew apt apt-get dnf yum pacman snap flatpak conda pip pip3 pipx gem rustup ln shred truncate patch tar unzip bsdtar cpio 7z rm rmdir unlink`);
-/** These run another command, or change what the next ones mean: what that is nobody reads here. */
-const HIDES = words(`if then else elif fi for while until do done case esac select in function coproc repeat foreach end noglob nocorrect hash enable type autoload zmodload emulate disown jobs fg bg wait exit return break continue shift read mapfile printenv sh bash zsh fish dash ksh csh tcsh eval exec source . env xargs nohup time timeout nice ionice setsid watch
-  parallel command builtin trap alias unalias export set unset shopt script expect awk gawk mawk busybox perl ruby php lua pwsh powershell cmd find fd entr direnv nix nix-shell chroot unshare strace gdb cd pushd popd git`);
-const SENT = /(?:^|[^a-z])(?:push|publish|unpublish|deploy|release|ship|upload|submit|login|logout|adduser|whoami|token|pay|payments?|charge|transfer|buy|checkout-session|send|mail|post|tweet|sync|copy|secrets?|credentials?|auth|exec|dlx|x|remote|connect|tunnel|destroy)(?:$|[^a-z])/i;
+/** A script or a task that is called so sends, publishes, signs in or pays: it is asked about each time, as a yes to one says nothing of the next. */
+const SENT = /(?:^|[^a-z])(?:push|publish|unpublish|deploy|release|ship|upload|submit|login|logout|adduser|whoami|token|pay|payments?|charge|transfer|buy|send|mail|post|tweet|sync|copy|secrets?|credentials?|auth|exec|dlx|x|remote|connect|tunnel|destroy|delete|remove|drop|reset|purge|wipe|prune|migrate|seed|clean|clobber|uninstall)(?:$|[^a-z])/i;
 const isSent = (text: string): boolean => SENT.test(text.replace(/([a-z])([A-Z])/g, "$1-$2"));
 
 /** A word as its program gets it. */
@@ -32,7 +26,8 @@ const PIECE = /[ \t]*(?:(&&|;)|((?:'[^'\0]*'|"(?:[^"$`\\!\0]|\\["\\$`])*"|[\p{L}
 
 /** The plain commands in this one, joined by `&&` or `;` alone, each with its words. Null for each other shape. */
 export function partsOf(command: string): Part[] | null {
-  const text = command.trim(), parts: Part[] = [];
+  // no other blank is one to a shell
+  const text = command.replace(/^[ \t]+|[ \t]+$/g, ""), parts: Part[] = [];
   if (text.length > MOST_LETTERS) return null;
   let part: Part = { words: [], after: "" };
   PIECE.lastIndex = 0;
@@ -80,7 +75,7 @@ const isGuide = (path: string): boolean => GUIDES.test(path.replace(/(?:^|\/)\.{
 /** They tell what is in files and change nothing, by these options alone. */
 const LOOKS: Readonly<Record<string, RegExp>> = {
   cat: /^-[nbsAETetuv]+$/, nl: /^-(?:ba|w\d+)$/, head: /^-(?:[ncq]?\d*|c)$/, tail: /^-(?:[ncq]?\+?\d*)$/, wc: /^-[lwcmL]+$/, cut: /^-(?:[dfcs].*)$/, sort: /^-(?:[nrufhVbg]+|k[\d.,nrh]*|t.?)$/, uniq: /^-[cdiu]+$/, tr: /^-[cdsC]+$/,
-  grep: /^(?:-[niEFGvlLcowhHsqxaPrABCme]+\d*|--(?:include|exclude|exclude-dir)=[^/]+|--color=never|--)$/, rg: /^(?:-[niNlcwFSsvoHIxPABCmetgT]+\d*|--(?:files|no-heading|line-number|type=\w+|glob=[^/]+|color=never|files-with-matches|count|stats|sort=path)|--)$/, sed: /^-[nEr]+$/,
+  grep: /^(?:-[niEFGvlLcowhHsqxaPrABCme]+\d*|--(?:include|exclude|exclude-dir)=[^/]+|--color=never|--)$/, rg: /^(?:-[niNlcwFSsvoHIxPABCmetgT]+\d*|--(?:files|no-heading|line-number|type=\w+|glob=[^/]+|color=never|files-with-matches|count|stats|sort=path)|--)$/, sed: /^-(?:[nEr]+|e)$/,
   ls: /^-[1aAlhtrSRdFinpG]+$/, stat: /^(?:-[cf].*|-L)$/, du: /^-(?:[hskcm]+|d\d+)$/, diff: /^(?:-[uqNwbBiy]+\d*|--(?:brief|color=never))$/, cmp: /^-[ls]$/, jq: /^-[rcsenjSM]+$/, md5sum: /^$/, sha256sum: /^$/, shasum: /^-a$/, strings: /^-n?\d*$/, file: /^-b$/,
   echo: /^/, printf: /^(?!-)/, basename: /^$/, dirname: /^$/, realpath: /^$/, readlink: /^-f$/, pwd: /^$/, date: /^-u$/, true: /^$/, false: /^$/, test: /^-[a-zA-Z]$|^-(?:eq|ne|lt|gt|le|ge)$/, which: /^$/, seq: /^$/, sleep: /^$/,
 };
@@ -133,92 +128,102 @@ function isLook(program: string, args: readonly Word[], folder: string, isClosed
   return true;
 }
 /** They make, move and change files, by these options alone. */
-const CHANGES: Readonly<Record<string, RegExp>> = { mkdir: /^-[pv]+$/, touch: /^$/, cp: /^-[rRpvn]+$/, mv: /^-[nv]+$/, rm: /^-v$/, sed: /^(?:-[nEr]*i(?:\.bak)?|-[nEr]+|-e)$/ };
+const CHANGES: Readonly<Record<string, RegExp>> = { mkdir: /^-[pv]+$/, touch: /^$/, cp: /^-[rRpvn]+$/, mv: /^-[nv]+$/, sed: /^(?:-[nEr]*i(?:\.bak)?|-[nEr]+|-e)$/ };
 
-/** Programs whose first word says what they do, and the words that are known of them; any other is asked about. */
-const VERBS = words("npm pnpm yarn bun deno cargo go uv poetry dotnet swift composer bundle flutter dart hatch rye pdm");
-const DOES = words("test t build b check clippy lint format fmt vet doc docs bench tree list ls why outdated run run-script start dev typecheck type-check analyze clean install i add ci get remove uninstall coverage unit e2e watch preview generate");
-/** They look over, build or test what is in the folder, whatever is said to them. */
-const TOOLS = words("tsc tsgo eslint prettier biome oxlint oxfmt stylelint vite vitest jest mocha ava webpack rollup esbuild tsup next astro svelte-check vue-tsc knip markdownlint pytest ruff mypy black isort flake8 pyright pylint gofmt rustfmt rustc shellcheck shfmt clang-format clang-tidy cmake ctest ninja cspell size-limit");
-/** Of these each word is one more thing to do. */
-const TASKS = words("gradle gradlew mvn turbo nx just task mix make gmake");
-/** They run a file that is named to them. */
-const FILES = words("node bun deno python python3 tsx ts-node");
-/** They bring what others made into the folder: another one is another thing. */
-const FETCHES = words("install i add ci get tap download");
-/** What Python has, or people add to it, to test and to look over a program. */
-const MODULES = words("pytest unittest mypy ruff black flake8 isort pylint pyright compileall json.tool venv");
-/** Of git what it does in this repository alone, and what its options may not begin to say: those are taken shortened too. */
-const GIT = words("add branch checkout cherry-pick commit fetch merge mv pull rebase restore revert rm stash switch tag worktree status log diff show grep ls-files rev-parse blame shortlog describe merge-base cat-file ls-tree rev-list name-rev diff-tree check-ignore");
-const GIT_NOT = ["--exec", "--interactive", "--upload-pack", "--receive-pack", "--config", "--ext-diff", "--textconv", "--filters", "--open-files-in-pager", "--output", "--template", "--gpg-sign", "--force", "--mirror", "--hard", "--recurse-submodules", "--no-index", "--git-dir", "--work-tree", "--strategy", "--edit", "--patch", "--prune", "--delete", "--unsafe-paths", "--directory", "--trailer", "--file", "--pathspec-from-file", "--rebase-merges", "--autosquash", "--cleanup"];
-/** What tells of a repository no more than names, numbers and what somebody wrote with a commit. */
-const GIT_LOOKS: Readonly<Record<string, RegExp>> = {
-  status: /^(?:-[sbu]+|--(?:short|branch|porcelain(?:=v[12])?|untracked-files=\w+))$/, "ls-files": /^(?:-[mdocs]+|--(?:others|exclude-standard|modified|cached|deleted))$/, "rev-parse": /^(?:--(?:short(?:=\d+)?|abbrev-ref|show-toplevel|verify|is-inside-work-tree|show-prefix)|-q)$/, "merge-base": /^--is-ancestor$/, describe: /^--(?:tags|always|abbrev=\d+)$/, shortlog: /^-[sne]+$/,
-  log: /^(?:-\d+|-n\d*|--(?:oneline|stat|shortstat|numstat|name-only|name-status|graph|all|decorate|no-decorate|merges|no-merges|reverse|first-parent|follow|(?:max-count|since|until|after|before|author|grep|date|format|pretty)=.*)|--)$/, "rev-list": /^--(?:count|all|max-count=\d+)$/, "ls-tree": /^(?:-r|--name-only)$/, "check-ignore": /^-[vq]+$/,
-  // without one of these they print what is in the files, also of times before, where a key may have been
-  diff: /^(?:--(?:stat|shortstat|numstat|name-only|name-status|cached|staged|quiet)|--)$/, show: /^(?:--(?:stat|shortstat|numstat|name-only|name-status|oneline)|--)$/,
+/** By the words of its table: `verb`, the options that change nothing of what it is, and behind `:` those with which it is another thing and is called so. A `verb` of `-` is none. */
+type Table = Readonly<Record<string, string>>;
+const SCRIPT = "--silent|--if-present", INSTALL = "--ignore-scripts|--frozen-lockfile|--immutable|--lockfile-only|--package-lock-only|--prefer-offline|--no-audit|--no-fund|--silent";
+const NODE: Table = { test: `${SCRIPT}|--bail|--bail=\\d+|--coverage|--timeout=\\d+|--run|-t`, t: SCRIPT, run: SCRIPT, "run-script": SCRIPT, start: SCRIPT, install: INSTALL, i: INSTALL, ci: INSTALL, outdated: "--json", ls: "--depth=\\d+|--all", list: "--depth=\\d+|--all", why: "", ...Object.fromEntries(["build", "lint", "check", "format", "typecheck", "type-check", "dev"].map((script) => [script, SCRIPT])) };
+const CARGO = "--release|--all|--workspace|--all-targets|--all-features|--no-default-features|--features(?:=[\\w,/-]+)?|--features|-p|--package|--lib|--bins|--tests|--locked|--offline|--no-run|--no-deps|-q|--quiet|-v";
+/** What each program is known to do, and by which options. Any other word or option is asked about. */
+const PROGRAMS: Readonly<Record<string, Table>> = {
+  npm: NODE, pnpm: NODE, yarn: NODE, bun: NODE,
+  cargo: { test: CARGO, build: CARGO, check: CARGO, clippy: CARGO, bench: CARGO, doc: CARGO, run: CARGO, tree: "--depth|--duplicates|-d", fmt: "--all:--check" },
+  go: { test: "-v|-race|-short|-cover|-run|-run=\\S+|-count=\\d+|-timeout=\\w+", build: "-v|-race", vet: "", fmt: "" },
+  deno: { test: "", check: "", lint: "", fmt: ":--check" },
+  dotnet: { build: "-c|--no-restore", test: "-c|--no-build|--no-restore" }, swift: { build: "-c", test: "" }, flutter: { analyze: "", test: "" }, dart: { analyze: "", test: "" },
+  tsc: { "-": "--pretty|--build|-b|--incremental|--listFiles|-p|--project|--outDir|--rootDir|--strict|--skipLibCheck:--noEmit" }, tsgo: { "-": "--pretty|--build|-b|--incremental|-p|--project:--noEmit" },
+  eslint: { "-": "--max-warnings(?:=\\d+)?|--ext|--quiet|--cache:--fix" }, prettier: { "-": "--log-level:--check|-c|--write|-w|--list-different|-l" }, biome: { check: ":--write", lint: ":--write", format: ":--write" }, oxlint: { "-": "--quiet:--fix" }, oxfmt: { "-": ":--check" },
+  vitest: { "-": "--run|--coverage|-t", run: "--coverage|-t" }, jest: { "-": "--runInBand|-i|--coverage|-t" }, vite: { build: "" },
+  pytest: { "-": "-q|-qq|-x|-v|-vv|-s|-k|-m|--lf|--ff|--maxfail=\\d+|--tb=\\w+|--durations=\\d+" }, ruff: { check: ":--fix", format: ":--check|--diff" }, mypy: { "-": "--strict" }, pyright: { "-": "" }, black: { "-": "-q:--check|--diff" }, isort: { "-": "-q:--check|--check-only|--diff" },
+  gofmt: { "-": "-s:-l|-d|-w" }, rustfmt: { "-": ":--check" }, shellcheck: { "-": "-x" }, shfmt: { "-": "-i:-l|-d|-w" },
 };
+/** Of these each word is one more thing to do. */
+const TASKS = words("make gmake gradle gradlew mvn turbo nx just task mix");
+/** They run a file that is named to them: the yes is for that file. */
+const FILES = words("node bun deno python python3 tsx ts-node");
+/** What Python has, or people add to it, to test and to look over a program. */
+const MODULES = words("pytest mypy ruff black isort pyright");
+
+/** What git does in this repository alone, or with the remotes that are set up for it, and by which options. */
+const GIT: Table = {
+  add: "-A|--all|-u|-v|--", commit: "-m|-am|-a|--message|-q|--quiet|--amend|--no-edit|--allow-empty", branch: "-a|-r|-v|-vv|--all|--list|--show-current", switch: "-c|--create", checkout: "-b", restore: "--staged|--", stash: "-m|-u|--include-untracked", tag: "-l|--list|-a|-m",
+  fetch: "", pull: "", merge: "--no-ff|--ff-only|--no-edit|--abort", "cherry-pick": "--abort", revert: "--no-edit|--abort", rebase: "--abort", mv: "", rm: "--",
+  status: "-s|-sb|-b|-u|--short|--branch|--porcelain(?:=v[12])?|--untracked-files=\\w+", "ls-files": "-[mdocs]+|--others|--exclude-standard|--modified|--cached|--deleted", "rev-parse": "--short(?:=\\d+)?|--abbrev-ref|--show-toplevel|--verify|--is-inside-work-tree|--show-prefix|-q", "merge-base": "--is-ancestor", describe: "--tags|--always|--abbrev=\\d+", shortlog: "-[sne]+",
+  log: "-\\d+|-n|-n\\d+|--(?:oneline|stat|shortstat|numstat|name-only|name-status|graph|all|decorate|no-decorate|merges|no-merges|reverse|first-parent|follow|(?:max-count|since|until|after|before|author|grep|date|format|pretty)=[^]*)|--", "rev-list": "--count|--all|--max-count=\\d+", "ls-tree": "-r|--name-only", "check-ignore": "-[vq]+", worktree: "--porcelain",
+  // without one of these they print what is in the files, also of times before, where a key may have been
+  diff: "--stat|--shortstat|--numstat|--name-only|--name-status|--cached|--staged|--quiet|--", show: "--stat|--shortstat|--numstat|--name-only|--name-status|--oneline|--",
+};
+const GIT_LOOKS = words("status ls-files rev-parse merge-base describe shortlog log rev-list ls-tree check-ignore diff show");
+/** Whether an option is one of this list. */
+const isOf = (list: string, option: string): boolean => list !== "" && new RegExp(`^(?:${list})$`).test(option);
 
 /** What git does, in the words of `Such`. `looks` where that is all. */
 function gitDoes([, first, ...rest]: readonly Word[], folder: string, isClosed: Closed): string | null {
-  const verb = first?.text ?? "", args = rest.map(({ text }) => text);
-  if (!GIT.has(verb)) return null;
-  const isMessage = (i: number): boolean => verb === "commit" && /^-(?:a?m|-message)$/.test(args[i - 1] ?? "");
-  for (const [i, word] of rest.entries()) {
-    if (isMessage(i)) continue;
-    const { text } = word, [option = ""] = text.split("=");
-    if (isClosed(text) || isClosed(resolve(folder, text))) return null;
-    if (text.startsWith("--") && text !== "--" ? GIT_NOT.some((not) => not.startsWith(option) || option.startsWith(not)) : /^-[^-]*[OcxXSfFDCeEitp]/.test(text) && !(verb === "commit" && /^-a?m$/.test(text)) && !(verb === "grep" && /^-[niIlLwFEecvhH]+$/.test(text)) && !(["switch", "stash", "branch"].includes(verb) && text === "-c")) return null;
-    // a name with a colon is on another PC, but for what stands in a commit
-    if (/^[^/\s]+:/.test(text) && !["show", "cat-file", "diff", "log", "rev-parse", "blame"].includes(verb)) return null;
-    if (!text.startsWith("-") && !/^[\w@{}^~.-]+:/.test(text) && !staysIn(word, folder)) return null;
-    // what agents and git go by comes back only with a question
-    if (["checkout", "restore", "rm", "mv"].includes(verb) && isGuide(text)) return null;
+  const verb = first?.text ?? "", args = rest.map(({ text }) => text), options = args.filter((arg) => arg.startsWith("-")), has = (...all: string[]): boolean => all.some((one) => options.includes(one));
+  if (!Object.hasOwn(GIT, verb) || !options.every((option) => isOf(GIT[verb]!, option))) return null;
+  const isSaid = (i: number): boolean => ["commit", "tag", "stash"].includes(verb) && /^(?:-a?m|--message)$/.test(args[i - 1] ?? ""), named = rest.filter(({ text }, i) => !text.startsWith("-") && !isSaid(i));
+  // a name with a colon is a file of a commit, or on another PC
+  if (named.some((word) => isClosed(word.text) || isClosed(resolve(folder, word.text)) || !(/^[\w@{}^~./-]+:[^:]*$/.test(word.text) && GIT_LOOKS.has(verb) ? !/^[^:]*:\/\//.test(word.text) : !word.text.includes(":") && staysIn(word, folder)))) return null;
+  if (GIT_LOOKS.has(verb)) return (verb === "diff" || verb === "show") && !options.some((option) => /^--(?:\w*stat|name-only|name-status)$/.test(option)) ? null : "looks";
+  const names = named.map(({ text }) => text), isPlace = names.some((name) => isThere(resolve(folder, name)) || name === ".");
+  switch (verb) {
+    case "worktree": return names.length === 1 && names[0] === "list" ? "looks" : null;
+    // where nothing is said, or it is said in an editor, that is another program
+    case "commit": return has("-m", "-am", "--message", "--no-edit") && args.every((arg, i) => !/^(?:-a?m|--message)$/.test(arg) || args[i + 1] !== undefined) ? "git commit" : null;
+    case "tag": return has("-a") !== has("-m") && !has("-l", "--list") ? null : "git tag";
+    case "merge": return has("--no-edit", "--ff-only", "--abort") ? "git merge" : null;
+    case "revert": return has("--no-edit", "--abort") ? "git revert" : null;
+    // a branch: what is taken back of files is lost
+    case "checkout": case "switch": return isPlace || names.length !== 1 ? null : `git ${verb}`;
+    case "restore": return has("--staged") ? "git restore --staged" : null;
+    case "stash": return ["", "push", "pop", "apply", "list"].includes(names[0] ?? "") ? "git stash" : null;
+    case "fetch": case "pull": return names.length <= 2 && !isPlace && names.every((name) => /^[\w][\w./-]*$/.test(name)) ? `git ${verb}` : null;
+    case "mv": return names.length === 2 && !names.some(isGuide) ? "git mv" : null;
+    case "rm": return names.length === 1 && !isGuide(names[0]!) && !isFolder(resolve(folder, names[0]!)) ? "git rm" : null;
+    default: return `git ${verb}`;
   }
-  if ((verb === "diff" || verb === "show") && !args.some((arg) => /^--(?:\w+stat|stat|name-only|name-status)$/.test(arg))) return null;
-  if (Object.hasOwn(GIT_LOOKS, verb)) return args.every((arg) => !arg.startsWith("-") || GIT_LOOKS[verb]!.test(arg)) ? "looks" : null;
-  // these print it as well
-  if (["grep", "blame", "cat-file", "diff-tree", "name-rev"].includes(verb)) return null;
-  if (verb === "rm" && args.some((arg) => /^-[^-]*r/.test(arg))) return null;
-  // a way to join is a program of that name
-  if (["merge", "rebase", "pull", "cherry-pick", "revert"].includes(verb) && args.some((arg) => /^-[^-]*s/.test(arg))) return null;
-  if ((verb === "worktree" && !["add", "list"].includes(args[0] ?? "")) || (verb === "stash" && ["drop", "clear"].includes(args[0] ?? "")) || (verb === "tag" && args.includes("-d")) || (verb === "branch" && args.some((arg) => /^-[dD]/.test(arg)))) return null;
-  return `git ${verb}`;
 }
 
 /** What one command does, in the words of `Such`; null where it is asked about each time. */
-function doesOf([first, ...rest]: readonly Word[], folder: string): string | null {
-  const program = first?.text ?? "", args = rest.map(({ text }) => text), name = program.split("/").at(-1)!;
-  if (!/^(?:\.\/)?[\p{L}\p{N}_][\p{L}\p{N}_./+-]*$/u.test(program) || (program.includes("/") && !staysIn(first!, folder))) return null;
-  if (ASKED.has(name) || HIDES.has(name) || Object.hasOwn(LOOKS, nameOf(name)) || Object.hasOwn(CHANGES, name) || isSent(name)) return null;
-  const root = whole(folder), [verb = "", what = ""] = args;
-  if (args.some((arg) => [arg, arg.slice(arg.indexOf("=") + 1), arg.replace(/^-{1,2}[A-Za-z]/, "")].some((one) => !/^-|\s/.test(one) && isGuide(isAbsolute(one) ? one.slice(root.length) : one)))) return null;
-  if (name === "chmod") return args.every((arg) => !arg.startsWith("-") && (!/^(?:[ugoa]*[+=-]|\d)/.test(arg) || /^(?:[ugoa]*\+[rx]+|u\+[rwx]+)$/.test(arg))) && rest.every((word) => staysIn(word, folder)) ? name : null;
-  if (!rest.every((word) => staysIn(word, folder))) return null;
-  // a name with a colon may be a place on another PC; that of a script stands where a script is called
-  if (args.some((arg, i) => /^[^/\s=-][^/\s]*:/.test(arg) && !(verb === "run" && i === 1) && !TASKS.has(name))) return null;
-  const plain = args.filter((arg) => !arg.startsWith("-"));
-  /** The command that a program runs for another one is judged as if it stood by itself. */
-  const inner = (from: number): string | null => { const does = rest[from] && !rest[from].text.startsWith("-") && !rest[from].text.includes("/") ? doesOf(rest.slice(from), folder) : null; return does && [name, ...args.slice(0, from), does].join(" "); };
-  if (TASKS.has(name)) return plain.length === 0 || args.some((arg) => arg.includes("=") || (arg.startsWith("-") && !/^(?:-j\d*|--(?:parallel|no-daemon|offline|quiet)|-q)$/.test(arg)) || isSent(arg)) ? null : [name, ...plain.toSorted()].join(" ");
-  if (/^python3?$/.test(name) && verb === "-m") return MODULES.has(what) && !(what === "venv" && plain.length > 2) ? `${name} -m ${what}` : null;
-  if (/^(?:npx|bunx|pnpx|uvx)$/.test(name)) return inner(0);
-  if (["uv", "poetry", "hatch", "pdm", "rye"].includes(name) && verb === "run") return FILES.has(what) || /[./]/.test(what) ? null : inner(1);
-  // a program that reads what it is to do is one that hides another
-  if (FILES.has(name) && /[./]/.test(verb) && !verb.startsWith("-")) return name;
-  if (FILES.has(name) && !VERBS.has(name)) return /^--(?:test|check|version)$/.test(verb) ? `${name} ${verb}` : null;
-  // one of the folder is known by its place, and by what it is told to do first
-  if (!VERBS.has(name)) return plain.some((arg) => !/[/.]/.test(arg) && isSent(arg)) || !(program.includes("/") || TOOLS.has(name)) ? null : /^[^-./][^/.]*$/.test(verb) && !existsSync(resolve(folder, verb)) ? `${program} ${verb}` : program;
-  if (!DOES.has(verb) && !(["npm", "pnpm", "yarn", "bun"].includes(name) && /^(?:test|build|lint|check|format|typecheck|dev|start)[:-][a-z0-9:-]+$/.test(verb) && !isSent(verb))) return null;
-  if (FETCHES.has(verb) && ["cargo", "go", "uv", "dotnet", "dart", "flutter", "swift", "deno"].includes(name)) return null;
-  if (args.some((arg) => /^(?:-[a-zA-Z]*[gC][a-zA-Z]*|-(?:exec|toolexec|vettool|overlay|modfile)(?:=.*)?|--(?:global|user|system|location|prefix|root|target|cwd|dir|registry|config|preload|require|import|eval|script-shell|shell|runner|allow-.*)(?:=.*)?)$/.test(arg))) return null;
-  if (plain.slice(1).some((arg) => !/[/.]/.test(arg) && isSent(arg))) return null;
-  // what is run by a name of the net is brought from there
-  if (["go", "deno"].includes(name) && verb === "run" && !/^\.{0,2}\/?[\w-]/.test(what) || (name === "go" && verb === "run" && !isThere(resolve(folder, what))) || (name === "deno" && what.includes(":"))) return null;
-  // what is fetched is the thing itself: another one is another thing
-  if (FETCHES.has(verb)) return [name, verb, ...plain.slice(1).toSorted()].join(" ");
-  if (verb !== "run" && verb !== "run-script") return `${name} ${verb}`;
-  return !/^[\w./:@-]+$/.test(what) || what.startsWith("-") || isSent(what) ? null : `${name} ${verb} ${what}`;
+function doesOf([first, ...rest]: readonly Word[], folder: string, root: string, isClosed: Closed): string | null {
+  const program = first?.text ?? "", args = rest.map(({ text }) => text);
+  if (!rest.every((word) => staysIn(word, folder) && !isClosed(resolve(folder, word.text))) || args.some((arg) => arg.includes(":") && !/^\w[\w:-]*$/.test(arg)) || rest.flatMap(readings).some((one) => !/\s/.test(one) && isGuide(isAbsolute(one) ? one.slice(root.length) : one))) return null;
+  const options = args.filter((arg) => arg.startsWith("-")), plain = args.filter((arg) => !arg.startsWith("-"));
+  /** A file of the folder that is run: which one, by its whole place, as another folder may have one that is called so. */
+  const file = (text: string): string | null => { const place = placeIn(text, folder); return /[./]/.test(text) && place !== null && isIn(place, root) && isThere(place) && !isFolder(place) && !isClosed(place) && !isGuide(place.slice(root.length)) && !isSent(text) ? place : null; };
+  if (program.includes("/")) { const own = file(program); return options.length > 0 || plain.some(isSent) ? null : own; }
+  if (program === "chmod") return args.length === 2 && /^[ugoa]*\+[rx]+$/.test(args[0]!) && !isFolder(resolve(folder, args[1]!)) ? "chmod +x" : null;
+  if (program === "rm") return args.length === 1 && options.length === 0 && resolve(folder, args[0]!) !== root && !isFolder(resolve(folder, args[0]!)) ? "rm" : null;
+  if (TASKS.has(program)) return plain.length === 0 || !options.every((option) => /^(?:-j\d*|--parallel|--no-daemon|--offline|--quiet|-q)$/.test(option)) || plain.some((task) => !/^[\w:.-]+$/.test(task) || isSent(task)) ? null : [program, ...plain.toSorted()].join(" ");
+  const [verb = "", ...others] = args, inner = (from: number): string | null => { const does = Object.hasOwn(PROGRAMS, args[from] ?? "") && !Object.hasOwn(PROGRAMS[args[from]!]!, "run") || args[from] === "vitest" ? doesOf(rest.slice(from), folder, root, isClosed) : null; return does && [program, ...args.slice(0, from), does].join(" "); };
+  if (/^python3?$/.test(program) && verb === "-m") return MODULES.has(others[0] ?? "") ? inner(1) : null;
+  // one that is not there would be brought from the net
+  if (program === "npx" || program === "bunx") { for (let at = folder; isIn(at, root); at = resolve(at, "..")) if (isThere(resolve(at, "node_modules/.bin", verb || "?"))) return inner(0); return null; }
+  if ((program === "uv" || program === "poetry") && verb === "run") return inner(1);
+  if (FILES.has(program)) { const own = file(program === "deno" || program === "bun" ? verb === "run" ? others[0] ?? "" : verb : verb); if (own !== null) return options.length > 0 || plain.some((arg) => !/[./]/.test(arg) && isSent(arg)) ? null : `${program} ${own}`; }
+  const table = Object.hasOwn(PROGRAMS, program) ? PROGRAMS[program]! : null;
+  if (!table) return null;
+  const isScript = table === NODE && /^(?:test|build|lint|check|format|typecheck|dev|start)[:-][a-z0-9:-]+$/.test(verb), key = Object.hasOwn(table, verb) && verb !== "-" ? verb : isScript ? "start" : Object.hasOwn(table, "-") ? "-" : null;
+  if (key === null || isSent(verb)) return null;
+  const [same = "", other = ""] = table[key]!.split(/:(?=-|$)/), marks = options.filter((option) => isOf(other, option)).toSorted();
+  if (!options.every((option) => isOf(same, option) || isOf(other, option))) return null;
+  if (table !== NODE) return [program, ...key === "-" ? [] : [key], ...marks].join(" ");
+  // what is brought by its name is another thing each time
+  if (/^(?:install|i|ci)$/.test(key) && plain.length > 1) return null;
+  if (key !== "run" && key !== "run-script") return plain.slice(1).some((arg) => !/[./]/.test(arg) && isSent(arg)) ? null : `${program} ${verb}`;
+  const script = plain[1] ?? "";
+  return !/^[\w][\w:.-]*$/.test(script) || plain.slice(1).some(isSent) ? null : `${program} ${key} ${script}`;
 }
 
 /** What is to be allowed for all of this command to go by itself; null where a part of it is asked about each time, or nobody can read here what it does. `home`: where it begins. */
@@ -255,7 +260,7 @@ export function suchOf(tool: string, input: Record<string, unknown>, home: strin
       let at = here;
       if (args[0]?.text === "-C" && args[1]) { const there = placeIn(args[1].text, here); if (there === null || !isThere(there)) return null; [its, at] = [[its[0]!, ...args.slice(2)], there]; }
       const does = gitDoes(its, whole(at), isClosed);
-      if (does === null || (does !== "looks" && isTooWide(at))) return null;
+      if (does === null || (does !== "looks" && isTooWide(at)) || (does === "git rm" && all.some((one) => /^(?:git )?rm$/.test(one.does ?? "")))) return null;
       all.push(does === "looks" ? { of: "looks", folder: "/" } : { of: "command", folder: whole(at), does });
       continue;
     }
@@ -271,8 +276,9 @@ export function suchOf(tool: string, input: Record<string, unknown>, home: strin
       all.push({ of: "files", folder: root });
       continue;
     }
-    const does = doesOf(its, here);
-    if (does === null) return null;
+    const does = doesOf(its, here, root, isClosed);
+    // one file, and not one after the other
+    if (does === null || (/^(?:git )?rm$/.test(does) && all.some((one) => /^(?:git )?rm$/.test(one.does ?? "")))) return null;
     all.push({ of: "command", folder: root, does });
   }
   return parts && all.length > 0 ? all.filter((one, i) => all.findIndex((other) => same(one, other)) === i) : null;

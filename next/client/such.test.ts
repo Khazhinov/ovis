@@ -16,3 +16,8 @@ it("tells folders that are called the same apart, and others by their name alone
   const at = (folder: string): Such => ({ of: "files", folder }), all = [at("/projects/a/shop"), at("/projects/b/shop"), at("/projects/blog")];
   expect(all.map((one) => shortOf(one, all))).toEqual(["a/shop", "b/shop", "blog"].map((folder) => WORDS.short(WORDS.files, folder)));
 });
+
+it("tells a file that is run by its place in the folder", () => {
+  const runs = (does: string): string => insideOf([{ of: "command", folder: "/shop", does }]);
+  expect(["node /shop/pages/make.js", "/shop/build.sh", "git commit"].map(runs)).toEqual(["node pages/make.js", "./build.sh", "git commit"].map((does) => WORDS.inside("/shop", does)));
+});
