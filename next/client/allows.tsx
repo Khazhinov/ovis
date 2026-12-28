@@ -26,7 +26,7 @@ export function AllowsPill({ address, pane, allows: { now, turn, such = [] } }: 
     trigger={<><Icon size={14} className={`flex-none ${failed || now === "all" ? "text-blocked" : ""}`} /><span className="whitespace-nowrap">{says}</span></>}
     choices={[
       ...(["ask", "small", "all"] as const).map((one) => ({ id: one, icon: ICONS[one], label: t.allows[one].label, on: one === now, off: sent === turn, act: () => void choose(one) })),
-      ...such.map((one, i) => ({ id: JSON.stringify(one), ...i === 0 && { part: WORDS.such }, icon: Undo2, label: shortOf(one), /** One without a name here goes with all of them. */ ...one.of !== "other" && { hint: WORDS.back }, off: sent === turn || one.of === "other", act: () => void choose(now, one) })),
+      ...such.map((one, i) => ({ id: JSON.stringify(one), ...i === 0 && { part: WORDS.such }, icon: Undo2, label: shortOf(one, such), /** One without a name here goes with all of them. */ ...one.of !== "other" && { hint: WORDS.back }, off: sent === turn || one.of === "other", act: () => void choose(now, one) })),
       ...such.length > 1 || such.some(({ of }) => of === "other") ? [{ id: "without any", icon: Undo2, label: WORDS.all, off: sent === turn, act: () => void choose(now) }] : [],
     ]} />;
 }

@@ -13,5 +13,11 @@ export function insideOf(all: readonly Such[]): string {
   const within = all.filter(({ of }) => of === "files" || of === "command"), folders = [...new Set(within.map(({ folder }) => folder))];
   return [...(["looks", "other"] as const).flatMap((kind) => all.some(({ of }) => of === kind) ? [WORDS[kind]] : []), ...folders.map((folder) => WORDS.inside(folder, within.filter((one) => one.folder === folder).map(({ of, does }) => of === "files" ? WORDS.files : does ?? "").join(", ")))].join("\n");
 }
-/** One of them in a line, which says first what it is: a folder may be long. */
-export const shortOf = ({ of, does, folder }: Such): string => of === "looks" || of === "other" ? WORDS[of] : WORDS.short(of === "files" ? WORDS.files : does ?? "", folder.split("/").at(-1) || folder);
+/** One of them in a line, which says first what it is. Of folders that are called the same so much of the way is told that one knows them apart. */
+export function shortOf({ of, does, folder }: Such, all: readonly Such[]): string {
+  if (of === "looks" || of === "other") return WORDS[of];
+  const names = folder.split("/").filter(Boolean), end = (n: number): string => names.slice(-n).join("/"), others = all.filter((one) => one.folder !== folder).map((one) => `/${one.folder}`);
+  let n = 1;
+  while (n < names.length && others.some((one) => one.endsWith(`/${end(n)}`))) n += 1;
+  return WORDS.short(of === "files" ? WORDS.files : does ?? "", end(n) || folder);
+}

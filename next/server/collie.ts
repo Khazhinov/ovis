@@ -133,8 +133,10 @@ class Collie {
     const all = several && new Set(several.map(({ question }) => question)).size === several.length ? several : undefined;
     const is = { kind: "question" as const, pane: this.id, asked };
     const such = this.channel.offers(ask);
+    // another offer is another question: whoever says yes to it has read just that
+    const mark = such ? `:${Bun.hash(JSON.stringify(such)).toString(36)}` : "";
     if (!all) return { ask, key: undefined, last: true, question: {
-      ...is, id: `${this.id}:${id}`, text: `Allow ${tool}?`, tool, ...aboutOf(ask), many: false, write: false,
+      ...is, id: `${this.id}:${id}${mark}`, text: `Allow ${tool}?`, tool, ...aboutOf(ask), many: false, write: false,
       ...such && { such: [...such] },
       options: [{ id: "yes", label: "Yes", detail: null }, ...such ? [{ id: "such", label: "Go on allowing such things in this conversation", detail: null }] : [], { id: "no", label: "No", detail: null }],
     } };
@@ -152,7 +154,7 @@ class Collie {
     const { ask, key, last, question } = now, chosen = question.options.filter((option) => options.includes(option.id)), words = [...chosen.map(({ label }) => label), ...text?.trim() ? [text.trim()] : []];
     if (key === undefined) {
       const [one] = chosen;
-      if (!one || (one.id === "such" && !this.channel.gives(ask))) return { result: "refused", why: "failed" };
+      if (!one || (one.id === "such" && !this.channel.gives(ask, question.such ?? []))) return { result: "refused", why: "failed" };
       return this.#hand(ask, one.id !== "no" ? { behavior: "allow", updatedInput: ask.input } : { behavior: "deny", message: NO }, access);
     }
     if (words.length === 0) return { result: "refused", why: "failed" };

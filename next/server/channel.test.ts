@@ -607,12 +607,12 @@ runs("goes on with such things as a person allowed, in that conversation and unt
   await waits(channel, "rm -rf pages");
   expect(channel.asks.map((ask) => channel.offers(ask)?.map(({ does }) => does) ?? null)).toEqual([[undefined, "git add"], ["git add"], null]);
   const [one] = channel.asks;
-  expect([channel.gives(one!), await channel.answer(one!, { behavior: "allow" })]).toEqual([true, "all"]);
+  expect([channel.gives(one!, channel.offers(one!)!), await channel.answer(one!, { behavior: "allow" })]).toEqual([true, "all"]);
   // the one like it that waited goes too, and the other one waits still
   expect((await program.hears(2)).map(told).toSorted()).toEqual(["a", "b"]);
   await until(() => channel.asks.length === 1);
   // an answer that is late gives nothing any more
-  expect(channel.gives(one!)).toBe(false);
+  expect(channel.gives(one!, [{ of: "looks", folder: "/" }])).toBe(false);
   await channel.close();
   const next = channelIn(program);
   wants("d", "git add .");
@@ -628,14 +628,14 @@ runs("goes on with such things as a person allowed, in that conversation and unt
   wants("g", "mkdir three");
   await waits(next, "mkdir three");
   // another conversation knows nothing of it
-  expect(next.gives(next.asks.at(-1)!)).toBe(true);
+  expect(next.gives(next.asks.at(-1)!, next.offers(next.asks.at(-1)!)!)).toBe(true);
   expect(next.such.length).toBe(1);
   program.says({ ...init, session_id: "two" });
   await until(() => next.session === "two");
   expect(next.such).toEqual([]);
   wants("h", "git status two; touch two");
   await waits(next, "git status two; touch two");
-  expect(next.gives(next.asks.at(-1)!)).toBe(true);
+  expect(next.gives(next.asks.at(-1)!, next.offers(next.asks.at(-1)!)!)).toBe(true);
   // whoever goes back to the first one finds there what it had, and nothing of the second
   program.says({ ...init, session_id: "one" });
   await until(() => next.session === "one");
@@ -646,3 +646,13 @@ runs("goes on with such things as a person allowed, in that conversation and unt
   await until(() => next.session === "two");
   expect(next.such).toEqual([]);
 }, 20_000);
+
+runs("takes no choice that was made for the conversation before, and gives a conversation its own again", async () => {
+  const program = there(), first = channelIn(program);
+  program.notes({ run: undefined, allows: "ask", turn: 5, session: "one", agent: "claude", such: [{ conversation: "one", agent: "claude", turn: 5, all: [{ of: "looks", folder: "/" }] }], earlier: [] });
+  await first.close();
+  const channel = channelIn(program), before = channel.turn;
+  expect(channel.such).toEqual([{ of: "looks", folder: "/" }]);
+  expect(await channel.converse(null)).toBe("all");
+  expect([channel.such, channel.allow("ask", before, { of: "looks", folder: "/" }), channel.allow("all", before)]).toEqual([[], false, false]);
+});

@@ -254,10 +254,9 @@ export class Channel {
   #suchIn({ tool, input }: Ask): readonly Such[] | null { return suchOf(tool, input, this.home, this.#closed); }
   /** What is to be allowed for all such things to go by themselves from now on; null where that is not offered. */
   offers(ask: Ask): readonly Such[] | null { const such = this.session === null ? null : this.#suchIn(ask); return such && such.length + this.such.length <= MOST_SUCH ? such : null; }
-  /** Allows all such things as this one for the rest of the conversation, also what it asks beside that already. False where it is not offered any more, or cannot be written down. */
-  gives(ask: Ask): boolean {
-    const such = this.#asks.includes(ask) ? this.offers(ask) : null;
-    if (!such || !this.#surely({ such: this.#held([...this.such, ...such.filter((one) => !this.such.some((other) => same(one, other)))]) })) return false;
+  /** Allows `such`, as it stood on the card of this one, for the rest of the conversation, also what it asks beside that already. False where it is not offered any more, or cannot be written down. */
+  gives(ask: Ask, such: readonly Such[]): boolean {
+    if (!this.#asks.includes(ask) || such.length === 0 || such.length + this.such.length > MOST_SUCH || this.session === null || !this.#surely({ such: this.#held([...this.such, ...such.filter((one) => !this.such.some((other) => same(one, other)))]) })) return false;
     for (const other of this.#asks) if (other !== ask) this.#let(other);
     this.#tell("state");
     return true;
@@ -347,7 +346,9 @@ export class Channel {
     if (to !== null && !(next && this.earlier.some(({ conversation }) => conversation === to))) return "conversation";
     if (to === null && !this.session && (agent === undefined || agent === this.program.id) && (this.#known.agent !== undefined || agent === undefined)) return "all";
     await this.#clear();
-    if (!this.#surely({ session: next?.conversation, record: next?.record, title: next?.title ?? undefined, back: next && true, news: undefined, agent: next ? next.agent ?? CLAUDE_SPEAKS.id : agent ?? this.program.id, ...this.#left(next?.conversation) })) return "failed";
+    if (!this.#surely({ session: next?.conversation, record: next?.record, title: next?.title ?? undefined, back: next && true, news: undefined, agent: next ? next.agent ?? CLAUDE_SPEAKS.id : agent ?? this.program.id, ...this.#left(next?.conversation),
+      // a choice that is still on its way was made for the one before
+      turn: this.turn + 1, such: this.#known.such?.filter((one) => one.turn === this.turn).map((one) => ({ ...one, turn: this.turn + 1 })) })) return "failed";
     this.words = null;
     this.#tell("state");
     return "all";
