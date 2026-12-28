@@ -430,6 +430,7 @@ const WAYS: Way[] = [
     step("a phone has the list alone"); await page.setViewportSize({ width: 390, height: 844 }); await page.goto(`${ovis.url}/`); await page.getByRole("button", { name: "콜리", exact: true }).click();
     await see(dogs("홈페이지 담당").getByText("Delete the build folder"), "what it asks, in the list of a phone"); await shot("asks-phone");
     await page.getByRole("button", { name: "새 콜리", exact: true }).click(); await see(made.getByLabel("이름"), "the window on a phone"); await shot("new-phone");
+    await page.keyboard.press("Escape"); await gone(made, "the window");
     await page.setViewportSize({ width: 1280, height: 800 }); await page.goto(`${ovis.url}/pane/${id}`);
     await dogs("콜리").first().waitFor();
     await list.locator("a[href$='/pane/collie']").click();
