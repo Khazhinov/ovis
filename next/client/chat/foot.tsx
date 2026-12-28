@@ -1,8 +1,9 @@
 import { Check, Copy } from "lucide-react";
 import type { Token, Tokens } from "marked";
 import { type ReactNode, useEffect, useState } from "react";
-import { language, t } from "../words.ts";
+import { t } from "../words.ts";
 import { copy } from "../copy.ts";
+import { said, timeOf } from "../times.ts";
 import { chartOf } from "./charts.ts";
 import { isBreak, plain } from "./markdown.tsx";
 import { more } from "./more-words.ts";
@@ -44,22 +45,6 @@ function Take({ label, words, done, sign = true, children }: { label: string; wo
   }, [copied]);
   return <button type="button" className="flex min-h-6 min-w-6 items-center justify-center gap-1 rounded-sm px-1 hover:bg-hover hover:text-strong touch:min-h-11 touch:min-w-11" aria-label={copied ? t.copied : label} title={label}
     onClick={() => { void copy(words()).then((ok) => { setCopied(ok); done(ok); }); }}><Sign size={13} className={`${copied ? "text-done" : ""} ${sign || copied ? "" : "touch:block hidden"}`} />{children}</button>;
-}
-
-/** What says a time takes longer to make than all the rest of a foot, so one of each kind is kept. It is given the hour of here as one of UTC: somebody may travel. */
-const sayers = new Map<string, Intl.DateTimeFormat>();
-function said(at: number, how: Intl.DateTimeFormatOptions): string {
-  const kind = JSON.stringify(how), sayer = sayers.get(kind) ?? new Intl.DateTimeFormat(language, { ...how, timeZone: "UTC" });
-  sayers.set(kind, sayer);
-  return sayer.format(at - new Date(at).getTimezoneOffset() * 60_000);
-}
-
-const DAY = 86_400_000;
-/** `14:05`, `yesterday at 14:05`, `12/3 14:05`. */
-export function timeOf(at: number): string {
-  const time = said(at, { hour: "2-digit", minute: "2-digit" }), today = new Date(), days = Math.round((today.setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / DAY);
-  if (days <= 0) return time;
-  return days === 1 ? more.yesterdayAt(time) : `${said(at, { ...new Date(at).getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }, month: "numeric", day: "numeric" })} ${time}`;
 }
 
 /** Markdown without its marks: of a link its words, and code as it is, without its fences. */

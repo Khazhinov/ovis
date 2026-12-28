@@ -6,8 +6,8 @@ import { handy, useBack } from "../back.ts";
 import { composes } from "../keys.ts";
 import { Mark, TOOL } from "../parts.tsx";
 import { touch } from "../settings.ts";
+import { timeOf } from "../times.ts";
 import { fetch } from "../way.ts";
-import { timeOf } from "./foot.tsx";
 import { below, mark } from "./found.ts";
 import { more } from "./more-words.ts";
 

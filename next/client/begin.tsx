@@ -39,7 +39,7 @@ function useBacks(pc: PcView, covered: boolean): { closed: number; seen: number;
   return { closed, seen, written };
 }
 
-/** With which agents nobody is signed in, as far as the page's own PC can say; null until it did. `not`: somebody has just signed in with that one. */
+/** With which agents nobody is signed in, as far as the page's own PC can say; null until it did. It takes a while to find that out, so it is asked beside which there are. `not`: somebody has just signed in with that one. */
 function useSignedOut(pc: PcView, asks: boolean, fresh: string): { out: readonly string[] | null; not: (agent: string) => void } {
   const [out, setOut] = useState<readonly string[] | null>(null), live = pc.connection === "live";
   useEffect(() => {
@@ -58,7 +58,7 @@ export function Begin({ pcs, pc, outbox, newSpace, covered, setBusy }: Pick<Scre
   const { catalog, failed, take } = useCatalog(pc, false, isNone), words = useAgentsWords(isNone);
   /** One that was installed while this stood here. */
   const [came, setCame] = useState<{ id: string; tries: number } | null>(null), comes = isNone && came !== null && came.tries < TRIES ? came : null;
-  const { out, not } = useSignedOut(pc, isOwn(pc.address) && agents.some(({ id }) => FIRST.includes(id)), fresh), [late, setLate] = useState(false), [signs, sign] = useState<{ id: string; name: string } | null>(null), signIn = useSignIn(signs !== null), place = useRef<HTMLElement>(null);
+  const { out, not } = useSignedOut(pc, isOwn(pc.address) && (!told || agents.some(({ id }) => FIRST.includes(id))), fresh), [late, setLate] = useState(false), [signs, sign] = useState<{ id: string; name: string } | null>(null), signIn = useSignIn(signs !== null), place = useRef<HTMLElement>(null);
   const again = (): void => askAgain((times) => times + 1);
   useEffect(() => {
     if (!comes) return;

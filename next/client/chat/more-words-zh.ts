@@ -8,7 +8,7 @@ export const zh: Words = {
   addToMessage: "添加到消息", fold: "折叠", close: "关闭", moreActs: "更多操作", followUp: "继续追问…", sendFollowUp: "发送追问", sideTooLong: "旁支对话太长，输入框放不下。",
   noSideFiles: "旁支问题不能附带文件。", noSide: "请在 /btw 后写下问题。", longSide: "旁支问题太长：最多 4,000 个字符。",
   asideFailed: { unsupported: "此 Agent 不支持旁支问题。", no_conversation: "还没有可询问的已保存对话。", conversation: "Agent 已转到其他对话。请用 /btw 重新提问。", unsure: "无法确定 Agent 现在处于哪个对话。请稍后重试。", busy: "同时提出的旁支问题太多。请稍后再试。", too_slow: "未能及时得到回答。", failed: "Agent 未能回答。", offline: "无法连接到此电脑。" },
-  copyMarkdown: "复制为 Markdown", copyPlain: "复制为纯文本", plain: "纯文本", copyMessage: "复制消息", copyTable: "将表格复制为 Markdown", copyCsv: "将表格复制为 CSV", notCopied: "无法复制。请选中文本并手动复制。", yesterdayAt: (time) => `昨天 ${time}`,
+  copyMarkdown: "复制为 Markdown", copyPlain: "复制为纯文本", plain: "纯文本", copyMessage: "复制消息", copyTable: "将表格复制为 Markdown", copyCsv: "将表格复制为 CSV", notCopied: "无法复制。请选中文本并手动复制。",
   picture: "图片", pictureOf: (n, all) => all === 1 ? "图片" : `图片 ${n}/${all}`, diagram: "图表", enlarge: "放大图表", larger: "放大", smaller: "缩小", fit: "适应屏幕", unchanged: (names) => `此浏览器无法将 HEIC 转换为 JPEG，将原样发送：${names}。其中可能仍包含拍摄地点。`,
   pages: "Artifact", pagesOf: (n) => `${n} 个 Artifact`,
   plan: "计划", behind: "后台任务", planAndBehind: "计划和后台任务", doneOf: (done, all) => `已完成 ${done}/${all}`, run: (n) => `${n} 个后台任务`,

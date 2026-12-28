@@ -10,7 +10,6 @@ import { make, nameOf } from "./box/files.ts";
 import { read } from "./box/read.ts";
 import { BTN, BTN_PRIMARY } from "./buttons.ts";
 import { MOST } from "./chat/comments.ts";
-import { timeOf } from "./chat/foot.tsx";
 import { chatSettings } from "./chat/settings.ts";
 import { t as chat } from "./chat/words.ts";
 import { ROW } from "./box/frame.tsx";
@@ -35,6 +34,7 @@ import { recall, remember } from "./remember.ts";
 import { countOf } from "./run.ts";
 import { saved, settingsVersion, subscribeSettings, touch } from "./settings.ts";
 import { startsWith } from "./starts.ts";
+import { timeOf } from "./times.ts";
 import { HOME, isOwn, NARROW, screenAt, SERVED } from "./way.ts";
 import { useAway } from "./why.tsx";
 import { language, t } from "./words.ts";
@@ -492,7 +492,8 @@ function Short({ w, begins, starting, asks, above, message, tooLong, who, folder
         <div className="flex flex-wrap items-center gap-1.5 px-2.5 pt-1.5 pb-2.5 first:pt-2.5 touch:px-2 touch:pb-2">
           {who}
           <button ref={pill} {...folds("folder")} className={`${PILL} flex items-center gap-1.5`} aria-label={`${WORDS.folder}: ${place}`} title={full || place}><FolderOpen size={14} className="flex-none text-dim" /><span className="truncate">{place}</span><ChevronDown size={12} className="flex-none text-dim" /></button>
-          {how && <button {...folds("how")} className={`${PILL} flex items-center justify-center gap-1.5 ${runs ? "" : "text-dim"} max-wide:ml-auto max-wide:w-11 max-wide:flex-none max-wide:px-0`} aria-label={[w.how, runs].filter(Boolean).join(": ")} title={[w.how, runs].filter(Boolean).join(": ")}><SlidersHorizontal size={14} className="flex-none" /><span className="truncate max-wide:hidden">{runs || w.how}</span></button>}
+          {/* on a phone its sign alone, until something is chosen there: that is said in words before anything begins with it */}
+          {how && <button {...folds("how")} className={`${PILL} flex items-center justify-center gap-1.5 ${runs ? "" : "text-dim max-wide:ml-auto max-wide:w-11 max-wide:flex-none max-wide:px-0"}`} aria-label={[w.how, runs].filter(Boolean).join(": ")} title={[w.how, runs].filter(Boolean).join(": ")}><SlidersHorizontal size={14} className="flex-none" /><span className={`truncate ${runs ? "" : "max-wide:hidden"}`}>{runs || w.how}</span></button>}
           {panel("folder", folders)}{panel("how", how)}
           {/* on a phone a line of its own, or what is left of the last one */}
           <span className="order-2 flex max-wide:grow max-wide:basis-3/5 max-wide:*:flex-1 wide:order-1 wide:ml-auto">{start}</span>

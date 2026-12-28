@@ -8,7 +8,7 @@ export const ja: Words = {
   addToMessage: "メッセージに追加", fold: "折りたたむ", close: "閉じる", moreActs: "その他の操作", followUp: "続けて質問…", sendFollowUp: "続けて質問を送信", sideTooLong: "サイド質問の会話が長く、入力欄に入りきりません。",
   noSideFiles: "サイド質問にはファイルを添付できません。", noSide: "/btw の後に質問を書いてください。", longSide: "サイド質問としては長すぎます。4,000 文字までです。",
   asideFailed: { unsupported: "このエージェントはサイド質問に対応していません。", no_conversation: "質問できる保存済みの会話がまだありません。", conversation: "エージェントは別の会話に移りました。/btw でもう一度質問してください。", unsure: "エージェントが今どの会話をしているか確認できません。少し待ってからもう一度お試しください。", busy: "サイド質問が多すぎます。少し待ってからもう一度お試しください。", too_slow: "時間内に回答がありませんでした。", failed: "エージェントは回答できませんでした。", offline: "この PC に接続できませんでした。" },
-  copyMarkdown: "Markdown としてコピー", copyPlain: "プレーンテキストとしてコピー", plain: "プレーンテキスト", copyMessage: "メッセージをコピー", copyTable: "表を Markdown でコピー", copyCsv: "表を CSV でコピー", notCopied: "コピーできませんでした。テキストを選択して手動でコピーしてください。", yesterdayAt: (time) => `昨日 ${time}`,
+  copyMarkdown: "Markdown としてコピー", copyPlain: "プレーンテキストとしてコピー", plain: "プレーンテキスト", copyMessage: "メッセージをコピー", copyTable: "表を Markdown でコピー", copyCsv: "表を CSV でコピー", notCopied: "コピーできませんでした。テキストを選択して手動でコピーしてください。",
   picture: "画像", pictureOf: (n, all) => all === 1 ? "画像" : `画像 ${n}/${all}`, diagram: "図", enlarge: "図を拡大", larger: "拡大", smaller: "縮小", fit: "画面に合わせる", unchanged: (names) => `このブラウザーは HEIC を JPEG に変換できないため、そのまま送信します: ${names}。撮影場所の情報が残っている場合があります。`,
   pages: "アーティファクト", pagesOf: (n) => `アーティファクト ${n} 件`,
   plan: "計画", behind: "バックグラウンドタスク", planAndBehind: "計画とバックグラウンドタスク", doneOf: (done, all) => `${all} 件中 ${done} 件完了`, run: (n) => `バックグラウンドタスク ${n} 件`,
