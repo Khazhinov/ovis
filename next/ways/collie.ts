@@ -440,8 +440,8 @@ const WAYS: Way[] = [
     await dogs("홈페이지 담당").click();
     await (await asked(walk, "rm -r build"))(YES);
     await see(words(page, "허락을 받아 지웠습니다."), "what it says after Yes");
-    step("it gets another name"); await main(page).getByRole("button", { name: "더 보기", exact: true }).click(); await page.getByRole("menuitem", { name: "이름, 맡길 일, 얼굴" }).click();
-    const change = page.getByRole("dialog", { name: "이름, 맡길 일, 얼굴" });
+    step("it gets another name"); await main(page).getByRole("button", { name: "더 보기", exact: true }).click(); await page.getByRole("menuitem", { name: "이름, 맡길 일, 에이전트" }).click();
+    const change = page.getByRole("dialog", { name: "이름, 맡길 일, 에이전트" });
     await change.getByLabel("이름").fill("가게 담당"); await change.getByRole("button", { name: "저장" }).click();
     await see(dogs("가게 담당"), "its other name in the list");
     step("it is put away"); await main(page).getByRole("button", { name: "더 보기", exact: true }).click(); await page.getByRole("menuitem", { name: "치우기…" }).click();

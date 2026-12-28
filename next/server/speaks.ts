@@ -44,6 +44,8 @@ export interface Speaks {
   start(closed: readonly string[], session: string | null, folder: string): { files: Readonly<Record<string, string>>; with: string; /** What the shell does first. */ before?: string; /** What the voice of this start is to say of it. */ told?: object; /** Which tools it has that it may not have: nothing goes to it before that is known. */ counts?: { found: Promise<string[]>; end: () => void } };
   /** Which of ./collie-looks.ts it is given, as it has no such tools of its own. */
   readonly looks?: readonly string[];
+  /** A question by the way can be asked of a copy of it, which does no more than it may itself. */
+  readonly hasAside?: true;
   /** Ovis runs commands for it: ./collie-runs.ts. */
   readonly runs?: true;
   /** Whether this file is the record of that conversation. */

@@ -250,3 +250,22 @@ runs("says at once after a restart that nobody knows of work that an Ovis was ha
   expect(await program.hears(1)).toMatchObject([{ id: 0, result: { success: false, contentItems: [{ text: expect.stringContaining("Nobody knows how it ended") }] } }]);
   expect(calls).toEqual([]);
 }, 10_000);
+
+runs("goes over to another agent with a new conversation and the same notes, and back to a conversation with whom it was", async () => {
+  const program = collieFolder(), record = join(program.folder, "one.jsonl"), notes = join(program.home, "MEMORY.md");
+  open.push(program.clear);
+  program.ends();
+  writeFileSync(record, "{}\n");
+  program.notes({ run: undefined, allows: "small", session: "one", record, title: "First" });
+  writeFileSync(notes, "Herbs\n");
+  const anew = (): Channel => { const channel = new Channel(runtimeFor(program), program.place); open.push(() => channel.close()); return channel; }, channel = anew();
+  expect(channel.program.id).toBe("claude");
+  // two that want another agent each are not told the same
+  expect(await Promise.all([channel.converse(null, "codex"), channel.converse(null, "claude")])).toEqual(["all", "working"]);
+  expect([channel.program.id, channel.session, channel.earlier, readFileSync(notes, "utf8")]).toMatchObject(["codex", null, [{ conversation: "one", title: "First" }], "Herbs\n"]);
+  await channel.close();
+  const next = anew();
+  expect(next.program.id).toBe("codex");
+  expect(await next.converse("one")).toBe("all");
+  expect([next.program.id, next.session]).toEqual(["claude", "one"]);
+}, 20_000);

@@ -27,17 +27,17 @@ export class CollieList {
   about(id: string): About | undefined { return id === COLLIE ? this.#known.first : this.#known.others.find((row) => row.id === id); }
 
   /** Each throws where it cannot be written down, and then all is as it was. */
-  add({ name, about, face, request }: NewCollie, isFree: (id: string) => boolean): Row {
+  add({ name, about, face, agent, request }: NewCollie, isFree: (id: string) => boolean): Row {
     const known = this.#known.others.find((row) => row.request === request);
     if (known) return known;
     let id: string;
     do id = `${COLLIE}-${crypto.randomUUID().slice(0, 8)}`; while (this.about(id) || !isFree(id));
-    const row: Row = { name, about, face, request, id, at: Date.now(), state: "made" };
+    const row: Row = { name, about, face, ...agent !== undefined && { agent }, request, id, at: Date.now(), state: "made" };
     this.#write({ ...this.#known, others: [...this.#known.others, row] });
     return row;
   }
   change(id: string, about: About): void {
-    if (id === COLLIE) return this.#write({ ...this.#known, first: about });
+    if (id === COLLIE) return this.#write({ ...this.#known, first: { ...this.#known.first, ...about } });
     this.#put(id, about);
   }
   turn(id: string, state: Row["state"]): void { this.#put(id, { state }); }
