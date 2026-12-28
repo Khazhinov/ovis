@@ -464,6 +464,9 @@ export class BrowserControls {
     };
   }
 
+  /** How many pages are open in the browser of that name. */
+  openIn(browser: string): number { return [...this.controls.values()].filter(({ page }) => page?.browser === browser).length; }
+
   /** The window that shows a page gives it its size, null once none does. A page a person has keeps the last one meanwhile. */
   async resize(panelId: string, window: PageView | null): Promise<void> {
     const control = this.controls.get(panelId);

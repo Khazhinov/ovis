@@ -1,8 +1,9 @@
-import { ArrowLeft, ArrowRight, Globe, Hand, Lock, RotateCw, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronDown, Globe, Hand, Lock, RotateCw, X } from "lucide-react";
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { tell } from "../copied.ts";
 import { copy } from "../copy.ts";
 import { MAC } from "../keys.ts";
+import { later } from "../later.ts";
 import { SMALL, StatusSign } from "../parts.tsx";
 import { paneOf } from "../pcs.ts";
 import { write } from "../terminal/place.ts";
@@ -35,6 +36,8 @@ function fit(picture: HTMLCanvasElement, box: HTMLElement): void {
 }
 
 const say = (what: Parameters<typeof tell>[0]): void => { void import("../copied.ts").then(({ tell }) => tell(what), () => {}); };
+
+const useChoice = later(() => import("./browser-choice.tsx"));
 
 /** The two rows over a page are as high from the first moment, and whatever stands in them: for another size of its own a page may close what somebody has open there. */
 const BAR = "flex h-10 flex-none items-center gap-0.5 border-b border-hair px-1.5", ROW = "flex h-10.25 flex-none items-center gap-2 border-b border-hair px-3 text-xs/tight";
@@ -74,8 +77,8 @@ function Address({ url, goes, wrong, changes, input, back }: { url: string; goes
 
 /** The web page beside a pane, in the browser of its PC: its agent uses it, or a person, who can take it over, use it with their mouse and keys as in any browser, and give it back. */
 export function Browser({ pc, pane, ends }: BoxProps) {
-  const [line] = useState(() => new BrowserLine(`${pc.address}/v1/panes/${encodeURIComponent(pane.id)}/browser`)), { page, sent, uses, drawn, lost, failed } = useSyncExternalStore(line.subscribe, line.now);
-  const box = useRef<HTMLDivElement>(null), picture = useRef<HTMLCanvasElement>(null), field = useRef<HTMLTextAreaElement>(null), address = useRef<HTMLInputElement>(null), take = useRef<HTMLButtonElement>(null);
+  const [line] = useState(() => new BrowserLine(`${pc.address}/v1/panes/${encodeURIComponent(pane.id)}/browser`)), { page, sent, uses, browser, drawn, lost, failed } = useSyncExternalStore(line.subscribe, line.now);
+  const box = useRef<HTMLDivElement>(null), picture = useRef<HTMLCanvasElement>(null), field = useRef<HTMLTextAreaElement>(null), address = useRef<HTMLInputElement>(null), take = useRef<HTMLButtonElement>(null), which = useRef<HTMLButtonElement>(null);
   const sharpest = isRelayed(pc.address) ? SHARPEST_RELAYED : SHARPEST, mine = uses && page?.taken === true, { dialog, pick, file, note } = page ?? {}, /** What they press and write goes to the page. */ hears = mine && !dialog && !file;
   const agent = pane.agent?.name, /** Its turn is over: it has the page still, and does nothing there. */ rests = pane.status === "idle" || pane.status === "done", /** Its pane is gone, and a person has it still. */ isLeft = !paneOf(pc, pane.id);
   /** What the page is; or what it was as it was drawn last, while that is all there is to see of it: another window has come in front since, or there is no connection, and it may have gone on. */
@@ -124,9 +127,9 @@ export function Browser({ pc, pane, ends }: BoxProps) {
   };
   useLayoutEffect(() => {
     if (hears && wants.current) takes(field.current!, wants.current);
-    // whoever has the page again later may be writing somewhere else by then
-    if (hears || !mine) wants.current = null;
-  }, [hears, mine]);
+    // whoever has the page again later may be writing somewhere else by then; one that they open again is theirs from its beginning
+    if (hears || page && !mine) wants.current = null;
+  }, [hears, mine, !page]);
   // whoever opens an empty one is about to write where to go, or has said so in the box before. A page that somebody has stays, and one that nobody has where it is that very one
   const place = `${pc.address}|${pane.id}`, [goes] = useState(() => wanted.get(place)), first = useRef(true);
   useEffect(() => { wanted.delete(place); }, []);
@@ -151,6 +154,7 @@ export function Browser({ pc, pane, ends }: BoxProps) {
   const press = (what: Act | Ask, focus = false) => (): void => { if (focus) toPage(); line.ask(typeof what === "string" ? { type: what } : what); };
   const act = (label: string, type: Act, look = PLAIN) => <button key={type} ref={type === "take" ? take : undefined} type="button" disabled={lost} className={`${BUTTON} ${look}`} onClick={press(type, type === "take")}>{label}</button>;
 
+  const [chooses, setChooses] = useState(false), choice = useChoice(chooses);
   const name = is?.title || url.replace(/^https?:\/\//i, "").replace(/\/.*$/s, "") || t.webPage;
   // nobody else would have it back
   const own = mine && !page.driven && !agent;
@@ -161,6 +165,9 @@ export function Browser({ pc, pane, ends }: BoxProps) {
       {page && ([[ArrowLeft, t.pageBack, "back", page.back], [ArrowRight, t.pageForward, "forward", page.forward], [RotateCw, t.reload, "reload", true]] as const).map(([Icon, label, type, can]) => <button key={type} type="button" className={`${TOOL} disabled:pointer-events-none disabled:opacity-40`} aria-label={label} title={label} disabled={!mine || lost || !can} onClick={press(type, true)}>
         <Icon size={15} className={type === "reload" && page.loading ? "animate-spin" : ""} /></button>)}
       <Address url={url} goes={mine || page === null ? open : null} wrong={failed === "address"} changes={() => line.fails(null)} input={address} back={toPage} />
+      {browser && <button ref={which} type="button" aria-haspopup="dialog" aria-expanded={chooses} aria-label={t.inBrowser(browser)} title={t.inBrowser(browser)} disabled={lost} className="flex h-7 max-w-40 flex-none items-center gap-1.5 rounded-md px-2 text-xs font-medium text-text hover:bg-hover hover:text-strong aria-expanded:bg-hover aria-expanded:text-strong disabled:opacity-50" onClick={() => setChooses(!chooses)}>
+        <Globe size={14} className="flex-none max-wide:hidden" aria-hidden /><span className="truncate">{browser}</span><ChevronDown size={13} className="flex-none text-dim" aria-hidden /></button>}
+      {chooses && choice && <choice.BrowserChoice pc={pc} here={page ? browser : undefined} anew={mine && !page.driven && !page.window && !isLeft && page.url ? () => { line.ask({ type: "close" }); open(page.url!); wants.current = which.current; } : null} button={which} close={() => setChooses(false)} />}
       {mine && page.window && <button type="button" title={t.backToPage} disabled={lost} className={`${BUTTON} ${PLAIN}`} onClick={press({ type: "close_window", window: page.front! }, true)}>{t.closeWindow}</button>}
     </div>}
     {uses && page && (isLeft ? <Whose says={t.terminalClosed}>{act(t.closePage, "close")}</Whose>

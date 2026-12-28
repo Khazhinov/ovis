@@ -22,6 +22,11 @@ export const zh: Words = {
   noPage: "这里还没有打开页面", opensOn: (pc) => `在上方输入地址，就会在 ${pc} 的浏览器中打开。`, showsToo: (agent) => `${agent} 打开的页面也会显示在这里。`,
   pageClosed: "此页面已关闭。", onlyWatches: "此设备只能查看，因此不显示页面。",
   keysGoThere: (key) => `页面。你的按键会发送到页面，按 ${key} 转到地址栏`,
+  inBrowser: (name) => `浏览器：${name}`, browserOf: (pc) => `${pc} 上打开页面的浏览器`, automatic: "自动",
+  eachItsOwn: "每个浏览器各自保留登录状态。换一个后，需要重新登录网站；换回来时，之前的登录还在。",
+  asksBrowsers: "正在查找浏览器…", browsersUnread: "没能找到浏览器。重试", browserGone: (gone, opens) => `${gone} 已经不在了，所以改用 ${opens} 打开。`,
+  browserFixed: (path) => `那台电脑的 OVIS_CHROME_PATH 已经指定，这里无法更改：${path}`,
+  staysIn: (here, opens) => `这个页面仍在 ${here} 中。下一个页面起在 ${opens} 中打开。`, openAnewIn: (opens) => `现在就在 ${opens} 中重新打开`, anewLoses: "页面中填写的内容会丢失。",
   lost: "连接已断开。正在恢复…",
   failed: {
     browser: "无法在那台电脑上启动浏览器。请检查是否安装了 Chrome、Edge 或 Brave。", full: "那台电脑打开的页面已达上限。请先关闭一个。", address: "这不是网页地址。例如 example.com。",

@@ -29,6 +29,11 @@ const en = {
   noPage: "No page is open here yet", opensOn: (pc: string) => `Type an address above, and it opens in the browser of ${pc}.`, showsToo: (agent: string) => `A page that ${agent} opens shows here, too.`,
   pageClosed: "This page is closed.", onlyWatches: "This device may only watch, and is not shown the page.",
   keysGoThere: (key: string) => `The page. What you type goes there, and ${key} leads to its address`,
+  inBrowser: (name: string) => `Browser: ${name}`, browserOf: (pc: string) => `Browser that pages on ${pc} open in`, automatic: "Automatic",
+  eachItsOwn: "Each browser keeps sign-ins of its own. In another one you sign in to sites again. When you change back, the earlier sign-ins are still there.",
+  asksBrowsers: "Looking for browsers…", browsersUnread: "Could not look for browsers. Try again", browserGone: (gone: string, opens: string) => `${gone} is not installed any more, so pages open in ${opens}.`,
+  browserFixed: (path: string) => `OVIS_CHROME_PATH on that PC names it, and it cannot be changed here: ${path}`,
+  staysIn: (here: string, opens: string) => `This page stays in ${here}. The next one opens in ${opens}.`, openAnewIn: (opens: string) => `Open this one again in ${opens}`, anewLoses: "What you wrote in it is lost.",
   lost: "Connection lost. Coming back…",
   failed: {
     browser: "No browser started there. Check that Chrome, Edge or Brave is installed on that PC.", full: "That PC has as many pages open as it can. Close one first.", address: "This is no address of a web page. One is example.com.",
@@ -63,6 +68,11 @@ const ko: Words = {
   noPage: "아직 열린 페이지가 없어요", opensOn: (pc) => `위에 주소를 적으면 ${pc}의 브라우저에서 열려요.`, showsToo: (agent) => `${does(agent)} 여는 페이지도 여기에 보여요.`,
   pageClosed: "닫힌 페이지예요.", onlyWatches: "이 기기는 보기만 할 수 있어서 페이지를 보여 주지 않아요.",
   keysGoThere: (key) => `페이지. 누르는 키는 페이지로 가고, ${key}은 주소로 가요`,
+  inBrowser: (name) => `브라우저: ${name}`, browserOf: (pc) => `${pc}에서 페이지를 여는 브라우저`, automatic: "자동",
+  eachItsOwn: "로그인은 브라우저마다 따로 남아요. 바꾸면 다시 로그인해야 하고, 되돌리면 전에 한 로그인이 그대로 있어요.",
+  asksBrowsers: "브라우저를 찾는 중…", browsersUnread: "브라우저를 찾지 못했어요. 다시 해 보기", browserGone: (gone, opens) => `${gone} 브라우저가 없어져서 ${opens}에서 열어요.`,
+  browserFixed: (path) => `그 PC의 OVIS_CHROME_PATH가 정해 두어서 여기서는 바꿀 수 없어요: ${path}`,
+  staysIn: (here, opens) => `이 페이지는 ${here}에 그대로 있어요. 다음 페이지부터 ${opens}에서 열려요.`, openAnewIn: (opens) => `지금 ${opens}에서 다시 열기`, anewLoses: "페이지에 적어 둔 내용은 사라져요.",
   lost: "연결이 끊겼어요. 다시 잇는 중…",
   failed: {
     browser: "그 PC에서 브라우저를 시작하지 못했어요. Chrome, Edge, Brave 중 하나가 설치되어 있는지 확인해 주세요.", full: "그 PC에서 열 수 있는 페이지를 다 썼어요. 먼저 다른 페이지를 닫아 주세요.", address: "웹 페이지의 주소가 아니에요. 예: example.com",

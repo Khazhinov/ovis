@@ -20,6 +20,8 @@ export interface Shown {
   sent: string | null;
   /** Whether this device may use it, and is shown it. */
   uses: boolean;
+  /** Which of the PC's browsers it is in, or would open in, where the PC says so. */
+  browser: string | undefined;
   /** What it was as the picture came that is shown of it, null where there is none. */
   drawn: Page | null;
   /** There is no connection, and not only for a moment. */
@@ -38,7 +40,7 @@ const COPIED_MS = 1_700;
 export class BrowserLine {
   readonly #viewer = uuid();
   readonly #changed = new Set<() => void>();
-  #shown: Shown = { page: undefined, sent: null, uses: true, drawn: null, lost: false, failed: null };
+  #shown: Shown = { page: undefined, sent: null, uses: true, browser: undefined, drawn: null, lost: false, failed: null };
   #draw: (picture: ImageBitmap) => void = () => {};
   /** The room there is, and what of it the PC was told. */
   #room: Room = { width: 1, height: 1, sharpness: 1 };
@@ -215,7 +217,7 @@ export class BrowserLine {
       if (this.#next) this.say({ type: "seen", frames: this.#came });
       this.#next = null;
     }
-    this.#show({ page: word.page, uses: word.uses, lost: false, ...blank && { drawn: null }, ...word.page && this.#hasLeft(word.page) && { sent: null }, ...this.#shown.failed === "file" && this.#asksElse(word.page) && { failed: null } });
+    this.#show({ page: word.page, uses: word.uses, browser: word.browser, lost: false, ...blank && { drawn: null }, ...word.page && this.#hasLeft(word.page) && { sent: null }, ...this.#shown.failed === "file" && this.#asksElse(word.page) && { failed: null } });
     if (this.#greeted !== null) return;
     this.#greeted = Date.now();
     this.size(this.#room);

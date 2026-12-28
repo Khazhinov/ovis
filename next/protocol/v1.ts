@@ -509,6 +509,8 @@ export type BrowserQuery = z.input<typeof BrowserQuery>;
  *           person has the page it hears that and the `reason`, and nothing of where the page is, how it comes, or a
  *           `window` of it. `shape`: of the mouse where that was last in a page that a person has, as CSS names it
  *           (`cursor`); without it the usual one
+ *           `browser`: which of the PC's browsers it is in, by its name, or where there is no page the one in which it would open
+ *           (`BrowserChoice`). Whoever only watches does not hear it, and an older PC does not say it
  *   failed  what this viewer asked for last could not be done: no `browser` starts on the PC, it is `full`, as it keeps
  *           only so many pages at a time, that is no `address` of a web page, or the page or its pane is `gone`. Or it is
  *           `stuck`: the page has not answered for so long, and so much waits for it, that nothing more is taken just now. `file`: the
@@ -525,7 +527,7 @@ const PagePick = z.object({
 const PageFile = z.object({ id, from: z.string(), takes: z.optional(z.string()), many: z.optional(z.literal(true)), folder: z.optional(z.literal(true)) });
 const PageNote = z.object({ id, kind: word(["saving", "saved", "unsaved", "large", "many", "windows", "anew"], undefined), name: z.optional(z.string()), folder: z.optional(z.string()), most: z.optional(z.number()) });
 export const BrowserWord = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("page"), uses: z.boolean(), page: z.nullable(z.object({ url: z.optional(z.string()), title: z.optional(z.string()), pictured: z.optional(z.string()), document: z.optional(z.string()), loading: z.boolean(), back: z.boolean(), forward: z.boolean(), taken: z.boolean(), driven: z.boolean(), other: z.optional(z.literal(true)), reason: z.optional(z.string()), shape: z.optional(z.string()), front: z.optional(z.string()), window: z.optional(z.literal(true)), dialog: z.optional(PageDialog), pick: z.optional(PagePick), file: z.optional(PageFile), note: z.optional(PageNote), blank: z.optional(z.literal(true)) })) }),
+  z.object({ type: z.literal("page"), uses: z.boolean(), browser: z.optional(z.string()), page: z.nullable(z.object({ url: z.optional(z.string()), title: z.optional(z.string()), pictured: z.optional(z.string()), document: z.optional(z.string()), loading: z.boolean(), back: z.boolean(), forward: z.boolean(), taken: z.boolean(), driven: z.boolean(), other: z.optional(z.literal(true)), reason: z.optional(z.string()), shape: z.optional(z.string()), front: z.optional(z.string()), window: z.optional(z.literal(true)), dialog: z.optional(PageDialog), pick: z.optional(PagePick), file: z.optional(PageFile), note: z.optional(PageNote), blank: z.optional(z.literal(true)) })) }),
   z.object({ type: z.literal("failed"), why: word(["browser", "full", "address", "gone", "stuck", "file", "failed"], "failed"), file: z.optional(z.string()) }),
   z.object({ type: z.literal("copied"), n: z.int(), text: z.nullable(z.string()) }),
 ]);
@@ -595,6 +597,28 @@ export type BrowserInput = z.input<typeof BrowserInput>;
  */
 export const HeldPages = z.object({ pages: z.array(z.object({ id, url: z.string(), title: z.string() })) });
 export type HeldPages = z.infer<typeof HeldPages>;
+
+/**
+ * POST /v1/browsers: in which of the browsers that are installed on the PC its pages open, those of its agents and those of a
+ * person, asked for as the pages of `Pc.pages` are and refused as they are. PUT chooses one of them (`BrowserPick`) and answers
+ * the same. It is none that somebody uses there themselves, with their windows and sign-ins: each has a folder of Ovis's, and what sites
+ * were signed in to in one is there again once that one is chosen again, and in no other. A page that is open stays where it is
+ * until it is closed. An older PC does not know it.
+ */
+export const BrowserChoice = z.object({
+  /** `pages`: how many are open in it now. `gone`: it was chosen, and is not installed any more. */
+  browsers: z.array(z.object({ id, name: z.string(), pages: z.optional(z.int()), gone: z.optional(z.literal(true)) })),
+  /** What a person chose, null where they leave it to the PC. */
+  chosen: z.nullable(id),
+  /** What the PC takes by itself: the one that it took first, for as long as that is there. null: none is installed. */
+  auto: z.nullable(id),
+  /** That in which the next page opens: the chosen one, or that of `auto`. */
+  opens: z.nullable(id),
+  /** The program that OVIS_CHROME_PATH names there, which nobody can change from here. */
+  fixed: z.optional(z.string()),
+});
+export type BrowserChoice = z.infer<typeof BrowserChoice>;
+export const BrowserPick = z.object({ chosen: z.nullable(id) });
 
 /**
  * GET /v1/files?path=&pane=: a folder's entries as this in JSON, a file as its bytes with its `ETag`, no file as JSON; a

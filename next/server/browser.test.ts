@@ -17,8 +17,8 @@ const answered = async (): Promise<void> => { for (let turn = 0; turn < 20; turn
 /** What was done, and in which of the page's windows where one was named. */
 type Done = [pane: string, deed: Deed, within?: string];
 
-/** The page beside `p`, which another window still knows as `before`, whoever has it, and what the windows here had done with it. */
-function host(first: Partial<Beside> | null = {}) {
+/** The page beside `p`, which another window still knows as `before`, whoever has it, and what the windows here had done with it. `next`: the browser that another one would open in. */
+function host(first: Partial<Beside> | null = {}, next?: string) {
   let now: Beside | null = first && { id: "one", held: false, page: PAGE, picture: null, ...first }, changed = (): void => {}, waiting: (() => void)[] | undefined;
   const sizes: [string, Room | null][] = [], deeds: Done[] = [], hands: object[] = [], taken = (): Promise<void> | undefined => waiting && new Promise((done) => { waiting!.push(done); });
   const files = { has: true, waits: undefined as Promise<boolean> | undefined, given: [] as [string, string, readonly string[]][], gone: [] as string[], over: (): void => {} };
@@ -28,7 +28,7 @@ function host(first: Partial<Beside> | null = {}) {
     size: async (page, room) => { sizes.push([page, room]); await taken(); },
     does: async (pane, deed, by, within) => { hands.push(by); deeds.push(within === undefined ? [pane, deed] : [pane, deed, within]); await taken(); return deed.type === "open" ? { type: "failed", why: "address" } : deed.type === "copy" ? { type: "copied", n: deed.n, text: "marked" } : undefined; },
     gives: async (pane, file, paths, over) => { files.given.push([pane, file, paths]); files.over = over; return files.waits ?? files.has; },
-    left: () => [],
+    left: () => [], opens: () => next, browsers: () => ({ browsers: [], chosen: null, auto: null, opens: null }), choose: () => false,
   };
   const handed = async (pane: string, path: string): Promise<Handed> => { if (path.includes("secret")) throw new Error("Nobody is given that"); return { path: `${pane}:${path}`, gone: () => { files.gone.push(path); } }; };
   return {
@@ -214,13 +214,23 @@ it("names the field that got none of its files, and knows still what another one
   expect([files.given.map(([, file]) => file), one.words.slice(1), files.gone]).toEqual([["1", "2"], [{ type: "failed", why: "file", file: "1" }], ["a.pdf"]]);
 });
 
+it("names the browser that the page is in, or that one would open in where there is none, to whoever may use it", async () => {
+  const { browsers, is } = host({ browser: "Edge" }, "Chrome"), uses = open(browsers, "a"), watches = open(browsers, "b", { may: false }), last = ({ words }: typeof uses) => (words.at(-1) as { browser?: string }).browser;
+  expect([last(uses), last(watches)]).toEqual(["Edge", undefined]);
+  // while it is being opened, and with none there
+  await is({ id: "two", browser: undefined });
+  expect([last(uses), last(watches)]).toEqual(["Chrome", undefined]);
+  await is(null);
+  expect([last(uses), last(watches)]).toEqual(["Chrome", undefined]);
+});
+
 it("gives a page a file of somebody's own device, sent as one for a message is, and one of the folder of its pane, but no key", async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "page-files-"))), shop = join(root, "shop"), state = join(root, "ovis"), until = async (is: () => boolean): Promise<void> => { while (!is()) await Bun.sleep(5); };
   try {
     for (const folder of [shop, state]) mkdirSync(folder);
     for (const name of ["cv.pdf", ".env"]) writeFileSync(join(shop, name), name);
     const given: (readonly string[])[] = [], words: BrowserWord[] = [], over: (() => void)[] = [];
-    const pages: Pages = { of: () => ({ id: "one", held: true, page: PAGE, picture: null }), listen: () => {}, size: async () => {}, does: async () => undefined, left: () => [], gives: async (_, __, paths, gone) => { given.push(paths); over.push(gone); return true; } };
+    const pages: Pages = { of: () => ({ id: "one", held: true, page: PAGE, picture: null }), listen: () => {}, size: async () => {}, does: async () => undefined, left: () => [], opens: () => undefined, browsers: () => ({ browsers: [], chosen: null, auto: null, opens: null }), choose: () => false, gives: async (_, __, paths, gone) => { given.push(paths); over.push(gone); return true; } };
     const runtime = { kind: "herdr", running: async (pane: string) => { if (pane !== "p") throw new Error("It is gone"); return { folder: shop }; } } as unknown as Runtime, host = { usage: () => false, hidden: () => null, order: () => [], kept: [], others: () => [], muted: () => false, finish: () => undefined, pages } as unknown as Host;
     const next = createNext(runtime, state, host), sends = async (from: typeof next, at: number, text: string, of = "of-one-file") => { const answer = (await from.fetch(new Request(`http://pc/v1/panes/p/browser/pieces?${new URLSearchParams({ name: "이력서.pdf", of, by: "w", size: "6", at: `${at}` })}`, { method: "POST", body: text })))!; return answer.ok ? await answer.json() as Piece : answer.status; };
     const says = async (pane: string, ...files: string[]): Promise<void> => {

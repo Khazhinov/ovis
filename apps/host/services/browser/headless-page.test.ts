@@ -1,13 +1,13 @@
 import { afterEach, expect, it, jest, spyOn } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import type { ControlFrame } from "../../../../packages/protocol/browser-control.ts";
 import { withEnv, withTempDir } from "../../../../packages/protocol/fs-test-helpers.ts";
 import { AgentCdp } from "./agent-cdp.ts";
 import type { CdpReply } from "./chrome-cdp.ts";
 import { type ControlledPage, IsFile, type PageWindow } from "./controlled-page.ts";
-import { AgentBrowser } from "./headless-page.ts";
+import { AgentBrowser, type Starts } from "./headless-page.ts";
 import { DialogOpen } from "./page-dialogs.ts";
 import { clicked, type InputCall, wheeled } from "./page-input.ts";
 import { noteListsScript, toldFieldScript, WORLD } from "./page-scripts.ts";
@@ -19,22 +19,23 @@ it("refuses at once a browser that cannot be started, rather than waiting on it,
   const chrome = join(dir, "chrome");
   writeFileSync(chrome, "#!/bin/sh\n");
   chmodSync(chrome, 0o600);
-  await withEnv({ OVIS_CHROME_PATH: chrome }, async () => {
-    const profile = join(dir, "agent-browser");
-    // a folder left open to others, by an earlier release or by hand
-    mkdirSync(profile, { mode: 0o755 });
-    chmodSync(profile, 0o755);
-    const browser = new AgentBrowser(profile);
-    const exits: string[] = [];
-    const open = () => browser.openPage({ onFrame: () => undefined, onExit: () => exits.push("exit") }).then(() => null, (error: unknown) => error as Error & { cause?: { code?: string } });
-    for (const failure of [await open(), await open()]) {
-      expect(failure?.message).toBe("the browser could not be started (EACCES)");
-      expect(failure?.cause?.code).toBe("EACCES");
-    }
-    expect(exits).toEqual([]);
-    // the agent's sign-ins are this user's alone
-    if (process.platform !== "win32") expect(statSync(profile).mode & 0o777).toBe(0o700);
-  });
+  const profile = join(dir, "agent-browser");
+  // a folder left open to others, by an earlier release or by hand
+  mkdirSync(profile, { mode: 0o755 });
+  chmodSync(profile, 0o755);
+  let starts: Starts | undefined = { name: "Chrome", program: chrome, profile, anew: false };
+  const browser = new AgentBrowser(() => starts);
+  const exits: string[] = [];
+  const open = () => browser.openPage({ onFrame: () => undefined, onExit: () => exits.push("exit") }).then(() => null, (error: unknown) => error as Error & { cause?: { code?: string } });
+  for (const failure of [await open(), await open()]) {
+    expect(failure?.message).toBe("the browser could not be started (EACCES)");
+    expect(failure?.cause?.code).toBe("EACCES");
+  }
+  starts = undefined;
+  expect((await open())?.message).toBe("no Chrome, Chromium, Edge or Brave found (set OVIS_CHROME_PATH)");
+  expect(exits).toEqual([]);
+  // the agent's sign-ins are this user's alone
+  if (process.platform !== "win32") expect(statSync(profile).mode & 0o777).toBe(0o700);
 }));
 
 /**
@@ -393,16 +394,13 @@ interface FakeBrowser {
   hold: (theirs: string) => void;
   /** has the next one that starts do as that says, in place of what this one was made with */
   does: (how: string) => void;
-  /** has Ovis find it by that path */
-  at: (path: string) => void;
   /** waits until the browser closed last is gone: the next start waits for it, and its own browser ends as it starts */
   gone: () => Promise<void>;
 }
 
 function withFakeBrowser(how: string, run: (fake: FakeBrowser) => Promise<void>): Promise<void> {
   return withTempDir("ovis-headless-", (dir) => {
-    const script = join(dir, "browser.js"), temp = join(dir, "tmp"), profile = join(dir, "agent-browser"), does = (as: string): void => writeFileSync(join(dir, "how"), as);
-    let chrome = join(dir, how === "edge" ? "microsoft-edge" : "chrome");
+    const chrome = join(dir, "chrome"), script = join(dir, "browser.js"), temp = join(dir, "tmp"), profile = join(dir, "agent-browser"), does = (as: string): void => writeFileSync(join(dir, "how"), as);
     does(how);
     writeFileSync(script, FAKE_BROWSER);
     // exec: the launcher's child is the browser itself, as Chrome's own launcher script makes it
@@ -411,13 +409,12 @@ function withFakeBrowser(how: string, run: (fake: FakeBrowser) => Promise<void>)
     mkdirSync(temp);
     const log = join(dir, "heard.log"), lock = join(profile, "SingletonLock"), saves = join(dir, "Downloads");
     mkdirSync(saves);
-    const browser = new AgentBrowser(profile, how === "mac", saves, () => chrome);
+    const browser = new AgentBrowser(() => ({ name: "Chrome", program: chrome, profile, anew: how === "anew" }), how === "mac", saves);
     const lines = (path: string): string[] => existsSync(path) ? readFileSync(path, "utf8").split("\n").filter((line) => line !== "") : [];
     const heard = (): string[] => lines(log);
     // nothing of it is in the environment, which the other tests share: one that runs over its time is still there as the next ones run
     return run({
       browser, saves, heard, does,
-      at: (path) => { chrome = path; },
       asked: (kind, on = "session-1") => lines(join(dir, "asked.log")).map((line) => JSON.parse(line) as [number, string, string, Record<string, unknown>])
         .filter(([, session, method]) => session === on && method.startsWith(kind)).map(([at, , method, params]) => ({ at, method, params })),
       left: () => ({ profile: readdirSync(profile).filter((name) => LINKS.includes(name)).sort(), temp: readdirSync(temp) }),
@@ -1660,79 +1657,42 @@ it.skipIf(process.platform === "win32")("has no browser take over the account of
   for (const name of ["msImplicitSignin", "msAutoToggleAADPrtSSOForNonAADProfile", "msAutoToggleMSAPrtSSOForNonMSAProfile", "msEnableAADSignInOnLinux"]) expect(off[0]!.slice("--disable-features=".length).split(",")).toContain(name);
 }));
 
-it.skipIf(process.platform === "win32")("gives Edge a folder of its own, and each of the others where Edge has had theirs, which stays as it is; and tells with each page that one has to sign in once more, until somebody has read it", async () => {
-  // whose the shared one was, by what its browser keeps of itself there, and which runs now
-  for (const [had, how, its] of [["edge", "edge", "edge"], ["browser", "edge", "edge"], ["edge", "", "chrome"]] as const) await withFakeBrowser(how, async ({ browser, saves, started, does, gone }) => {
-    const before = join(dirname(saves), "agent-browser"), told = (page: ControlledPage): string | undefined => page.note()?.kind;
-    mkdirSync(before);
-    for (const [name, text] of [["Local State", JSON.stringify({ [had]: {} })], ["Cookies", ""]] as const) writeFileSync(join(before, name), text);
-    const first = await browser.openPage(EVENTS), another = await browser.openPage(EVENTS, { fresh: true });
-    // nobody was signed in to anything in an empty one
-    expect([told(first), told(another)]).toEqual(["anew", undefined]);
-    // who has read what the page of a control did, or what was told before that, has not read this
-    await another.evaluate("saves here a.zip");
-    await another.evaluate("saved a.zip");
-    await until(() => told(another) === "saved");
-    another.reads(another.note()!.id);
-    first.reads("of before");
-    first.reads();
-    expect([told(first), told(another)]).toEqual(["anew", undefined]);
-    // nor has who has read what the page did over it, and goes on there as soon as it is back
-    await first.evaluate("saves here b.zip");
-    await first.evaluate("saved b.zip");
-    await until(() => told(first) === "saved");
-    const now = Date.now(), clock = spyOn(Date, "now").mockImplementation(() => now + 11_000);
-    try { first.reads(first.note()!.id); first.reads(); } finally { clock.mockRestore(); }
-    expect(told(first)).toBe("anew");
-    first.close();
-    another.close();
-    let changes = 0;
-    const next = await browser.openPage(EVENTS), beside = await browser.openPage({ ...EVENTS, onChange: () => { changes += 1; } });
-    expect([told(next), told(beside)]).toEqual(["anew", "anew"]);
-    changes = 0;
-    next.reads(next.note()!.id);
-    // whoever has read it on one page has on each that is open, which says so
-    expect([told(next), told(beside), changes]).toEqual([undefined, undefined, 1]);
-    const after = await browser.openPage(EVENTS);
-    expect(told(after)).toBeUndefined();
-    for (const page of [next, beside, after]) page.close();
-    const last = await browser.openPage(EVENTS);
-    expect(told(last)).toBeUndefined();
-    last.close();
-    await gone();
-    expect(readdirSync(before).sort()).toEqual(["Cookies", "Local State"]);
-    // it keeps its own once somebody has deleted the one from before
-    rmSync(before, { recursive: true });
-    does(how);
-    (await browser.openPage(EVENTS)).close();
-    await gone();
-    expect([...new Set(started().flat().filter((arg) => arg.startsWith("--user-data-dir=")))]).toEqual([`--user-data-dir=${before}-${its}`]);
-  });
-}, 20_000);
-
-it.skipIf(process.platform === "win32")("knows Edge by the name of a link and by that of the file it leads to", async () => {
-  for (const [link, file] of [["browser", "microsoft-edge"], ["microsoft-edge", "browser"]] as const) await withFakeBrowser("", async ({ browser, saves, started, at, gone }) => {
-    const [chrome, from, to] = ["chrome", link, file].map((name) => join(dirname(saves), name)) as [string, string, string];
-    renameSync(chrome, to);
-    symlinkSync(to, from);
-    at(from);
-    (await browser.openPage(EVENTS)).close();
-    await gone();
-    expect(started().flat()).toContain(`--user-data-dir=${join(dirname(saves), "agent-browser-edge")}`);
-  });
-});
-
-it.skipIf(process.platform === "win32")("says nothing of that to whoever had no browser of Ovis before, or has one that is not Edge and never was", async () => {
-  for (const [how, state, its] of [["edge", undefined, "-edge"], ["", undefined, ""], ["", '{"browser":{}}', ""], ["", "damaged", ""]] as const) await withFakeBrowser(how, async ({ browser, saves, started, gone }) => {
-    const before = join(dirname(saves), "agent-browser");
-    if (state) { mkdirSync(before); writeFileSync(join(before, "Local State"), state); }
-    const page = await browser.openPage(EVENTS);
-    expect(page.note()).toBeUndefined();
-    page.close();
-    await gone();
-    expect(started().flat()).toContain(`--user-data-dir=${before}${its}`);
-  });
-}, 20_000);
+it.skipIf(process.platform === "win32")("tells with each page on a new profile that one has to sign in to sites once more, until somebody has read it, but with none in an empty one", () => withFakeBrowser("anew", async ({ browser, gone }) => {
+  const told = (page: ControlledPage): string | undefined => page.note()?.kind;
+  const first = await browser.openPage(EVENTS), another = await browser.openPage(EVENTS, { fresh: true });
+  expect([told(first), told(another)]).toEqual(["anew", undefined]);
+  // who has read what the page of a control did, or what was told before that, has not read this
+  await another.evaluate("saves here a.zip");
+  await another.evaluate("saved a.zip");
+  await until(() => told(another) === "saved");
+  another.reads(another.note()!.id);
+  first.reads("of before");
+  first.reads();
+  expect([told(first), told(another)]).toEqual(["anew", undefined]);
+  // nor has who has read what the page did over it, and goes on there as soon as it is back
+  await first.evaluate("saves here b.zip");
+  await first.evaluate("saved b.zip");
+  await until(() => told(first) === "saved");
+  const now = Date.now(), clock = spyOn(Date, "now").mockImplementation(() => now + 11_000);
+  try { first.reads(first.note()!.id); first.reads(); } finally { clock.mockRestore(); }
+  expect(told(first)).toBe("anew");
+  first.close();
+  another.close();
+  let changes = 0;
+  const next = await browser.openPage(EVENTS), beside = await browser.openPage({ ...EVENTS, onChange: () => { changes += 1; } });
+  expect([told(next), told(beside)]).toEqual(["anew", "anew"]);
+  changes = 0;
+  next.reads(next.note()!.id);
+  // whoever has read it on one page has on each that is open, which says so
+  expect([told(next), told(beside), changes]).toEqual([undefined, undefined, 1]);
+  const after = await browser.openPage(EVENTS);
+  expect(told(after)).toBeUndefined();
+  for (const page of [next, beside, after]) page.close();
+  const last = await browser.openPage(EVENTS);
+  expect(told(last)).toBeUndefined();
+  last.close();
+  await gone();
+}));
 
 it.skipIf(process.platform === "win32")("follows the page's address as Chrome tells of it, after a navigation of an agent's own connection too, and asks for the title it then has", () => withFakeBrowser("", async ({ browser, gone }) => {
   const page = await browser.openPage(EVENTS);

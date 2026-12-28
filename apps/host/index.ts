@@ -34,9 +34,9 @@ import { endLeftoverAcpKeepers } from "./services/acp-leftovers.ts";
 import { driverApprovals } from "./agents/agent-driver.ts";
 import { CodexServers, codexSession } from "./approvals/codex-servers.ts";
 import { SeenStore } from "./services/notify/seen.ts";
+import { AgentBrowsers } from "./services/browser/agent-browsers.ts";
 import { BrowserControls } from "./services/browser/browser-control.ts";
 import { BrowserPanels } from "./services/browser/browser-panels.ts";
-import { AGENT_BROWSER_DIR, AgentBrowser } from "./services/browser/headless-page.ts";
 import { nextPages } from "./services/browser/next-pages.ts";
 import type { SeenFinish } from "../../packages/protocol/seen.ts";
 import { TailnetIdentitySource } from "./services/access/tailscale.ts";
@@ -704,9 +704,10 @@ export function createServer(
   // an agent's control of a panel's page goes with its pane and the panel (BrowserControls.observe); its page is a tab
   // of the agent's browser, on the agent profile kept in this server's state folder, which the agent may also reach by
   // the DevTools Protocol on a loopback port of its own (agent-cdp-server.ts)
+  const agentBrowsers = new AgentBrowsers(stateDir);
   browserControls = browserPanels && machines
     ? new BrowserControls({ panels: browserPanels, machines: () => machines.list(), localSnapshot: core.passiveSnapshot,
-      conversation: (roster, pane) => askTarget(roster, pane).then((target) => target?.conversation ?? null, () => null), openPage: new AgentBrowser(join(stateDir, AGENT_BROWSER_DIR)).openPage, cdp: true,
+      conversation: (roster, pane) => askTarget(roster, pane).then((target) => target?.conversation ?? null, () => null), openPage: agentBrowsers.openPage, cdp: true,
       toolConnected: () => options.telemetry?.host.count("browser_agent_tool"),
       lastPress: () => lastPressOf(preferences.get().settings),
       asks: core.handedChanged }) : null;
@@ -765,7 +766,7 @@ export function createServer(
         return total > 0 ? { done, total, ...current && { current } } : undefined;
       },
       page: (pane) => browserControls?.drivenBy(pane) ?? browserPanels?.openedByAgent(pane),
-      ...browserControls ? { pages: nextPages(browserControls), handed: (pane) => browserControls.askedBy(pane) } : {},
+      ...browserControls ? { pages: nextPages(browserControls, agentBrowsers), handed: (pane) => browserControls.askedBy(pane) } : {},
       typed: core.personTyped,
       seen: (pane) => { core.workers.seen(pane); },
       asks,

@@ -482,7 +482,8 @@ it("takes a page that its agent hands over with a reason from that agent alone, 
 const ROOM = "viewer=v&width=700&height=500&sharpness=2";
 
 it("shows the page beside a pane on a line of its own to a person's window alone, who opens, takes and uses it there; one that only watches hears of it", () =>
-  served(async ({ origin, token, context }) => {
+  // the browser of this PC: a file that is there
+  withEnv({ OVIS_CHROME_PATH: import.meta.path }, () => served(async ({ origin, token, context }) => {
     const { devices, browserControls, auditLog } = context.services, controls = browserControls!;
     const sent: string[] = [], logged: [type: string, pane: unknown, failed: boolean, watching: boolean | undefined][] = [];
     let frame: ((shown: ControlFrame) => void) | null = null;
@@ -517,11 +518,11 @@ it("shows the page beside a pane on a line of its own to a person's window alone
 
     const mine = (await line({ origin, authorization: phone }))!, watches = (await line({ origin, authorization: viewer }))!;
     await mine.heard(() => mine.words.length === 1 && watches.words.length === 1);
-    expect([mine.words, watches.words]).toEqual([[{ type: "page", uses: true, page: null }], [{ type: "page", uses: false, page: null }]]);
+    expect([mine.words, watches.words]).toEqual([[{ type: "page", uses: true, browser: "browser-routes.test.ts", page: null }], [{ type: "page", uses: false, page: null }]]);
     mine.says({ type: "open", url: PAGE });
     const page = { loading: false, back: false, forward: false, taken: true, driven: false }, front = "target-1";
     await mine.heard(() => frame !== null && mine.words.length > 2);
-    expect(mine.words.at(-1)).toEqual({ type: "page", uses: true, page: { ...page, url: PAGE, title: "App", front, blank: true } });
+    expect(mine.words.at(-1)).toEqual({ type: "page", uses: true, browser: "Chrome", page: { ...page, url: PAGE, title: "App", front, blank: true } });
     frame!({ data: `data:image/jpeg;base64,${Buffer.from("a picture").toString("base64")}`, width: 700, height: 500 });
     await mine.heard(() => mine.pictures.length === 1);
     expect(mine.pictures).toEqual([9]);
@@ -546,4 +547,4 @@ it("shows the page beside a pane on a line of its own to a person's window alone
     recorder.mockRestore();
     mine.close();
     watches.close();
-  }));
+  })));

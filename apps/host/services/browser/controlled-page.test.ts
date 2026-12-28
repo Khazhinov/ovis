@@ -11,7 +11,7 @@ function browserOf() {
     queueMicrotask(() => cdp.hears(JSON.stringify({ id, result: {} })));
   });
   const browser: Browser = {
-    cdp, mac: false, tabs: new Set(), exits: new Set(), downloads: { begins: () => undefined, saves: () => false },
+    name: "Edge", cdp, mac: false, tabs: new Set(), exits: new Set(), downloads: { begins: () => undefined, saves: () => false },
     makes: async () => ({ page: { targetId: "page", sessionId: "on page" }, screen: { sharp: false, ratio: 1, shows: () => undefined }, context: undefined, leaves: (windows) => { left.push(windows.length); } }),
   };
   return { browser, asked, left, tells: (method: string, params: Record<string, unknown>, sessionId?: string) => cdp.hears(JSON.stringify({ method, params, sessionId })) };
@@ -20,7 +20,7 @@ function browserOf() {
 it("drives a page of whichever browser has it, by its protocol alone: what it shows and of what, the windows that it opens, and its end", async () => {
   const { browser, asked, left, tells } = browserOf(), shown: unknown[] = [], ends: string[] = [], url = "https://example.com/";
   const page = await openTab(browser, { onFrame: (_, at, document) => shown.push([at, document]), onExit: () => ends.push("gone") }, false, () => ends.push("closed"));
-  expect(asked).toContain("Runtime.runIfWaitingForDebugger on page");
+  expect([page.browser, asked]).toEqual(["Edge", expect.arrayContaining(["Runtime.runIfWaitingForDebugger on page"])]);
   await page.go({ url });
   expect(asked.at(-1)).toBe("Page.navigate on page");
   tells("Page.frameNavigated", { frame: { id: "page", loaderId: "first" } }, "on page");

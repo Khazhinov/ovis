@@ -7,7 +7,7 @@ import type { Hub, UsageAccount, UsageReport } from "../protocol/usage.ts";
 import { panesIn } from "../protocol/shape.ts";
 import { NO_CONNECTION, PAGE_HOST, PAGE_POLICY } from "../protocol/page.ts";
 import { Find, type Found, type Lined, Lines } from "../protocol/old-lines.ts";
-import { Again, type Agents, type AgentUpdate, type AgentUpdates, type AlertKey, Answer, type AsideAnswer, type AsideQuestion, type Begun, Change, type Cuts, type Changed, type Changes, type Chat, type Commands, type Conversations, type Counting, type Detail, type Entity, type Entry, type Event, type Failure, type Finds, type Folder, type HeldPages, isSaid, keyOf, Late, Later, limitIn, type Load, Look, Message, type ModelChange, type Models, Mute, type NamedFiles, type Notices, type Pane, type Pc, type Pin, type Piece, PinChange, type Question, type Receipt, RunAgentUpdate, type Runs, type Shape, type Tab, type Task, Told, type Work, type Workspace, type Worktrees, type Writing, type Viewing as OfView } from "../protocol/v1.ts";
+import { Again, type Agents, type AgentUpdate, type AgentUpdates, type AlertKey, Answer, type AsideAnswer, type AsideQuestion, type Begun, type BrowserChoice, BrowserPick, Change, type Cuts, type Changed, type Changes, type Chat, type Commands, type Conversations, type Counting, type Detail, type Entity, type Entry, type Event, type Failure, type Finds, type Folder, type HeldPages, isSaid, keyOf, Late, Later, limitIn, type Load, Look, Message, type ModelChange, type Models, Mute, type NamedFiles, type Notices, type Pane, type Pc, type Pin, type Piece, PinChange, type Question, type Receipt, RunAgentUpdate, type Runs, type Shape, type Tab, type Task, Told, type Work, type Workspace, type Worktrees, type Writing, type Viewing as OfView } from "../protocol/v1.ts";
 import { type Browsing, ScriptedBrowser } from "./browser.ts";
 import { ScriptedTerminal, type Viewing } from "./terminal.ts";
 import { accessOf, createDevicesState, handleDevicesApi } from "./server-devices.ts";
@@ -28,6 +28,10 @@ export class ScriptedPc {
   readonly #browsers = new Map<string, ScriptedBrowser>();
   /** What its web pages are that a person has though their panes are gone (`Pc.pages`). */
   held: HeldPages["pages"] = [];
+  /** Which browsers are installed there and in which one its pages open; null, as an older PC has it, which does not say so. */
+  choice: BrowserChoice | null = null;
+  /** It cannot say so, or, with `PUT`, not keep what somebody chooses. */
+  choiceFails: boolean | "PUT" = false;
   commands: Commands["commands"] = [];
   /** By pane, what goes on beside the answer, and how often somebody asked. */
   readonly work = new Map<string, Work>();
@@ -388,7 +392,7 @@ export class ScriptedPc {
 
   /** The web page beside a pane, or one that a person has though its pane is gone. */
   browser(pane: string): ScriptedBrowser {
-    const browser = this.#browsers.get(pane) ?? new ScriptedBrowser();
+    const browser = this.#browsers.get(pane) ?? new ScriptedBrowser(() => this.choice?.browsers.find(({ id }) => id === this.choice!.opens)?.name ?? this.choice?.fixed?.split("/").at(-1));
     this.#browsers.set(pane, browser);
     return browser;
   }
@@ -479,6 +483,17 @@ export class ScriptedPc {
     }
     if (path === "/v1/page") return this.pageHost();
     if (path === "/v1/pages") return Response.json({ pages: this.held } satisfies HeldPages);
+    if (path === "/v1/browsers") {
+      if (this.delayMs) await Bun.sleep(this.delayMs);
+      if (!this.choice) return new Response(null, { status: 404 });
+      if (this.choiceFails === true || this.choiceFails === request.method) return new Response(null, { status: 500 });
+      if (request.method === "PUT") {
+        const { chosen } = BrowserPick.parse(await request.json());
+        this.choice = { ...this.choice, browsers: this.choice.browsers.filter(({ gone }) => !gone), chosen, opens: chosen ?? this.choice.auto };
+      }
+      for (const one of this.#browsers.values()) one.put(one.page);
+      return Response.json(this.choice);
+    }
     if (path === "/v1/files") return this.#file(request, query);
     const [, id, what, entry] = /^\/v1\/panes\/([^/]+)\/(answer|message|stop|now|files|(?:browser\/)?pieces|chat|commands|aside|seen|changes|model|later|find|work|lines|view)(?:\/(.+))?$/.exec(path) ?? [];
     if (!what) return new Response(null, { status: 404 });

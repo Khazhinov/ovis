@@ -13,7 +13,7 @@ import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 import { join } from "node:path";
-import { AGENT_BROWSER_DIR } from "../apps/host/services/browser/headless-page.ts";
+import { AGENT_BROWSER_DIR } from "../apps/host/services/browser/agent-browsers.ts";
 import { createOvisClient } from "../packages/sdk/index.ts";
 import { withBrowser } from "./browser-page.ts";
 import { chromePath } from "./chrome-path.ts";
