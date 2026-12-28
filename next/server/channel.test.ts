@@ -630,9 +630,11 @@ runs("goes on with such things as a person allowed, in that conversation and unt
   // another conversation knows nothing of it
   expect(next.gives(next.asks.at(-1)!, next.offers(next.asks.at(-1)!)!)).toBe(true);
   expect(next.such.length).toBe(1);
+  const before = next.turn, [had] = next.such;
   program.says({ ...init, session_id: "two" });
   await until(() => next.session === "two");
-  expect(next.such).toEqual([]);
+  // what was chosen for the one before comes too late, also where the program itself went to another
+  expect([next.such, next.allow("ask", before, had), next.allow("all", before), next.allows]).toEqual([[], false, false, "ask"]);
   wants("h", "git status two; touch two");
   await waits(next, "git status two; touch two");
   expect(next.gives(next.asks.at(-1)!, next.offers(next.asks.at(-1)!)!)).toBe(true);

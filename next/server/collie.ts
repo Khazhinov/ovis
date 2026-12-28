@@ -133,8 +133,8 @@ class Collie {
     const all = several && new Set(several.map(({ question }) => question)).size === several.length ? several : undefined;
     const is = { kind: "question" as const, pane: this.id, asked };
     const such = this.channel.offers(ask);
-    // another offer is another question: whoever says yes to it has read just that
-    const mark = such ? `:${Bun.hash(JSON.stringify(such)).toString(36)}` : "";
+    // another offer, or the same in another conversation, is another question: whoever says yes to it has read just that
+    const mark = such ? `:${Bun.hash(JSON.stringify([this.channel.session, such])).toString(36)}` : "";
     if (!all) return { ask, key: undefined, last: true, question: {
       ...is, id: `${this.id}:${id}${mark}`, text: `Allow ${tool}?`, tool, ...aboutOf(ask), many: false, write: false,
       ...such && { such: [...such] },

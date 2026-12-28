@@ -251,6 +251,8 @@ export class Channel {
     const others = (this.#known.such ?? []).filter((one) => one.turn === this.turn && !this.#isHere(one)).map((one) => ({ ...one, turn }));
     return [...this.session === null ? [] : [{ conversation: this.session, agent: this.program.id, turn, all: [...all] }], ...others].slice(0, MOST_EARLIER);
   }
+  /** For another conversation: a choice that is still on its way was made for the one before. What each was allowed stays. */
+  #turned(): Pick<z.infer<typeof Kept>, "turn" | "such"> { const turn = this.turn + 1; return { turn, such: this.#known.such?.filter((one) => one.turn === this.turn).map((one) => ({ ...one, turn })) }; }
   #suchIn({ tool, input }: Ask): readonly Such[] | null { return suchOf(tool, input, this.home, this.#closed); }
   /** What is to be allowed for all such things to go by themselves from now on; null where that is not offered. */
   offers(ask: Ask): readonly Such[] | null { const such = this.session === null ? null : this.#suchIn(ask); return such && such.length + this.such.length <= MOST_SUCH ? such : null; }
@@ -346,9 +348,7 @@ export class Channel {
     if (to !== null && !(next && this.earlier.some(({ conversation }) => conversation === to))) return "conversation";
     if (to === null && !this.session && (agent === undefined || agent === this.program.id) && (this.#known.agent !== undefined || agent === undefined)) return "all";
     await this.#clear();
-    if (!this.#surely({ session: next?.conversation, record: next?.record, title: next?.title ?? undefined, back: next && true, news: undefined, agent: next ? next.agent ?? CLAUDE_SPEAKS.id : agent ?? this.program.id, ...this.#left(next?.conversation),
-      // a choice that is still on its way was made for the one before
-      turn: this.turn + 1, such: this.#known.such?.filter((one) => one.turn === this.turn).map((one) => ({ ...one, turn: this.turn + 1 })) })) return "failed";
+    if (!this.#surely({ session: next?.conversation, record: next?.record, title: next?.title ?? undefined, back: next && true, news: undefined, agent: next ? next.agent ?? CLAUDE_SPEAKS.id : agent ?? this.program.id, ...this.#left(next?.conversation), ...this.#turned() })) return "failed";
     this.words = null;
     this.#tell("state");
     return "all";
@@ -589,7 +589,7 @@ export class Channel {
         if (agent !== undefined && agent !== this.program.id) { this.#keep({ agent }); came = await this.#come(null, ends); }
       }
       if (came === "lost") {
-        this.#keep({ session: undefined, record: undefined, title: undefined, back: undefined });
+        this.#keep({ session: undefined, record: undefined, title: undefined, back: undefined, ...this.#turned() });
         came = await this.#come(null, ends);
       }
     } catch (error) { if (!cancel.signal.aborted) throw error; } finally {
@@ -869,7 +869,7 @@ sh -c '${isTold ? 'cat "$D/first"; ' : ""}echo $$ > "$D/pid"; unset D; exec ${id
         this.#works = true;
         // those of the turn before are in its record, which may be another one now
         if (this.words) this.words = { ...this.words, text: "" };
-        if (heard.session && heard.session !== this.session) this.#keep({ session: heard.session, record: heard.record, agent: this.program.id, ...this.session && { ...this.#left(), title: undefined, back: undefined } });
+        if (heard.session && heard.session !== this.session) this.#keep({ session: heard.session, record: heard.record, agent: this.program.id, ...this.session && { ...this.#left(), title: undefined, back: undefined, ...this.#turned() } });
         break;
       case "message": this.#message = { ...this.#message, now: heard.id }; break;
       case "words": this.words = { part: (this.words?.part ?? 0) + 1, text: "" }; this.#message = { ...this.#message, words: this.#message.now }; break;
