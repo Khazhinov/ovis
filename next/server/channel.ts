@@ -66,7 +66,7 @@ const Kept = z.object({
   /** What it handed to other agents; what it called for in this run, by the request, with the answer once there is one, which is empty once it went in: it is read again after a restart, and nothing is to be begun twice. */
   handed: z.optional(z.array(Handed)), called: z.catch(z.optional(z.record(z.string(), z.nullable(z.object({ text: z.string(), isError: z.optional(z.boolean()) })))), undefined),
   /** The commands that were said yes to and that Ovis runs for it, by the ask, written down before they begin: none begins twice. */
-  commands: z.optional(z.record(z.string(), z.object({ name: z.string(), call: z.union([z.string(), z.number()]), ms: z.optional(z.number()) }))),
+  commands: z.optional(z.record(z.string(), z.object({ name: z.string(), call: z.union([z.string(), z.number()]), ms: z.optional(z.number()), /** Ovis did it itself: with that Ovis it ended. */ ours: z.optional(z.literal(true)) }))),
   /** What the numbers of news are made with. */
   seal: z.optional(z.string()),
   /** The calls to hand work on that were said yes to and have not come yet, by the use of the tool, with what was said yes to. */
@@ -388,7 +388,7 @@ export class Channel {
     // what runs is what stood on the card, or what was judged to go without one, and nothing else
     if (input && !Bun.deepEquals(input, ask.input) && !Bun.deepEquals(input, this.#goes(ask))) return "none";
     const command = input?.["command"], ms = input?.["timeout"], name = crypto.randomUUID().slice(0, 8);
-    const answered = [...this.#known.answered ?? [], id], its = { call, name, ...typeof ms === "number" && { ms } };
+    const answered = [...this.#known.answered ?? [], id], its = { call, name, ...typeof ms === "number" && { ms }, ...ask.tool !== "Bash" && { ours: true as const } };
     if (!this.#surely({ answered, ...input && { commands: { ...this.#known.commands, [id]: its } } })) return "none";
     this.#drop((one) => one.id === id);
     if (input === null) return await this.#put(this.#voice.tells({ call }, response.behavior === "deny" && response.message || "The person said no to this.", true), 0) as Went;
@@ -406,11 +406,11 @@ export class Channel {
     const now = [...this.#running.values()].filter(({ isOurs }) => !isOurs).map(({ name }) => new Runs(this.#run).now(name)).filter((one) => one.command === command);
     return now.length === 1 ? now[0]!.text : null;
   }
-  async #awaits(id: string, { name, call }: NonNullable<z.infer<typeof Kept>["commands"]>[string], done?: Promise<void>): Promise<void> {
+  async #awaits(id: string, { name, call, ours = false }: NonNullable<z.infer<typeof Kept>["commands"]>[string], done?: Promise<void>): Promise<void> {
     if (this.#running.has(id)) return;
     const { run } = this.#known;
-    const runs = new Runs(this.#run), ended = Promise.race([done, done && Bun.sleep(DOES_MS)]).then(() => runs.over(name, () => this.#over));
-    this.#running.set(id, { name, ended, isOurs: done !== undefined });
+    const runs = new Runs(this.#run), ended = Promise.race([done, done && Bun.sleep(DOES_MS)]).then(() => runs.over(name, () => this.#over, ours));
+    this.#running.set(id, { name, ended, isOurs: ours });
     const ran = await ended;
     this.#running.delete(id);
     // the next Ovis tells it, from what is written down

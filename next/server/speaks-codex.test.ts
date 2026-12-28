@@ -234,3 +234,19 @@ runs("does not wait with Stop for work that is being handed on, and tells the tr
   gate.resolve("Shop has begun");
   expect(await program.hears(1)).toMatchObject([{ id: 0, result: { success: true, contentItems: [{ text: "Shop has begun" }] } }]);
 }, 20_000);
+
+runs("says at once after a restart that nobody knows of work that an Ovis was handing on as it ended", async () => {
+  const { program, anew } = codex(), first = anew(), begun = Promise.withResolvers<void>();
+  first.calls = () => { begun.resolve(); return new Promise(() => {}); };
+  await first.say("Go");
+  await program.hears(1);
+  program.says(begins, { id: 0, ...on("item/tool/call", { turnId: "u1", callId: "c0", tool: "hand_on", arguments: { name: "Shop", agent: "codex", work: "Mend it" } }) });
+  await until(() => first.asks.length === 1);
+  await first.answer(first.asks[0]!, { behavior: "allow" });
+  await begun.promise;
+  await first.close();
+  const second = anew(), calls: unknown[] = [];
+  second.calls = async (input) => { calls.push(input); return ""; };
+  expect(await program.hears(1)).toMatchObject([{ id: 0, result: { success: false, contentItems: [{ text: expect.stringContaining("Nobody knows how it ended") }] } }]);
+  expect(calls).toEqual([]);
+}, 10_000);

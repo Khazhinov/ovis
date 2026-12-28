@@ -88,12 +88,13 @@ export class Runs {
 
   /** The command itself, and what it has said so far. */
   now(name: string): { command: string; text: string } { const its = join(this.#folder, name); return { command: (read(join(its, "command")) ?? "").replace(/^[^\n]*\n/, ""), text: endOf(join(its, "out")).text }; }
-  /** What came of it, also of one that an Ovis before this one began. `leaves`: Ovis ends, and it goes on for the next one: null then. */
-  async over(name: string, leaves: () => boolean = () => false): Promise<Ran | null> {
+  /** What came of it, also of one that an Ovis before this one began. `leaves`: Ovis ends, and it goes on for the next one: null then. `isLeft`: nobody does it any more, whether it is over or not. */
+  async over(name: string, leaves: () => boolean = () => false, isLeft = false): Promise<Ran | null> {
     const its = join(this.#folder, name), of = (file: string): string => join(its, file), since = Date.now();
     let code: string | null = null, why: string | null = null, forced = 0;
     for (; (code = read(of("code"))) === null; await Bun.sleep(LOOK_MS)) {
       if (leaves()) return null;
+      if (isLeft && existsSync(of("begun"))) { why = "unknown"; break; }
       const isBegun = existsSync(of("begun"));
       if (!isBegun && !existsSync(of("command"))) return { text: "It was not begun, as Ovis ended or something failed just then.", isError: true };
       if (existsSync(of("never"))) return { text: `${SAYS["stop"]} It had not begun.`, isError: true };
