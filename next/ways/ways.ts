@@ -12972,6 +12972,24 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     equal(await box(page).inputValue(), "half a sentence");
   } },
 
+  "the buttons for Collie's conversations stand with Collie alone, one PC knows nothing of another's, and no answer is no failure": { size: { width: 1280, height: 700 }, async walk({ page, pc, pcs, open }) {
+    const anew = page.getByRole("button", { name: "New conversation", exact: true }), mini = pcs.get("mini")!, held = Promise.withResolvers<void>();
+    for (const one of [pc, mini]) one.put({ ...[...one.entities.values()].find((entity): entity is Pane => entity.kind === "pane")!, id: "collie", agent: { id: "collie", name: "Collie" }, status: "idle", title: "Collie", topic: undefined, earlier: [] });
+    await page.route((url) => url.pathname.endsWith("/panes/collie/conversation"), async (route) => { await held.promise; await route.abort(); });
+    await open("/pane/collie");
+    await anew.click();
+    await until(() => anew.isDisabled());
+    await page.getByRole("link", { name: /^Talk to Collie on 맥미니/ }).click();
+    await until(() => anew.isEnabled());
+    held.resolve();
+    await Bun.sleep(500);
+    equal(await page.getByText("No answer from the PC").count(), 0);
+    await anew.click();
+    await see(page.getByText("No answer from the PC"));
+    await page.getByRole("button", { name: "Work", exact: true }).click();
+    await until(async () => !page.url().includes("collie") && await anew.count() === 0);
+  } },
+
   "a screen reader says each question, the end of the answer and what other agents ask or finish once, and no step on the way": { async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.change("pay", { status: "idle" });

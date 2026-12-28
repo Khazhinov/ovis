@@ -226,7 +226,7 @@ export function PaneScreen(props: ScreenProps) {
           {pc && pane && !collie && (narrow
             ? !isShell(address, pane) && FACES.map(({ face, icon: Icon, label }) => face !== shown && <a key={face} className={TOOL} href={linkTo(pc, pane.id, face)} data-replace {...shows("view_switch_header")} {...views(face)} aria-label={label} title={label}><Icon size={18} /></a>)
             : <>{switchOf(pane)}{turnOf(pane, `${TOOL} @min-[38rem]:hidden`, 16)}{files && <a {...files.uses} className={TOOL} href={files.href} aria-label={files.label} title={files.label}><FolderOpen size={16} /></a>}</>)}
-          {talks && pc && pane && !pc.watch && <talks.Talks address={address} pane={pane} />}
+          {talks && collie && pc && pane.earlier && !pc.watch && <talks.Talks key={address} address={address} pane={pane} />}
           {roomy && <AlertButton {...alerts} />}
           {more}
         </div>

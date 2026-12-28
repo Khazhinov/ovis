@@ -248,12 +248,18 @@ class CollieTalk extends Talk {
     const said = [text.trimEnd(), ...files.map((line) => line.replace(/^(Image \d+: )?(.*)$/s, (_, number = "", path) => number + this.agent.names!(path)))].filter(Boolean).join("\n");
     if (!said) return { result: "refused", why: "failed" };
     if (this.channel.asks.length > 0) return { result: "refused", why: "question" };
-    // as the button does it, so nothing comes between it and the new conversation
-    if (text.trim() === "/clear") return files.length > 0 ? { result: "refused", why: "failed" } : this.#moved(await this.channel.converse(null));
+    const isClear = text.trim() === "/clear";
+    if (isClear && files.length > 0) return { result: "refused", why: "failed" };
     const { session } = this.channel, chat = conversation === undefined ? null : (await this.chatsHere.find(COLLIE)).chat;
     if (conversation != null && chat?.conversation !== conversation) return { result: "refused", why: "conversation" };
+    const of = conversation == null ? conversation : session ?? undefined;
+    // as the button does it, so nothing comes between it and the new conversation
+    if (isClear) {
+      access?.throwIfAborted();
+      return this.#moved(this.channel.isOther(of) ? "conversation" : await this.channel.converse(null));
+    }
     this.#writes(COLLIE);
-    const went = await this.channel.say(said, access, conversation == null ? conversation : session ?? undefined);
+    const went = await this.channel.say(said, access, of);
     return went === "all" || went === "part" || went === "none" ? became(went) : { result: "refused", why: went };
   }
 }

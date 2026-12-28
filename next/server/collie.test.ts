@@ -226,6 +226,21 @@ runs("takes a message that a question held up for none that was said", async () 
   expect(kept().title).toBeUndefined();
 });
 
+runs("keeps out what was written for an empty conversation also after something was said in the one that was gone back to", async () => {
+  const { program, collie } = there(), record = join(program.folder, "../one.jsonl");
+  await collie.stop();
+  appendFileSync(record, `${JSON.stringify({ type: "user", uuid: "u0", parentUuid: null, sessionId: "one", timestamp: new Date(0).toISOString(), message: { role: "user", content: "Go" } })}\n`);
+  program.notes({ session: "one", record, back: true });
+  const next = new Collie(runtimeOf([program.called(), program.home]), program.place), here = next.talk(next.runtime, next.questions, next.chats, new Receipts(null), new Turns());
+  open.push(() => next.stop());
+  const { conversation } = await next.chats.read(COLLIE), say = (request: string, of: string | null) => here.message(COLLIE, { request, text: "Delete it", files: [], conversation: of });
+  expect(await say("right", conversation!)).toMatchObject({ result: "delivered" });
+  await program.hears(1);
+  program.says({ type: "result", subtype: "success" });
+  await until(() => next.runtime.state(COLLIE).then((state) => state!.status === "done"));
+  expect(await say("late", null)).toMatchObject({ result: "refused", why: "conversation" });
+}, 10_000);
+
 runs("puts no message into another conversation than the one it was written for", async () => {
   const { program, collie } = there(), record = join(program.folder, "../one.jsonl"), two = join(program.folder, "../two.jsonl");
   await collie.stop();
@@ -248,6 +263,14 @@ runs("puts no message into another conversation than the one it was written for"
   expect(await again.message(COLLIE, { request: "file", text: "/clear", files: ["/a/b.png"] })).toMatchObject({ result: "refused" });
   expect(await again.message(COLLIE, { request: "clear", text: "/clear", files: [] })).toMatchObject({ result: "delivered" });
   expect((await anew.runtime.read()).panes.find(({ id }) => id === COLLIE)).toMatchObject({ terminal: "collie.null", earlier: [{ conversation: "two" }, { conversation: "one" }] });
+  // not for a device that has no access any more, nor from a page that shows another conversation
+  await again.converse(COLLIE, { request: "back to one", to: "one" });
+  const clears = (request: string, conversation: string | null, access?: AbortSignal) => again.message(COLLIE, { request, text: "/clear", files: [], conversation }, access), shown = (await anew.chats.read(COLLIE)).conversation!;
+  expect(await clears("without access", shown, AbortSignal.abort())).toMatchObject({ result: "refused" });
+  expect(await clears("from another", "another", undefined)).toMatchObject({ result: "refused", why: "conversation" });
+  expect(await clears("from an empty one", null, undefined)).toMatchObject({ result: "refused", why: "conversation" });
+  expect((await anew.runtime.read()).panes.find(({ id }) => id === COLLIE)).toMatchObject({ terminal: "collie.one" });
+  expect(await clears("from this one", shown, undefined)).toMatchObject({ result: "delivered" });
   // one whose record is gone by now shows nothing either, and keeps nobody from writing
   await again.converse(COLLIE, { request: "back", to: "two" });
   rmSync(two);
