@@ -11,8 +11,6 @@ import { begin } from "./work.ts";
 
 /** Its name. The workspace it runs in, which only the runtime's own window shows, has the mark of that start behind it. */
 export const NAME = "Collie";
-/** Whether a workspace is called as those are that a Collie runs in. */
-export const isNamed = (name: string): boolean => /^Collie [0-9a-f]{8}$/.test(name);
 /** So long a line may wait for room in the pipe, a new program may take to say its first word, one that was told to stop to do so, one whose terminal was closed to end, and the rest of a line to go in while Ovis ends. */
 const ROOM_MS = 10_000, START_MS = 20_000, STOP_MS = 5_000, END_MS = 3_000, LAST_MS = 2_000;
 /** So long after it has ended nothing more of what it said is written down. */
@@ -134,6 +132,10 @@ export function strangers(homes: string, home: string): string[] {
   return all.includes(dirname(home)) ? all.flatMap((folder) => Array.from(own.slice(begins), (sign, at) => `${folder}/${own.slice(0, begins + at)}[${"0123456789abcdef".replace(sign, "")}]*`)) : all;
 }
 const read = (path: string): string => { try { return readFileSync(path, "utf8"); } catch { return ""; } };
+/** What the workspace is called that the Collie runs in which keeps its notes of that in `folder`. */
+export function nameIn(folder: string): string | null {
+  try { return `${NAME} ${z.object({ run: z.string() }).parse(JSON.parse(read(join(folder, "session.json")))).run}`; } catch { return null; }
+}
 /** Whether it has `text` as words of that message: the same may stand in it elsewhere, as where the person asks to have it said. */
 const hasSaid = (record: string, message: string | undefined, text: string): boolean => message !== undefined && record.split("\n").some((line) => {
   try { const { id, content } = Answered.parse(line.includes(message) ? JSON.parse(line) : null).message; return id === message && content.some((part) => part.text === text); } catch { return false; }

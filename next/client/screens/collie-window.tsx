@@ -47,7 +47,8 @@ export function CollieWindow({ pcs, pane, onClose }: { pcs: readonly PcView[]; p
     setBusy(false);
     if (!made) return say(!answer ? WORDS.unsure : "why" in answer && answer.why === "working" ? WORDS.others : WORDS.failed);
     onClose();
-    if (!pane) go(linkTo(pcs.find(({ address }) => address === at)!, made));
+    const pc = pcs.find(({ address }) => address === at);
+    if (!pane && pc) go(linkTo(pc, made));
   };
   return <Window title={pane ? WORDS.change : WORDS.anew} busy={busy} onClose={onClose} foot={<>
     <button type="button" className={BTN} disabled={busy} onClick={onClose}>{t.cancel}</button>

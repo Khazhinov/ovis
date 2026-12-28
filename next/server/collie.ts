@@ -1,10 +1,10 @@
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import * as z from "zod/mini";
 import type { Agent, Records } from "../agents/agent.ts";
 import { agentOf } from "../agents/index.ts";
 import { type AllowsChange, type Answer, COLLIE, type CollieAbout, type ConversationChange, type Entry, isCollie, type Message, type NewCollie, type PutAway, type Question, type Receipt, type Stop } from "../protocol/v1.ts";
-import { type Ask, Channel, isNamed, NAME, type Place, type Reply, type Went } from "./channel.ts";
+import { type Ask, Channel, NAME, nameIn, type Place, type Reply, type Went } from "./channel.ts";
 import { Chats, type Found, nameOf } from "./chats.ts";
 import { CollieList, type Row } from "./collie-list.ts";
 import type { Begins } from "./counts.ts";
@@ -62,6 +62,12 @@ const withHalves = (records: Records, channel: Channel): Records => ({
     return { ...stretch, entries };
   },
 });
+
+function strays({ homes, make }: Others): string[] {
+  let ids: string[];
+  try { ids = readdirSync(homes).filter((id) => id !== COLLIE && isCollie(id)); } catch { return []; }
+  return ids.flatMap((id) => nameIn(make(id).folder) ?? []);
+}
 
 /** One Collie: Claude without a screen (./channel.ts), with a folder, a memory and conversations of its own, and what it handed to other agents. `id`: that of its pane. */
 class Collie {
@@ -159,7 +165,9 @@ export class Collies {
   readonly questions: Questions;
   readonly #all = new Map<string, Collie>();
   /** Those that an Ovis before this one put away and could not end any more: what they run in is theirs until then. */
-  readonly #leaving = new Set<Collie>();
+  readonly #leaving = new Map<Collie, Promise<unknown>>();
+  /** What the workspaces are called that those run in of whom a list that cannot be read says nothing: each has that in what it keeps itself. */
+  readonly #strays: ReadonlySet<string>;
   readonly #list: CollieList | null;
   readonly #readers = new Set<() => void>();
   readonly #make: (id: string, place: Pick<Place, "folder" | "home">) => Collie;
@@ -204,15 +212,23 @@ export class Collies {
       return one;
     };
     this.#all.set(COLLIE, this.#make(COLLIE, place));
+    this.#strays = new Set(others && !list!.isWhole ? strays(others) : []);
     // one that was made is finished, and one that was put away is ended, where an Ovis ended in the middle of that
     for (const { id, state } of list?.others ?? []) if (state !== "gone") try {
       const one = this.#make(id, others!.make(id));
-      if (state === "away") { this.#leaving.add(one); void this.#end(one, true).catch((error: unknown) => console.error(`Collie ${id} was put away and cannot be ended`, error)); continue; }
+      if (state === "away") { this.#leaves(one); continue; }
       this.#all.set(id, one);
       if (state === "made") list!.turn(id, "there");
     } catch (error) { console.error(`Ovis runs without the Collie ${id}`, error); }
   }
   #tell(): void { for (const changed of this.#readers) changed(); }
+  /** Ends one that was put away already, whatever it is at. */
+  #leaves(one: Collie): Promise<unknown> {
+    const ends = this.#end(one, true);
+    this.#leaving.set(one, ends);
+    ends.catch((error: unknown) => console.error(`Collie ${one.id} was put away and cannot be ended`, error));
+    return ends;
+  }
 
   /** Whether there is one with this pane. */
   has = (id: string): boolean => this.#all.has(id);
@@ -236,6 +252,9 @@ export class Collies {
   async putAway(id: string): Promise<PutAway | "working" | "question"> {
     const one = this.#all.get(id), row = this.#whole().others.find((row) => row.id === id);
     if (!row || !one && (row.state === "made" || row.state === "there")) throw new Error(`${id} is not to be put away`);
+    // an Ovis before this one had begun with that, and where it did not go it is tried again
+    const left = [...this.#leaving].find(([{ id: own }]) => own === id);
+    if (left) await left[1].catch(() => this.#leaves(left[0]));
     return (one && await this.#end(one)) ?? this.#away(row);
   }
   /** Those that were put away, the last first. */
@@ -265,15 +284,15 @@ export class Collies {
   agentIn = (pane: string, id: string): Agent | undefined => this.#of(pane)?.agent ?? agentOf(id);
   /** Nobody is alerted of them: who talks to one sees what it asks, and in Work they stand nowhere. */
   isQuiet = isCollie;
-  /** Whether that is a workspace one of them runs in, for whoever else reads those of the runtime. Of a list that cannot be read nobody knows whose it is, but by its name. */
-  runsIn = (name: string, panes: readonly string[]): boolean => [...this.#all.values(), ...this.#leaving].some(({ channel }) => channel.owns(name, panes)) || (this.#list?.isWhole === false && panes.length === 1 && isNamed(name));
+  /** Whether that is a workspace one of them runs in, for whoever else reads those of the runtime. */
+  runsIn = (name: string, panes: readonly string[]): boolean => [...this.#all.values(), ...this.#leaving.keys()].some(({ channel }) => channel.owns(name, panes)) || (panes.length === 1 && this.#strays.has(name));
 
   talk(...given: ConstructorParameters<typeof Talk>): Talk { return new CollieTalk(this.#of, given); }
 
   /** Calls `changed` whenever the pane of one has another status, or name, and whenever there is one more or less. */
   follow(changed: () => void): () => void { this.#readers.add(changed); return () => { this.#readers.delete(changed); }; }
   /** Ends nothing that they do: they go on without Ovis, and the next one finds them, once this one writes nothing any more. */
-  async stop(): Promise<void> { await Promise.all([...this.#all.values(), ...this.#leaving].map(({ hands, channel }) => { hands.end(); return channel.close(); })); this.leave(); }
+  async stop(): Promise<void> { await Promise.all([...this.#all.values(), ...this.#leaving.keys()].map(({ hands, channel }) => { hands.end(); return channel.close(); })); this.leave(); }
 }
 /** The Collie whose pane that is; undefined for any other pane. */
 type Of = (pane: string) => Collie | undefined;

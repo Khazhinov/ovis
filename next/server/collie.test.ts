@@ -1,6 +1,6 @@
 import { strangers } from "./channel.ts";
 import { afterEach, expect, it } from "bun:test";
-import { appendFileSync, chmodSync, existsSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { COLLIE, isCollie } from "../protocol/v1.ts";
 import { Collies, type Others } from "./collie.ts";
@@ -568,16 +568,21 @@ runs("ends one that an Ovis before it had put away and not ended yet, and finish
     writeFileSync(list, JSON.stringify({ others: [{ ...row, state }] }));
     const { collies } = anew(own), read = () => collies.runtime.read();
     expect((await read()).workspaces).toEqual([]);
+    // who puts it away once more hears of it when it has ended
+    if (state === "away") expect([await collies.putAway(id), kept()[0].state]).toMatchObject([{ id }, "gone"]);
     await until(() => kept()[0].state === (state === "away" ? "gone" : "there"));
     expect((await read()).panes.map(({ id }) => id)).toEqual(state === "away" ? [COLLIE] : [COLLIE, id]);
   }
 }, 20_000);
 
 runs("goes on with the first one alone where the list cannot be read, and changes nothing of it then", async () => {
-  const { list, anew } = two();
+  const { first, other, id, list, anew } = two();
   writeFileSync(list, "{");
-  const { collies } = anew(), { panes } = await collies.runtime.read();
-  expect(panes.map(({ id, collie }) => [id, collie])).toEqual([[COLLIE, { unread: true }]]);
+  mkdirSync(join(first.home, "../ovis-collies", id), { recursive: true });
+  // what the other one runs in stays out of Work, and somebody's own that is only called like it stands there
+  const { collies } = anew(runtimeOf([first.called(), first.home], [other.called(), other.home], ["Collie deadbeef", "/shop"])), { panes, workspaces } = await collies.runtime.read();
+  expect(workspaces.map(({ name }) => name)).toEqual(["Collie deadbeef"]);
+  expect(panes.filter(({ id }) => isCollie(id)).map(({ id, collie }) => [id, collie])).toEqual([[COLLIE, { unread: true }]]);
   await expect(collies.make({ request: "two", name: "Blog", about: "", face: "tan" })).rejects.toThrow();
   expect(() => collies.change(COLLIE, { name: "Bori", about: "", face: "tan" })).toThrow();
   expect(readFileSync(list, "utf8")).toBe("{");
