@@ -1,11 +1,11 @@
-import { constants } from "node:fs";
+import { constants, type Dirent } from "node:fs";
 import { type FileHandle, open, opendir } from "node:fs/promises";
 import { join } from "node:path";
 import * as z from "zod/mini";
-import { opens } from "./allows.ts";
+import { opens, shut } from "./allows.ts";
 
 /** So much of a file is read and told, so many lines and names, and so long is looked for them. */
-const MOST_FILE = 20_000_000, MOST_TOLD = 60_000, MOST_LINES = 2_000, MOST_LINE = 2_000, MOST_FOUND = 200, MOST_MS = 10_000;
+const MOST_FILE = 20_000_000, MOST_TOLD = 60_000, MOST_LINES = 2_000, MOST_LINE = 2_000, MOST_FOUND = 200, MOST_NAMES = 100_000, MOST_MS = 10_000;
 /** Nobody looks for their own words in these. */
 const PASSED = new Set(["node_modules", ".git", ".cache", ".venv", "__pycache__"]);
 const path = z.string().check(z.maxLength(4_096)), GIVEN = {
@@ -43,6 +43,14 @@ async function textOf(place: string, closed: readonly string[]): Promise<string 
   await is?.file.close();
   return is?.text ?? null;
 }
+/** What is right in a folder that is still the one it was judged to be once all of it is read, without a name of what is closed. */
+async function* inside(place: string, closed: readonly string[]): AsyncGenerator<Dirent> {
+  const all: Dirent[] = [];
+  for await (const one of await opendir(place)) if (all.push(one) >= MOST_NAMES) break;
+  if (opens(place, closed) !== place) return;
+  const isClosed = shut(closed);
+  for (const one of all) if (!isClosed(join(place, one.name))) yield one;
+}
 const short = (line: string): string => line.length > MOST_LINE ? `${line.slice(0, MOST_LINE)} …` : line;
 /** As many of these lines as may be told, and a word where that is not all. */
 function told(lines: readonly string[], more: string): string {
@@ -59,7 +67,7 @@ export async function look(tool: string, input: unknown, closed: readonly string
   if (place === null) throw new Error(NO);
   if (tool === "list") {
     const names: string[] = [];
-    try { for await (const one of await opendir(place)) if (names.push(one.isDirectory() ? `${one.name}/` : one.name) >= MOST_LINES) { names.push("… and more"); break; } } catch { throw new Error(NO); }
+    try { for await (const one of inside(place, closed)) if (names.push(one.isDirectory() ? `${one.name}/` : one.name) >= MOST_LINES) { names.push("… and more"); break; } } catch { throw new Error(NO); }
     return told(names.sort(), "… and more") || "It is empty.";
   }
   if (tool === "read") {
@@ -71,7 +79,7 @@ export async function look(tool: string, input: unknown, closed: readonly string
   const { words, files = "*" } = given.data as z.infer<typeof GIVEN.search>, found: string[] = [], end = Date.now() + MOST_MS, called = new Bun.Glob(files), folders = [place];
   let isAll = true;
   for (let folder = folders.pop(); folder !== undefined && isAll; folder = folders.pop()) try {
-    for await (const one of await opendir(folder)) {
+    for await (const one of inside(folder, closed)) {
       if (found.length >= MOST_FOUND || Date.now() > end) { isAll = false; break; }
       const at = join(folder, one.name);
       // a link is not gone after: what it leads to is found where it lies

@@ -19,6 +19,9 @@ it("reads a file, a part of it, and what is in a folder", async () => {
   expect(await does("read", { path: at("shop/menu.md") })).toBe("1\tSoup\n2\tHerbs of spring\n3\tRice");
   expect(await does("read", { path: at("shop/menu.md"), from: 2, lines: 1 })).toBe("2\tHerbs of spring\n(3 lines in all)");
   expect(await does("list", { path: at("shop/pages") })).toBe("index.html");
+  // what is closed is not even named
+  expect((await does("list", { path: at("shop") })).split("\n")).toEqual(["bytes", "menu.md", "node_modules/", "pages/"]);
+  expect(await does("list", { path: at() })).toBe("shop/");
   for (const [tool, input] of [["write", { path: at("shop/menu.md") }], ["read", {}], ["read", { path: at("shop/menu.md"), lines: 0 }], ["toString", {}]] as const) await expect(does(tool, input)).rejects.toThrow("no such tool");
 });
 
