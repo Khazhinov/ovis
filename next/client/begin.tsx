@@ -95,8 +95,8 @@ export function Begin({ pcs, pc, outbox, newSpace, covered, setBusy }: Pick<Scre
   </section>;
 }
 
-/** The installer's command, and where there is no room for it what it is fetched from. */
-const Command = ({ text }: { text: string }) => { const from = /https:\/\/([^\s|"')]+)/.exec(text)?.[1]; return <code className="block truncate text-2xs/5 text-dim" title={text}><span className={from ? "max-wide:hidden" : ""}>{text}</span>{from && <span className="wide:hidden">{from}</span>}</code>; };
+/** The installer's command, and where there is no room for it what it is fetched from. Nothing of it is cut. */
+const Command = ({ text }: { text: string }) => { const from = /https:\/\/([^\s|"')]+)/.exec(text)?.[1]; return <code className="block text-2xs/5 wrap-anywhere text-dim" title={text}><span className={from ? "max-wide:hidden" : ""}>{text}</span>{from && <span className="wide:hidden">{from}</span>}</code>; };
 
 /** No agent is there: what installs one, and says before what it does. */
 function Install({ pc, newSpace, w: words, agents, comes, came }: { pc: PcView; newSpace: NewSpace; w: NonNullable<ReturnType<typeof useAgentsWords>>; agents: readonly AgentCatalogRow[]; /** One that is there, and is waited for until it can be started. */ comes: string | undefined; came: Parameters<typeof useInstalls>[1] }) {

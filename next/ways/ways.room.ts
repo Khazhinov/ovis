@@ -1,7 +1,7 @@
 import { deepEqual, equal, ok } from "node:assert/strict";
 import type { Page } from "playwright-core";
 import type { AgentCatalogResponse } from "../protocol/settings-agents.ts";
-import type { Pane, Workspace } from "../protocol/v1.ts";
+import type { Pane, Pc, Workspace } from "../protocol/v1.ts";
 import type { Way } from "./run.ts";
 import { gone, see, tap, until, type Ways } from "./ways.ts";
 
@@ -117,10 +117,45 @@ async function lookThrough({ page, open }: Way): Promise<string[]> {
   return faults;
 }
 
+/** What stands where nothing is open: no agent, one that is being installed, one that nobody is signed in with, and one that is ready with all that unfolds. */
+async function lookAtBegin({ page, pc, open }: Way): Promise<string[]> {
+  const faults: string[] = [], place = page.locator("section:has(> h1), section:has(> header h1)").filter({ visible: true }).last(), claude = { id: "claude", name: "Claude Code", first: true as const, permissions: ["acceptEdits", "plan"], models: true as const, efforts: ["low", "high"] };
+  const at = async (where: string): Promise<void> => {
+    for (const width of [320, 390, 769, 1440]) {
+      await page.setViewportSize({ width, height: 844 });
+      await see(place);
+      await Bun.sleep(150);
+      const wide = await place.evaluate((one) => one.scrollWidth > one.clientWidth + 1 || [...one.querySelectorAll("button, a")].some((each) => each.getBoundingClientRect().right > document.documentElement.clientWidth));
+      faults.push(...[...wide ? ["sideways"] : [], ...await wrong(page, "section:has(> h1), section:has(> header h1)")].map((one) => `${where}, ${width}: ${one}`));
+    }
+  };
+  pc.gone(...[...pc.entities.keys()].filter((key) => key !== "pc"));
+  pc.put({ ...pc.entities.get("pc") as Pc, workspaces: [], others: [] });
+  Object.assign(pc, { knowsAgents: true, agents: [], signedOut: [] });
+  await open("/");
+  await see(place.locator("[data-agent=claude]"));
+  await at("no agent");
+  await place.locator("[data-agent=claude]").tap();
+  await see(place.locator("[data-agent=claude][aria-busy]"));
+  await at("being installed");
+  Object.assign(pc, { agents: [claude], signedOut: ["claude"] });
+  await page.reload();
+  await see(place.locator("textarea"));
+  await see(place.getByRole("status").first());
+  await at("signed out");
+  pc.signedOut = [];
+  await page.reload();
+  await see(place.locator("textarea"));
+  await at("ready");
+  for (const nth of [0, 1]) { await place.locator("button[aria-controls]").nth(nth).tap(); await Bun.sleep(300); await at(nth === 0 ? "the folder" : "the permissions"); }
+  return faults;
+}
+
 export const ROOM_WAYS: Ways = Object.fromEntries(LANGUAGES.flatMap((language): [string, Ways[string]][] => [
   // one width each: a busy runner takes half a minute for two
   ...([["a phone", 390], ["a folded phone", 344]] as const).map(([what, width]): [string, Ways[string]] => [`the words of the app have room on ${what}, ${language}`, { size: { width, height: 844 }, async walk(way) { await ready(way, language); deepEqual(await look(way, width, language), []); } }]),
   [`every page of the settings has room on the smallest phone, ${language}`, { size: { width: 320, height: 568 }, async walk(way) { await ready(way, language); deepEqual(await lookThrough(way), []); } }],
+  [`the words where nothing is open have room, ${language}`, { async walk(way) { await ready(way, language); deepEqual(await lookAtBegin(way), []); } }],
   [`the words of the app have room on a PC, ${language}`, { size: { width: 1440, height: 900 }, device: { platform: "Linux x86_64", touch: 0 }, async walk(way) { await ready(way, language); deepEqual(await look(way, 1440, language), []); } }],
 ]).concat([["the end of a long folder stays in sight on a phone as its field gets narrower", { async walk({ page, pc, open }) {
   pc.gone("question:q1");
