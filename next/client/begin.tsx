@@ -19,6 +19,8 @@ import { touch } from "./settings.ts";
 import { isOwn } from "./way.ts";
 import { t } from "./words.ts";
 
+/** What the list has while no agent is anywhere, which leads to the same. */
+export { FirstAgent, Phone } from "./first-rows.tsx";
 const useSignIn = later(() => import("./signin.tsx"), "first");
 /** Those that a PC can ask whether somebody is signed in with them (next/server/speaks-all.ts), and that sign in from here. They stand first among those that can be installed too. */
 const FIRST = ["claude", "codex"];

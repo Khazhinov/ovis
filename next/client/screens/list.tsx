@@ -31,15 +31,13 @@ import type { Written } from "./list-menu.tsx";
 import { useHold } from "./hold.ts";
 import { Asks, Behind, BUTTON, keyOf, openIn, type Place, ROW, SIGN, SMALL, State, TREE, troubleIn } from "./rows.tsx";
 import { Naming } from "./tabs.tsx";
-import { Begin } from "./nothing.tsx";
+import { Begin, useBegin } from "./nothing.tsx";
 import type { NewSpace } from "./plus.tsx";
 import { agentKey, type Held, onTree, orderIn, treeNow, type Twig, Twigs, twigsOf, Waits, workspaceKey } from "./tree.tsx";
 
 /** What a right click and a resting finger have for a row, what is left of the accounts, and the line at the foot; main.tsx fetches them after the list, also while that is folded: after an update they are gone, and that line says so. */
 export const useListMenu = later(() => import("./list-menu.tsx")), useUsage = later(() => import("../usage.tsx")), useNotice = later(() => import("../notice.tsx"));
 const useHeldPages = later(() => import("./held-pages.tsx"));
-/** What the list has while no agent is anywhere. */
-const useFirstRows = later(() => import("../first-rows.tsx"));
 
 /** The half of the list that is Collie's, where a PC has one. */
 const useCollie = later(() => import("./collie.tsx"));
@@ -188,8 +186,7 @@ export function List({ pcs: all, outbox, drafts, read, chosen, covered, hide, ne
   const on = pcAt(all, chosen) ?? own, keys = written("search")?.replaceAll("+", " ").replace("Shift", "⇧");
   const plus = isOn(on) && canBegin(all, on) && <button type="button" className={`${BUTTON} text-dim disabled:opacity-50`} disabled={newSpace.busy(on)} aria-label={t.newSpace} title={t.newSpace} onClick={() => newSpace.start(on)}><Plus size={16} /></button>;
   // no agent is anywhere: a phone has here what the middle of a wide window has
-  const [starts, setStarts] = useState(false), isFirst = !word && (starts || (plus && !pcOf(on)?.problem && everyone.length === 0)), begins = isFirst && narrow && !away;
-  const first = useFirstRows(isFirst && !isCollies && !(narrow && touch));
+  const [starts, setStarts] = useState(false), isFirst = !word && !away && (starts || (plus && !pcOf(on)?.problem && everyone.length === 0)), begins = isFirst && narrow, first = useBegin(isFirst && !isCollies);
   const hides = hide && <button type="button" {...use("sidebar_by_button")} className={`${BUTTON} text-dim`} aria-label={t.hideList} title={written("list", t.hideList)} onClick={hide}><PanelLeft size={16} /></button>;
   if (own.connection === "signed_out") return <section className="list h-full bg-chrome p-2">{hides && <div className="flex justify-end">{hides}</div>}<p className="p-6">{t.signIn} <a className="text-accent" href={whyAt("")}>{t.openOvis}</a></p></section>;
   return (

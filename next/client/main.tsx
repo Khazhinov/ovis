@@ -264,8 +264,8 @@ function Left({ all, pcs }: { all: Pcs; pcs: readonly PcView[] }) {
 
 /** What a wide window has beside its list while there is nothing to show there. */
 function Nothing({ starts, ...given }: Omit<ComponentProps<typeof Begin>, "pc"> & { starts: boolean }) {
-  const { pcs } = given, own = ownOf(pcs), isHere = starts || (isOn(own) && !pcOf(own)?.problem), isOpen = !starts && shownOf(pcs).some((pc) => !isAway(pcs, pc) && !isBare(pc));
-  return !isOpen && isHere && canBegin(pcs, own) ? <Begin {...given} pc={own} /> : <div className="m-auto p-8 text-center text-dim">
+  const { pcs } = given, own = ownOf(pcs), isHere = isOn(own) && !pcOf(own)?.problem, isOpen = shownOf(pcs).some((pc) => !isAway(pcs, pc) && !isBare(pc));
+  return starts || (!isOpen && isHere && canBegin(pcs, own)) ? <Begin {...given} pc={own} /> : <div className="m-auto p-8 text-center text-dim">
     {isOpen ? t.pick : isHere ? <><SquareTerminal size={20} aria-hidden className="mx-auto mb-3" /><b className="block font-semibold text-strong">{own.name}</b>{t.noneOpen}</> : <None pcs={pcs} pc={own} />}</div>;
 }
 
