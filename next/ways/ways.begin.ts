@@ -78,6 +78,22 @@ export const BEGIN_WAYS: Ways = {
     equal(pc.layouts.length, 1);
   } },
 
+  "where nothing is open no chat is fetched beside what begins there, and it is once that stands": { ...DESKTOP, async walk({ page, pc, open }) {
+    empty(pc, CLAUDE);
+    const agents = pc.hold(/^agents$/);
+    // by the page: its worker keeps all files for a time without a connection
+    let chat = false;
+    page.on("request", (request) => { chat ||= /\/face-[^/]*\.js/.test(request.url()); });
+    await open("/");
+    await until(() => pc.parts.includes("agents"));
+    // on a slow line the form would stand behind all of it
+    await Bun.sleep(400);
+    equal(chat, false);
+    agents();
+    await see(asks(page));
+    await until(() => chat);
+  } },
+
   "on a phone the first work begins in the list with one press, and that place is gone on every device once an agent works": { ...PHONE, async walk({ page, pc, open }) {
     empty(pc, CLAUDE);
     await open("/");

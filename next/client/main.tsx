@@ -482,7 +482,7 @@ async function start(): Promise<void> {
     if (known !== knownPcs) { knownPcs = known; outbox.know(known === null ? null : new Set(active)); }
     const now = pcs.filter(({ connection }) => connection === "live").map(({ address }) => `${address}|`).join();
     // where nothing is open somebody waits for what begins there, and nobody for a chat
-    if (now !== live) { live = now; outbox.wake(); void first.then(() => pcs.every(isBare) && isOn(own) && canBegin(pcs, own) ? useBegin.get().catch(() => {}) : null).then(fetchChat); }
+    if (now !== live) { live = now; outbox.wake(); void first.then(() => pcs.every(isBare) && isOn(own) && canBegin(pcs, own) ? useBegin.get().then(({ stood }) => stood, () => {}) : null).then(fetchChat); }
     const waiting = own.connection === "signed_out" ? 0 : inNeed(pcs);
     // the PC took no address for alerts from who was out
     if (own.connection === "signed_out") wasOut = true;

@@ -53,7 +53,10 @@ function useSignedOut(pc: PcView, asks: boolean, fresh: string): { out: readonly
 }
 
 type Given = Pick<ScreenProps, "pcs" | "outbox"> & { pc: PcView; newSpace: NewSpace; /** The settings or new work lie over it. */ covered: boolean; /** What was begun here is on its way: until it is there nothing leads away. */ setBusy: (busy: boolean) => void };
-const Waits = () => <p className="m-auto py-6 text-center text-sm text-dim [animation:opens_.2s_.8s_backwards]" role="status">{t.opening}</p>;
+let stands = (): void => {};
+/** What was waited for here stands, or somebody has left it. What nobody needs before that is not fetched beside what it asks for (main.tsx); for so long at most, for it may not be drawn at all. */
+export const stood = new Promise<void>((done) => { stands = done; setTimeout(done, 8_000); });
+const Waits = ({ over }: { over?: () => void }) => { useEffect(() => over, []); return <p className="m-auto py-6 text-center text-sm text-dim [animation:opens_.2s_.8s_backwards]" role="status">{t.opening}</p>; };
 /** So long after the page came a PC that has not answered yet is waited for: what is open there comes before this. */
 const WAIT_PC_MS = 4_000;
 /** What stands where nothing is open, once that is sure. */
@@ -90,10 +93,10 @@ function Place({ pcs, pc, outbox, newSpace, covered, setBusy }: Given) {
 
   const where = <p className="mb-1.5 flex items-center gap-1.5 text-xs text-dim wide:justify-center max-wide:px-2"><Monitor size={14} className="flex-none" aria-hidden /><span className="truncate">{pc.name}</span></p>;
   const inside = (): ReactNode => {
-    if (!told) return <Waits />;
+    if (!told) return <Waits over={stands} />;
     // a plain terminal is left where nobody says what could be installed, and for an agent that is there and that Ovis does not start itself
-    if (isNone && !failed && (comes || !catalog || (catalog.agents.some(({ install }) => install) && !catalog.agents.some(agentRuns)))) return catalog && words ? <>{where}<Install {...{ pc, newSpace }} w={words} agents={catalog.agents} comes={comes?.id} came={(found, id) => { if (comes) return; take(found); setCame({ id, tries: 0 }); again(); }} /></> : <Waits />;
-    if (!out && !late) return <Waits />;
+    if (isNone && !failed && (comes || !catalog || (catalog.agents.some(({ install }) => install) && !catalog.agents.some(agentRuns)))) return catalog && words ? <>{where}<Install {...{ pc, newSpace }} w={words} agents={catalog.agents} comes={comes?.id} came={(found, id) => { if (comes) return; take(found); setCame({ id, tries: 0 }); again(); }} /></> : <Waits over={stands} />;
+    if (!out && !late) return <Waits over={stands} />;
     // what was written in the window of new work, which is the same, stands in it once that is closed
     return <>{where}<ShortForm key={written} open={!covered} {...{ pcs, pc, outbox, setBusy, agents, w }} out={out ?? []} above={(agent) => agent && out?.includes(agent.id) && <div className="flex items-center gap-2.5 border-b border-hair bg-well py-2 pr-2.5 pl-4 touch:pr-2 touch:pl-3.5">
       <KeyRound size={16} className="flex-none text-notice" aria-hidden />

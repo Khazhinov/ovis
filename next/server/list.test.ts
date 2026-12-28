@@ -134,6 +134,16 @@ it("says of a first reading that takes its time that it is read, and that there 
   expect(list.all().entities[0]).not.toHaveProperty("reads");
 });
 
+it("tells of a terminal that is only an installer's which agent that brings, and of none on another machine", async () => {
+  const pane = { ...reading.panes[0]!, agent: null, status: "idle" as const }, opened: Reading = { ...reading, workspaces: [{ ...reading.workspaces[0]!, name: "Install Codex" }], panes: [pane] };
+  const told = async (now: Reading, more: Partial<Runtime> = {}): Promise<unknown> => {
+    const list = new List({ ...fake({ reading: now }), ...more }, "desk", 1_000);
+    await list.refresh();
+    return (list.all() as Event & { type: "all" }).entities.flatMap((entity) => entity.kind === "pane" ? [entity.installs] : []);
+  };
+  expect([await told(opened), await told(opened, { elsewhere: "laptop" }), await told({ ...opened, panes: reading.panes }), await told(reading)]).toEqual([["codex"], [undefined], [undefined], [undefined]]);
+});
+
 it("tells who started a pane, by the runtime's word before the host's", async () => {
   const pane = reading.panes[0]!, panes = [pane, { ...pane, id: "opened" }, { ...pane, id: "both", parent: "opened" }];
   const list = new List(fake({ reading: { ...reading, panes } }), "desk", 1_000, undefined, undefined, undefined, null, (id) => ({ parent: id === "p" ? undefined : "p" }));

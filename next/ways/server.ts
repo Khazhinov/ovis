@@ -521,7 +521,7 @@ export class ScriptedPc {
       behind.get(pc)!.change(pane, { quiet: on || undefined });
       return new Response(null, { status: 204 });
     }
-    if (path === "/v1/agents") return Response.json({ ...this.knowsAgents && { takes: true as const }, agents: this.agents } satisfies Agents);
+    if (path === "/v1/agents") { await this.part("agents"); return Response.json({ ...this.knowsAgents && { takes: true as const }, agents: this.agents } satisfies Agents); }
     if (path === "/v1/agents/signed-out") { this.signedOutAsks += 1; await this.part("signed-out"); return this.signedOut ? Response.json({ agents: this.signedOut } satisfies SignedOut) : Response.json({ error: { code: "not_found", message: "There is no such path" } }, { status: 404 }); }
     const offers = /^\/v1\/agents\/([^/]+)\/models$/.exec(path)?.[1];
     if (offers) return this.offers.has(offers) ? Response.json(this.offers.get(offers)) : new Response(null, { status: 502 });
