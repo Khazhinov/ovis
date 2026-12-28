@@ -787,9 +787,9 @@ sh -c 'echo $$ > "$D/pid"; exec ${id} "$@"' ${id} ${args} <> "$D/in" 2> "$D/err"
   calls: ((input: unknown) => Promise<string>) | undefined;
   /** Does what it called the tool for, once, and only where somebody has said yes to just that. */
   async #serve(call: Call): Promise<void> {
+    const { request, use, tool, input } = call, { run } = this.#known;
     // whoever began to read may not have said yet who does the work
     await Promise.resolve();
-    const { request, use, tool, input } = call;
     const before = this.#known.called?.[request], words = async (text: string, isError = false): Promise<void> => {
       // nobody waits for it any more once it has gone in
       if (await this.#put(this.#voice.tells(call, text, isError), 0) !== "none") this.#keep({ called: { ...this.#known.called, [request]: { text: "" } } });
@@ -804,6 +804,8 @@ sh -c 'echo $$ > "$D/pid"; exec ${id} "$@"' ${id} ${args} <> "$D/in" 2> "$D/err"
     let answer: string, isError = false;
     try { answer = await (this.calls?.(input) ?? Promise.reject(new Error("There is no such tool here."))); } catch (error) { [answer, isError] = [error instanceof Error ? error.message : String(error), true]; }
     this.#serving.delete(request);
+    // another program has begun meanwhile, which knows nothing of this call
+    if (this.#known.run !== run) return;
     this.#keep({ called: { ...this.#known.called, [request]: { text: answer, isError } } });
     await words(answer, isError);
   }
