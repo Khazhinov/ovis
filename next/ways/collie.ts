@@ -594,6 +594,22 @@ const WAYS: Way[] = [
     step("somebody goes on"); await answersStill(walk, "새 대화에서 인사해 줘");
   } },
 
+  { name: "18b work whose runtime was started anew is told as gone, once, and given to nobody else there", async walk(walk) {
+    const { page, ovis, heard, step } = walk, news = () => heard().filter(({ heard }) => heard?.startsWith("[Ovis "));
+    step("Collie is opened"); await openCollie(walk);
+    step("Collie hands work on"); await write(page, "홈페이지를 맡겨 줘 [hand]");
+    await (await asked(walk, "가게 홈페이지 초안을 두 개 만들어 줘"))(YES);
+    await see(words(page, /맡긴 결과는 이것입니다: 홈페이지 has begun/), "that it has begun", 40_000);
+    await until(() => heard().some(({ hired }) => hired !== undefined), "the other agent has its work");
+    await see(page.getByRole("region", { name: "맡긴 일" }).getByRole("link", { name: /홈페이지.*일하는 중/ }), "the work and how it stands");
+    step("the runtime is started anew"); await ovis.runtimeAnew();
+    await until(() => news().length > 0, "the news comes to Collie", 60_000);
+    if (!news()[0]!.heard!.includes("is gone: the terminals of this PC were started anew")) throw new Error(`Another news: ${news()[0]!.heard}`);
+    await gone(page.getByRole("region", { name: "맡긴 일" }), "the work that is gone");
+    await Bun.sleep(8_000);
+    same("How often it was begun and told", [heard().filter(({ hired }) => hired !== undefined).length, news().length], [1, 1]);
+  } },
+
   { name: "12 without OVIS_COLLIE there is nothing of it", env: { OVIS_COLLIE: "" }, async walk({ page, ovis, heard, step }) {
     step("a terminal of Work is there"); await ovis.terminal("가게");
     const loaded: string[] = [];

@@ -15,13 +15,14 @@ function there() {
   for (const folder of [home, state, shop]) mkdirSync(folder);
   const panes = new Map<string, { id: string; term: string; status: string; agent: { id: string } | null }>(), begun: { name: string; folder: string; text: string }[] = [], said: string[] = [];
   let handed: readonly Handed[] = [], isFree = true, session: string | null = "one";
-  const now = { hears: true, writes: true, reads: true, looks: true, knows: true, says: "Two drafts are there.", told: true as true | Promise<boolean> };
+  const now = { hears: true, writes: true, reads: true, looks: true, knows: true, says: "Two drafts are there.", told: true as true | Promise<boolean>, run: undefined as string | undefined, reading: () => {} };
   const anew = (): Hands => {
-    const hands = new Hands({ read: async () => { if (!now.looks) throw new Error("herdr is not there"); return { panes: [...panes.values()] }; } } as unknown as Runtime, { last: async () => ({ entries: [{ type: "text", text: now.says }] }) } as unknown as Pick<Chats, "last">, {
+    const hands = new Hands({ read: async () => { if (!now.looks) throw new Error("herdr is not there"); return { panes: [...panes.values()] }; } } as unknown as Runtime, { last: async () => { now.reading(); return { entries: [{ type: "text", text: now.says }] }; } } as unknown as Pick<Chats, "last">, {
       home, beside: all, closed: [state], atWork: () => handed.filter(({ works, gone }) => works && !gone).length, session: () => session, record: async () => now.knows ? record : undefined, isFree: () => isFree, handed: () => handed, keep: (next) => { if (now.writes) handed = next; return now.writes; }, note: (next) => { handed = next; },
       number: () => crypto.randomUUID().replaceAll("-", "").slice(0, 16), say: async (text) => { if (!now.hears) return false; said.push(text); if (now.reads) appendFileSync(record, `${JSON.stringify({ content: text })}\n`); return true; },
     });
-    hands.starts = async ({ name, folder, text }) => { begun.push({ name, folder, text }); const id = `w${begun.length}`; panes.set(id, { id, term: `t${id}`, status: "working", agent: { id: "claude" } }); return { pane: id, ...now.looks && { term: `t${id}` }, told: now.told }; };
+    hands.starts = async ({ name, folder, text }) => { begun.push({ name, folder, text }); const id = `w${begun.length}`; panes.set(id, { id, term: `t${id}`, status: "working", agent: { id: "claude" } }); return { pane: id, ...now.looks && { term: `t${id}` }, ...now.run !== undefined && { run: now.run }, told: now.told }; };
+    hands.run = () => now.run;
     return hands;
   };
   return { all, home, state, shop, record, panes, begun, said, now, anew, hands: anew(), handed: () => handed, free: (is: boolean) => { isFree = is; }, goes: (to: string | null) => { session = to; } };
@@ -86,6 +87,43 @@ it("loses no news and tells none twice where Ovis ends in the middle", async () 
   now.hears = true;
   await anew().look();
   expect([said, handed()[0]!.news]).toEqual([[], undefined]);
+});
+
+it("takes an agent for its own only in the run of the runtime that it was begun in, though that gives out its pane and its terminal anew", async () => {
+  const { hands, panes, said, now, anew, handed } = there();
+  now.run = "first";
+  await hands.take(work());
+  now.told = new Promise(() => {});
+  await hands.take(work({ name: "Asks first" }));
+  // nobody can say now which run it is, and whoever is there may be another one
+  now.run = undefined;
+  panes.get("w1")!.status = "done";
+  await hands.look();
+  expect([said, handed()[1]!.works]).toEqual([[], true]);
+  now.run = "second";
+  for (const pane of panes.values()) pane.status = "done";
+  const next = anew();
+  for (let n = 0; n < 4; n += 1) await next.look();
+  expect(said.toSorted()).toEqual([expect.stringMatching(/"(Asks first|Homepage)" is gone: the terminals of this PC were started anew/), expect.stringMatching(/"(Asks first|Homepage)" is gone: the terminals of this PC were started anew/)]);
+  expect(handed().map(({ gone }) => gone)).toEqual([true, true]);
+  // it is started anew while the last words are read, which are another one's then
+  now.told = true;
+  await next.take(work({ name: "Late" }));
+  panes.get("w3")!.status = "done";
+  now.reading = () => { now.run = "third"; };
+  await next.look();
+  expect(said).toHaveLength(2);
+  await next.look();
+  expect(said.at(-1)).toContain('"Late" is gone: the terminals of this PC were started anew');
+  // nobody could say it as that was begun
+  now.run = undefined;
+  await next.take(work({ name: "Unknown" }));
+  panes.get("w4")!.status = "done";
+  now.run = "third";
+  // one piece of news at a time: the first look finds that the one before was heard
+  await next.look();
+  await next.look();
+  expect(said.at(-1)).toContain('"Unknown" is gone: Ovis cannot tell which terminal is its own');
 });
 
 it("takes another terminal in the same place for none of its own, and four at once for enough", async () => {
