@@ -1,0 +1,64 @@
+import * as z from "zod/mini";
+import type { CollieAbout } from "../protocol/v1.ts";
+
+/** Why nothing was begun: its program is not on this PC, nobody is signed in with it, or something that it reads at its start is no file of its own. */
+export type Missing = "not_installed" | "signed_out" | "linked";
+/** What is said to something that it asks for. */
+export type Reply = { behavior: "allow"; updatedInput?: Record<string, unknown> } | { behavior: "deny"; message?: string };
+/** It asks whether it may use this tool; or, with its own tool for that, what the person thinks. */
+export type Ask = z.infer<typeof Asked>;
+export const Asked = z.object({ id: z.string(), use: z.optional(z.string()), tool: z.string(), input: z.record(z.string(), z.unknown()), description: z.optional(z.string()), asked: z.number() });
+/** It called Ovis's own tool. `call`: what the answer to it is given for. */
+export interface Call { request: string; call: string | number; use: string | undefined; tool: string | undefined; input: unknown }
+
+/** What a line that it said comes to. */
+export type Heard =
+  /** Why it did not begin. */
+  | { is: "why"; why: Missing | undefined }
+  /** A turn has begun, in this conversation. */
+  | { is: "begins"; session: string | undefined }
+  /** It is at another message of its own; it begins with words there; there are more of them; and these are whole. */
+  | { is: "message"; id: string | undefined } | { is: "words" } | { is: "more"; text: string } | { is: "whole" }
+  | { is: "signedOut" }
+  | { is: "asks"; ask: Omit<Ask, "asked"> }
+  | { is: "calls"; call: Call }
+  /** Something that Ovis says to it by itself, whatever it is at. */
+  | { is: "wants"; line: object }
+  /** It asks that no longer. */
+  | { is: "takesBack"; id: string }
+  /** It has heard Ovis's own request. */
+  | { is: "heard"; id: string }
+  /** These uses of tools are over. */
+  | { is: "used"; uses: readonly (string | undefined)[] }
+  | { is: "over" };
+
+/** How Ovis speaks with the program of an agent that has no screen (./channel.ts): what it is started with, and what its lines mean. */
+export interface Speaks {
+  /** As ../agents/ calls it, and the command that starts it. */
+  readonly id: string;
+  /** Where it lies beside what the shell knows, as the shell writes that. */
+  readonly places: readonly string[];
+  /** Whether somebody is signed in with it: a command of the shell that fails where not. */
+  readonly signedIn: string;
+  /** What it is started with, as the shell reads it: `$D` is the folder of this start, which has `files` in it. `closed`: what it reads nowhere, a pattern each. */
+  start(closed: readonly string[], session: string | null): { files: Readonly<Record<string, string>>; with: string };
+  /** Whether one was started with all of these closed. `read`: what is in a file of its start. */
+  isShut(closed: readonly string[], read: (file: string) => string): boolean;
+  /** What is written into its home for it at each start. */
+  home(about: CollieAbout | undefined): Readonly<Record<string, string>>;
+  /** All that it reads in its home by itself, or takes its settings from, and how the folders among that begin. */
+  readonly reads: readonly string[]; readonly readsIn: string;
+  /** Whether it ended as that conversation is not there any more, by what it wrote as its errors. */
+  isLost(errors: string): boolean;
+  /** The first that is said to it, which it answers as `heard`. */
+  hello(id: string): object;
+  says(text: string): object;
+  /** Ends its turn. */
+  stops(id: string): object;
+  answers(id: string, reply: Reply): object;
+  /** What came of a call. */
+  tells(call: Call, text: string, isError: boolean): object;
+  hears(line: string): readonly Heard[];
+}
+/** For the shell, whatever is in it. */
+export const quoted = (path: string): string => `'${path.replaceAll("'", "'\\''")}'`;

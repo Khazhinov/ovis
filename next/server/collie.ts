@@ -4,7 +4,7 @@ import * as z from "zod/mini";
 import type { Agent, Records } from "../agents/agent.ts";
 import { agentOf } from "../agents/index.ts";
 import { type AllowsChange, type Answer, COLLIE, type CollieAbout, type ConversationChange, type Entry, isCollie, type Message, type NewCollie, type PutAway, type Question, type Receipt, type Stop } from "../protocol/v1.ts";
-import { type Ask, Channel, NAME, nameIn, type Place, type Reply, type Went } from "./channel.ts";
+import { Channel, NAME, nameIn, type Place, type Went } from "./channel.ts";
 import { Chats, type Found, nameOf } from "./chats.ts";
 import { CollieList, type Row } from "./collie-list.ts";
 import type { Begins } from "./counts.ts";
@@ -12,6 +12,7 @@ import { HAND_ON, Hands, newsIn, type Starts } from "./hands.ts";
 import { type Look, Questions } from "./questions.ts";
 import type { Receipts, Result } from "./receipts.ts";
 import type { Found as Pane, Runtime, State } from "./runtime.ts";
+import type { Ask, Reply } from "./speaks.ts";
 import { Talk } from "./talk.ts";
 import { settled } from "./writing.ts";
 
