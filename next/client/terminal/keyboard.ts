@@ -40,9 +40,10 @@ const measure = (): void => {
   const turned = wasUp && types === true && before === undefined;
   least = turned ? Math.min(least, view.height) : Infinity;
   const native = said(), up = native === undefined ? hidden > LEAST_PX || (turned && view.height < least + LEAST_PX) : native > 0;
-  takes = up ? hidden : 0;
+  // the page may be told before it is made shorter or after that, and in half a screen that half is missing too
+  takes = !up ? 0 : native === undefined ? hidden : hidden > 0 ? Math.min(native, hidden) : native;
   // one that comes up slowly makes the page a little shorter many times
-  if (!up && (native === 0 || !(types && before !== undefined && height < before))) whole.set(width, height);
+  if (!up && !(types && before !== undefined && height < before)) whole.set(width, height);
   keyboard.measure(up);
   // the engine reads it there
   document.documentElement.toggleAttribute("data-keyboard", up);

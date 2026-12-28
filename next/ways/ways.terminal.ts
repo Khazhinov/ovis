@@ -1934,6 +1934,41 @@ export const TERMINAL_WAYS: Ways = {
     await see(shown("Show keyboard"));
   } },
 
+  "with the keyboard of the Android app up a program is told the rows it has without one, whichever is told first, and in half a screen as well": { on: "chromium", device: ANDROID, async walk({ page, pc, open }) {
+    await page.addInitScript(() => { Object.assign(window, { __ovisNativeIme: 0 }); });
+    const terminal = pc.terminal("pay"), says = (tall: number): Promise<unknown> => page.evaluate((tall) => { Object.assign(window, { __ovisNativeIme: tall }); dispatchEvent(new CustomEvent("ovis-native-ime", { detail: tall })); }, tall);
+    // on Android the page itself is as high as what shows
+    const tall = async (height: number): Promise<void> => { await page.setViewportSize({ width: 390, height }); await until(() => page.evaluate(`innerHeight === ${height}`)); await Bun.sleep(300); };
+    /** Other letters make other columns, and then the rows are counted anew. */
+    const pinched = async (from: number, to: number): Promise<number> => {
+      const [x, y] = await middle(canvas(page)), asked = terminal.sizes.length;
+      await fingers(page, [from, (from + to) / 2, to].map((apart) => ({ 1: [x - apart / 2, y] as At, 2: [x + apart / 2, y] as At })), 60);
+      await until(() => terminal.sizes.length > asked);
+      await Bun.sleep(500);
+      return Number(terminal.sizes.at(-1)!.split("x")[1]);
+    };
+    const rows = async (): Promise<number[]> => [await pinched(100, 150), await pinched(150, 100)];
+    terminal.print("$ ");
+    await open(TERMINAL);
+    await shows(page, "$");
+    await tap(page.getByRole("button", { name: "More", exact: true }));
+    await tap(page.getByRole("button", { name: /^Make the terminal/ }));
+    await until(() => terminal.sizes.length > 0);
+    await tap(canvas(page));
+    await until(() => typing(page));
+    for (const [what, height] of [["the app first", 844], ["the page first", 844], ["half a screen", 600]] as const) {
+      await tall(height);
+      const without = await rows();
+      if (what === "the page first") { await tall(height - 250); await says(250); } else { await says(250); await tall(height - 250); }
+      await see(page.getByRole("button", { name: "Hide keyboard" }));
+      const up = await rows();
+      ok(up.every((n, at) => Math.abs(n - without[at]!) <= 1), `${what}: ${up.join()} rows with the keyboard up, and ${without.join()} without`);
+      await says(0);
+      await tall(height);
+      await see(page.getByRole("button", { name: "Show keyboard" }));
+    }
+  } },
+
   "the line one types in stays in sight over what the key bar opens, and no size changes": { async walk({ page, pc, open }) {
     const terminal = pc.terminal("pay"), line = (text: string): Locator => face(page).locator(".ghostty-row", { hasText: text }).first();
     terminal.grid = { columns: 44, rows: 36 };
