@@ -72,12 +72,12 @@ export class Runs {
     } catch (error) { console.error("A command of Collie could not be begun:", error); }
   }
   /** Has Ovis itself do something, and writes down like that of a command what came of it. One whose Ovis ends in the middle is one that nobody knows of. */
-  does(name: string, act: () => string): void {
+  async does(name: string, act: () => string | Promise<string>): Promise<void> {
     const its = join(this.#folder, name);
     try {
       mkdirSync(join(its, "begun"), { recursive: true, mode: 0o700 });
       let text: string, why = "";
-      try { text = act(); } catch (error) { [text, why] = [error instanceof Error ? error.message : String(error), "failed"]; }
+      try { text = await act(); } catch (error) { [text, why] = [error instanceof Error ? error.message : String(error), "failed"]; }
       for (const [file, said] of [["out", text], ["why", why], ["code", why ? "1" : "0"]] as const) writePrivate(join(its, file), said);
     } catch (error) { console.error("What Collie did could not be written down:", error); }
   }
@@ -99,13 +99,13 @@ export class Runs {
       if (isAlone || (this.#isGone && waits > ENDS_MS) || (!isBeside && waits > BEGINS_MS)) { this.stop(name); why = "unknown"; break; }
     }
     why ??= read(of("why")) ?? "";
-    const { text, size } = endOf(of("out")), ended = SAYS[why] ?? (code?.trim() === "0" ? "" : `It ended with ${code?.trim()}.`);
-    return { text: [size > MOST_TOLD ? `(${size} bytes in all, this is the end of them)` : "", text, ended].filter(Boolean).join("\n") || "It said nothing.", isError: ended !== "" };
+    const { text, size } = endOf(of("out")), ended = why === "failed" ? "" : SAYS[why] ?? (code?.trim() === "0" ? "" : `It ended with ${code?.trim()}.`);
+    return { text: [size > MOST_TOLD ? `(${size} bytes in all, this is the end of them)` : "", text, ended].filter(Boolean).join("\n") || "It said nothing.", isError: why !== "" || ended !== "" };
   }
   /** Whether the shell that runs them is gone. */
   get #isGone(): boolean { return !isRead(join(this.#folder, "next")); }
 }
 const SAYS: Readonly<Record<string, string>> = {
   stop: "The person stopped it.", long: "It was ended, as its time was over. Take more time for it, or hand on what goes on for long.", much: "It was ended, as it said too much.",
-  failed: "Nothing was written.", gone: "It was ended with the terminal it ran in.", unknown: "Nobody knows how it ended: it may have been done, in part or not at all, or go on still. Look before you do it once more.",
+  gone: "It was ended with the terminal it ran in.", unknown: "Nobody knows how it ended: it may have been done, in part or not at all, or go on still. Look before you do it once more.",
 };

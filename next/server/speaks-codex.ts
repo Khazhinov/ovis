@@ -1,7 +1,8 @@
 import { join } from "node:path";
 import * as z from "zod/mini";
 import { LOOKS } from "./collie-looks.ts";
-import { aboutFile } from "./speaks-claude.ts";
+import { HAND_ON, TOOL, Work } from "./hands.ts";
+import { aboutFile, ALIKE } from "./speaks-claude.ts";
 import { type Heard, quoted, type Speaks, type Voice } from "./speaks.ts";
 
 /** What of its own it may not have: Ovis gives it tools instead, which are asked for as those of any other agent. A name that a version does not know is passed over. */
@@ -14,9 +15,9 @@ You are Collie, who helps the owner of this PC in Ovis. They write to you from a
 
 - Answer in the language they write in, in plain words, and briefly.
 - What you want to know of them you ask in your answer, in words. You have no other way to ask.
-- You may read by yourself, with read, list and search, wherever it is not closed to you. Give whole paths. For all else there are write, edit and run, which ask the person for you: begin with them, and do not ask for the same in words. What you are to know the next time you write into MEMORY.md of your folder. Run no command for what those three can tell.
+- You may read by yourself, with read, list and search, wherever it is not closed to you. Give whole paths. For all else there are write, edit and run, which ask the person for you: begin with them, and do not ask for the same in words. Run no command for what those three can tell.
 - Where keys and passwords lie (~/.ssh, .env and the like) you read nothing. Look for no way around that.
-`;
+${ALIKE}`;
 /** It asks the person with this one: it is told to do that in words. */
 const ASKS = "message_user/request_user_input", ASKS_BY = "item/tool/requestUserInput";
 const PROFILE = "collie", COUNTS = "ovis_looks";
@@ -30,12 +31,13 @@ const TOOLS = [...LOOKS, {
 }, {
   name: "edit", description: "Replaces words in a text file. The person is asked first, but for MEMORY.md of your folder.",
   inputSchema: { type: "object", additionalProperties: false, required: ["path", "old", "new"], properties: { path: { type: "string", description: "The whole path" }, old: { type: "string", description: "Just as it stands there, and so much of it that it stands there once" }, new: { type: "string" }, all: { type: "boolean", description: "Everywhere in the file" } } },
-}].map((tool) => ({ type: "function", ...tool }));
+}, TOOL].map((tool) => ({ type: "function", ...tool }));
 const file = z.string().check(z.minLength(1), z.maxLength(4_096)), text = z.string().check(z.maxLength(1_000_000));
 const ASKED = {
   run: z.pipe(z.strictObject({ command: z.string().check(z.regex(/\S/), z.maxLength(100_000)), why: z.string().check(z.maxLength(1_000)), seconds: z.optional(z.int().check(z.positive())) }), z.transform(({ command, why, seconds }) => ({ tool: "Bash", input: { command, description: why, ...seconds && { timeout: seconds * 1_000 } }, description: why }))),
   write: z.pipe(z.strictObject({ path: file, content: text }), z.transform(({ path, content }) => ({ tool: "Write", input: { file_path: path, content }, description: undefined }))),
   edit: z.pipe(z.strictObject({ path: file, old: text.check(z.minLength(1)), new: text, all: z.optional(z.boolean()) }), z.transform((one) => ({ tool: "Edit", input: { file_path: one.path, old_string: one.old, new_string: one.new, ...one.all && { replace_all: true } }, description: undefined }))),
+  [TOOL.name]: z.pipe(Work, z.transform((input) => ({ tool: HAND_ON, input, description: undefined }))),
 };
 
 /** What of a request to a model says which tools it has: they stand in two places. */

@@ -191,3 +191,20 @@ runs("writes its own notes without a question where only small things go so, and
   expect(await program.hears(1)).toMatchObject([{ id: 1, result: { success: true } }]);
   expect(readFileSync(other, "utf8")).toBe("Herbs\n");
 }, 20_000);
+
+runs("hands work on once somebody has said yes, and tells what came of that, or why nothing did", async () => {
+  const { program, anew } = codex(), channel = anew(), work = { name: "Shop", agent: "codex", work: "Mend it" }, begun: unknown[] = [];
+  channel.calls = async (input) => { begun.push(input); if (begun.length > 1) throw new Error("There is no codex on this PC"); return "Shop has begun"; };
+  await channel.say("Go");
+  await program.hears(1);
+  const hand = (id: number, input: object) => ({ id, ...on("item/tool/call", { turnId: "u1", callId: `c${id}`, tool: "hand_on", arguments: input }) });
+  program.says(begins, hand(0, { name: "Shop" }), hand(1, work), hand(2, work));
+  expect(await program.hears(1)).toMatchObject([{ id: 0, result: { success: false } }]);
+  await until(() => channel.asks.length === 2);
+  expect([begun, channel.asks[0]]).toMatchObject([[], { tool: "mcp__ovis__hand_on", input: work }]);
+  await channel.answer(channel.asks[0]!, { behavior: "allow" });
+  expect(await program.hears(1)).toEqual([{ id: 1, result: { success: true, contentItems: [{ type: "inputText", text: "Shop has begun" }] } }]);
+  await channel.answer(channel.asks[0]!, { behavior: "allow" });
+  expect(await program.hears(1)).toEqual([{ id: 2, result: { success: false, contentItems: [{ type: "inputText", text: "There is no codex on this PC" }] } }]);
+  expect(begun).toEqual([work, work]);
+}, 20_000);

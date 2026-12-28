@@ -393,21 +393,23 @@ export class Channel {
     this.#drop((one) => one.id === id);
     if (input === null) return await this.#put(this.#voice.tells({ call }, response.behavior === "deny" && response.message || "The person said no to this.", true), 0) as Went;
     const runs = new Runs(this.#run);
-    if (ask.tool !== "Bash") runs.does(name, () => writes(ask.tool, input)); else if (typeof command === "string") runs.begin(name, command, this.home, its.ms);
-    void this.#awaits(id, its);
+    if (ask.tool === "Bash" && typeof command === "string") runs.begin(name, command, this.home, its.ms);
+    // handing work on takes as long as its agent takes to begin
+    void this.#awaits(id, its, ask.tool === "Bash" ? undefined : runs.does(name, () => ask.tool === HAND_ON ? this.calls?.(input) ?? Promise.reject(new Error("There is no such tool here.")) : writes(ask.tool, input)));
     return "all";
   }
   /** Those that run, by the ask: what each is called, and when it has ended. */
   readonly #running = new Map<string, { name: string; ended: Promise<unknown> }>();
   /** Tells what came of a command, once: also of one that an Ovis before this one began. */
-  async #awaits(id: string, { name, call }: NonNullable<z.infer<typeof Kept>["commands"]>[string]): Promise<void> {
+  async #awaits(id: string, { name, call }: NonNullable<z.infer<typeof Kept>["commands"]>[string], done?: Promise<void>): Promise<void> {
     if (this.#running.has(id)) return;
     const { run } = this.#known;
-    const ended = new Runs(this.#run).over(name, () => this.#over);
+    const runs = new Runs(this.#run), ended = Promise.resolve(done).then(() => runs.over(name, () => this.#over));
     this.#running.set(id, { name, ended });
     const ran = await ended;
     this.#running.delete(id);
-    if (ran === null || this.#known.run !== run) return;
+    // the next Ovis tells it, from what is written down
+    if (ran === null || this.#over || this.#known.run !== run) return;
     if (await this.#put(this.#voice.tells({ call }, ran.text, ran.isError), 0) !== "none") this.#keep({ commands: Object.fromEntries(Object.entries(this.#known.commands ?? {}).filter(([one]) => one !== id)) });
   }
 
