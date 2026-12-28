@@ -13,10 +13,10 @@ export type { Such };
 
 /** Each time anew, as a yes to one says nothing of the next: what sends or publishes, signs in, pays, has other rights, reaches other PCs, or ends what somebody else runs. */
 const ASKED = new Set(("sudo doas su pkexec ssh scp sftp rsync curl wget nc ncat socat telnet ftp gh glab hub aws gcloud az kubectl helm terraform pulumi ansible vercel netlify wrangler fly flyctl heroku firebase stripe op pass security gpg "
-  + "chown chgrp install setfacl ssh-keygen ssh-add docker podman systemctl launchctl service crontab at kill pkill killall dd mkfs mount umount shutdown reboot halt open xdg-open osascript claude codex agy gemini omo tmux screen herdr herdr-core ovis psql mysql redis-cli").split(" "));
+  + "keyctl secret-tool pwsafe bw lpass vault doppler sops age gopass kwallet-query certutil stripe paypal chown chgrp install setfacl ssh-keygen ssh-add docker podman systemctl launchctl service crontab at kill pkill killall dd mkfs mount umount shutdown reboot halt open xdg-open osascript claude codex agy gemini omo tmux screen herdr herdr-core ovis psql mysql redis-cli").split(" "));
 /** These run another command, or change what the next ones mean: what that is nobody reads here. */
 const HIDES = new Set("if then else elif fi for while until do done case esac select in function coproc repeat foreach end noglob nocorrect hash enable type autoload zmodload emulate disown jobs fg bg wait exit return break continue shift read mapfile printenv sh bash zsh fish dash ksh csh tcsh eval exec source . env xargs nohup time timeout nice ionice setsid watch parallel command builtin trap alias unalias export set unset shopt function coproc script expect awk gawk mawk busybox perl ruby php lua osascript pwsh powershell cmd find fd entr direnv nix-shell chroot unshare strace gdb".split(" "));
-const isSent = /(?:^|[:_\-./])(?:push|publish|unpublish|deploy|release|ship|upload|submit|login|logout|adduser|whoami|token|secrets?|credentials?|auth|exec|dlx|x)(?:$|[:_\-./])/i;
+const isSent = /(?:^|[:_\-./])(?:push|publish|unpublish|deploy|release|ship|upload|submit|login|logout|adduser|whoami|token|pay|payments?|charge|transfer|buy|checkout-session|send|mail|post|tweet|sync-up|secrets?|credentials?|auth|exec|dlx|x)(?:$|[:_\-./])/i;
 /** What these do is said by their first word, or by the two where the first is one of `RUNS`. */
 const VERBS = new Set("git npm pnpm yarn bun deno cargo go uv poetry pip pip3 pipenv rustup gradle gradlew mvn dotnet swift composer bundle mix flutter dart turbo nx just task hatch rye pdm conda brew apt apt-get dnf pacman".split(" ")), RUNS = new Set(["run", "run-script", "tool", "compose", "workspace"]);
 /** They run a file that is named to them. */
@@ -187,7 +187,7 @@ const NOT: Readonly<Record<string, RegExp>> = {
 const SED = /^(?:(?:(?:\d+|\$|\/(?:[^/\\\n]|\\.)*\/)(?:,(?:\d+|\$|\+\d+|\/(?:[^/\\\n]|\\.)*\/))?)?!?[pdq]|(?:(?:\d+|\$)(?:,(?:\d+|\$))?)?s([/|#,])(?:(?!\1)[^\\\n]|\\[^\n])*\1(?:(?!\1)[^\\\n]|\\[^\n])*\1[gip\d]*)(?:[;\n] *(?:(?:\d+|\$)(?:,(?:\d+|\$|\+\d+))?)?!?[pdq])*;?$/;
 const isSed = (args: readonly Word[]): boolean => { const said = args.filter(({ text }) => !/^-(?:n|E|r|i|s|nE|En|i\.bak)$/.test(text)), scripts = said.flatMap(({ text }, i) => text === "-e" ? [] : said[i - 1]?.text === "-e" || (i === 0 && !said.some(({ text }) => text === "-e")) ? [text] : []); return scripts.length > 0 && scripts.every((script) => SED.test(script)) && !said.some(({ text }) => text.startsWith("-") && text !== "-e"); };
 /** Of the system what no program but its own is to read. */
-const SHADOW = /^\/(?:private\/)?etc\/(?:g?shadow|sudoers|ssh|ssl\/private|NetworkManager|wpa_supplicant|krb5\.keytab|master\.passwd)|^\/(?:private\/)?(?:root|var\/(?:root|lib|db))(?:\/|$)/;
+const SHADOW = /^\/(?:private\/)?etc\/(?:g?shadow|gpasswd|security|sudoers|ssh|ssl\/private|NetworkManager|wpa_supplicant|krb5\.keytab|master\.passwd)|^\/(?:private\/)?(?:root|var\/(?:root|lib|db))(?:\/|$)/;
 /** So many names are looked through at the most for one of keys, below a folder that is to be read whole. */
 const MOST_NAMES = 5_000;
 function hasKeys(folder: string, isClosed: (path: string) => boolean): boolean {
@@ -232,10 +232,15 @@ function doesOf([first, ...rest]: readonly Word[], folder: string, isFed: boolea
   const [verb = "", what = ""] = args;
   // a program that reads what it is to do is one that hides another
   if (FILES.has(name) && (isFed || !verb || verb.startsWith("-")) && !/^--(?:test|check|version)$/.test(verb)) return null;
-  if (!VERBS.has(name) && !FILES.has(name)) return isSent.test(name) ? null : program;
+  if (!VERBS.has(name) && !FILES.has(name)) {
+    // a word that is no file may be what it is to do
+    const does = /^[a-z][a-z:-]*$/.test(verb) && !existsSync(resolve(folder, verb)) ? verb : "";
+    return isSent.test(name) || isSent.test(does) ? null : does ? `${program} ${does}` : program;
+  }
   // an option before the verb may be a setting that runs something
   if (!verb || (verb.startsWith("-") && !/^--(?:test|check|version)$/.test(verb)) || isSent.test(verb)) return null;
-  if (name === "git") return GIT_ASKED.has(verb) || args.some((arg) => GIT_HIDES.test(arg)) || (verb === "reset" && args.includes("--hard")) || (verb === "clean") ? null : `git ${verb}`;
+  if (args.some((arg) => /^(?:-g|--global|--user|--system|--location=global)$/.test(arg)) && FETCHES.has(verb)) return null;
+  if (name === "git") return !GIT_OWN.has(verb) || GIT_ASKED.has(verb) || args.some((arg) => GIT_HIDES.test(arg)) || (verb === "reset" && args.includes("--hard")) || (verb === "clean") ? null : `git ${verb}`;
   // a file that is run is the thing itself: another one of the folder is no other
   if (FILES.has(name) && /[./]/.test(verb)) return name;
   // what is fetched is the thing itself: another one is another thing
@@ -243,6 +248,8 @@ function doesOf([first, ...rest]: readonly Word[], folder: string, isFed: boolea
   if (!RUNS.has(verb)) return `${name} ${verb}`;
   return !what || what.startsWith("-") || isSent.test(what) ? null : `${name} ${verb} ${what}`;
 }
+/** What git does itself: any other word is a program of that name. */
+const GIT_OWN = new Set("add am apply archive branch bundle checkout cherry-pick clone commit fetch format-patch gc init merge mv notes pull range-diff rebase reflog repack reset restore revert rm sparse-checkout stash switch tag worktree write-tree update-index prune fsck count-objects status log diff show grep ls-files rev-parse blame shortlog describe merge-base cat-file ls-tree rev-list name-rev merge-tree commit-tree merge-file check-ignore diff-tree".split(" "));
 /** They bring programs of others here. */
 const FETCHES = new Set("install i add ci get sync tap download clone".split(" "));
 const GIT_LOOKS = new Set("status log diff show grep ls-files rev-parse blame shortlog describe merge-base cat-file ls-tree rev-list name-rev".split(" "));
