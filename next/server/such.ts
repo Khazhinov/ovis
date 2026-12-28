@@ -138,7 +138,7 @@ const PROGRAMS: Readonly<Record<string, Table>> = {
   go: { test: "-v|-race|-short|-cover|-run|-run=\\S+|-count=\\d+|-timeout=\\w+", build: "-v|-race", vet: "", fmt: "" },
   deno: { test: "", check: "", lint: "", fmt: ":--check" },
   dotnet: { build: "-c|--no-restore", test: "-c|--no-build|--no-restore" }, swift: { build: "-c", test: "" }, flutter: { analyze: "", test: "" }, dart: { analyze: "", test: "" },
-  tsc: { "-": "--pretty|--build|-b|--incremental|--listFiles|-p|--project|--outDir|--rootDir|--strict|--skipLibCheck:--noEmit" }, tsgo: { "-": "--pretty|--build|-b|--incremental|-p|--project:--noEmit" },
+  tsc: { "-": "--pretty|--build|-b|--incremental|--listFiles|--outDir|--rootDir|--strict|--skipLibCheck:--noEmit" }, tsgo: { "-": "--pretty|--build|-b|--incremental:--noEmit" },
   eslint: { "-": "--max-warnings(?:=\\d+)?|--ext|--quiet|--cache:--fix" }, prettier: { "-": "--log-level:--check|-c|--write|-w|--list-different|-l" }, biome: { check: ":--write", lint: ":--write", format: ":--write" }, oxlint: { "-": "--quiet:--fix" }, oxfmt: { "-": ":--check" },
   vitest: { "-": "--run|--coverage|-t", run: "--coverage|-t" }, jest: { "-": "--runInBand|-i|--coverage|-t" }, vite: { build: "" },
   pytest: { "-": "-q|-qq|-x|-v|-vv|-s|-k|-m|--lf|--ff|--maxfail=\\d+|--tb=\\w+|--durations=\\d+" }, ruff: { check: ":--fix", format: ":--check" }, mypy: { "-": "--strict" }, pyright: { "-": "" }, black: { "-": "-q:--check" }, isort: { "-": "-q:--check|--check-only" },
@@ -218,6 +218,8 @@ function doesOf([first, ...rest]: readonly Word[], folder: string, root: string,
   if (key === null || isSent(verb)) return null;
   const [same = "", other = ""] = table[key]!.split(/:(?=-|$)/), marks = options.filter((option) => isOf(other, option)).toSorted();
   if (!options.every((option) => isOf(same, option) || isOf(other, option))) return null;
+  // settings by another name than the usual one are a file like any other to whoever changes them
+  if (program.startsWith("ts") && plain.some((arg) => /\.json$/i.test(arg))) return null;
   // without one of these they print all that they are given
   if (["prettier", "gofmt", "shfmt"].includes(program) && marks.length === 0) return null;
   if (table !== NODE) return [program, ...key === "-" ? [] : [key], ...marks].join(" ");
