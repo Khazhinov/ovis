@@ -2,7 +2,7 @@ import { existsSync, lstatSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, resolve, sep } from "node:path";
 import type { Such } from "../protocol/v1.ts";
-import { opens, placeOf, shut } from "./allows.ts";
+import { isOfSystem, opens, placeOf, shut } from "./allows.ts";
 
 /**
  * What a person allows a Collie for the rest of a conversation, on the card of one question: "such things". `files`: to write and
@@ -72,6 +72,8 @@ function whole(folder: string): string {
 /** What agents, git and shells go by: with it one would be told otherwise what to do. */
 const GUIDES = /(?:^|\/)(?:\.[^/]+|(?:AGENTS|CLAUDE|ABOUT|GEMINI)\.md)(?:\/|$)/i;
 const isGuide = (path: string): boolean => GUIDES.test(path.replace(/(?:^|\/)\.{1,2}(?=\/|$)/g, "").replace(/^\/+/, "")) && !/(?:^|\/)\.(?:gitignore|gitattributes|editorconfig|prettierrc|nvmrc)$/.test(path);
+/** What says which program a later command runs, or brings. By a command nobody sees what comes into it: that is asked about. */
+const isRunBy = (path: string): boolean => /(?:^|\/)(?:node_modules(?:\/|$)|(?:package|deno|turbo|nx|project|composer|biome|bunfig|lerna|rush)\.(?:jsonc?|toml)|[^/]*[.-]lock(?:b|\.\w+)?|npm-shrinkwrap\.json|pnpm-(?:lock|workspace)\.yaml|[jt]sconfig[^/]*|[^/]*\.config\.[^/]+|(?:gnu)?makefile[^/]*|(?:just|task|rake|gem|docker|container|proc|jenkins|brew|vagrant|cake|earth)file[^/]*|(?:docker-)?compose[^/]*\.ya?ml|cmakelists\.txt|build\.rs|cargo\.toml|go\.(?:mod|sum|work)|pyproject\.toml|(?:conftest|setup|noxfile|tasks|fabfile|sitecustomize|usercustomize|__init__|__main__)\.py|(?:setup|tox|pytest|mypy)\.(?:cfg|ini)|(?:ruff|rustfmt|clippy)\.toml|requirements[^/]*\.txt|pom\.xml|(?:mvnw|gradlew)[^/]*|gradle(?:\/|$)|mix\.exs|package\.swift|pubspec\.yaml|[^/]*\.(?:sh|bash|zsh|fish|ps1|bat|cmd|mk|cmake|gradle|kts|sln|csproj|fsproj|props|targets|pth|gemspec|service))$/i.test(path) || /(?:^|\/)(?:node_modules|gradle)\//i.test(path);
 
 /** They tell what is in the files that are named to them, or how those in a folder are called, and change nothing, by these options alone. None that goes through a folder and tells what it found in there. */
 const LOOKS: Readonly<Record<string, RegExp>> = {
@@ -91,13 +93,11 @@ function scripts(args: readonly Word[]): Set<number> | null {
 }
 /** What `find` tells names by. */
 const FINDS = /^(?:-(?:name|iname|path|ipath|type|maxdepth|mindepth|newer|size|mtime|mmin|empty|not|prune|print|o|or|a|and|H|P)|!)$/;
-/** Of the system what no program but its own is to read. */
-const SHADOW = /^\/(?:private\/)?etc\/(?:g?shadow|gpasswd|security|sudoers|ssh|ssl\/private|NetworkManager|wpa_supplicant|krb5\.keytab|master\.passwd)|^\/(?:private\/)?(?:root|var\/(?:root|lib|db))(?:\/|$)/;
 type Closed = (path: string) => boolean;
 /** Whether a file has a second name, which may be that of a key, or lie outside. */
 const isShared = (place: string): boolean => { try { const is = statSync(place); return is.isFile() && is.nlink > 1; } catch { return false; } };
 /** Whether what a word may name can be read: nothing of keys, by its name or by where that leads. */
-const mayRead = ({ text }: Word, folder: string, isClosed: Closed): boolean => { const place = placeIn(text, folder); return !isClosed(resolve(folder, text)) && !isClosed(text) && place !== null && !isClosed(place) && !SHADOW.test(place) && (!isThere(place) || (opens(place, []) !== null && !isShared(place))); };
+const mayRead = ({ text }: Word, folder: string, isClosed: Closed): boolean => { const place = placeIn(text, folder); return !isClosed(resolve(folder, text)) && !isClosed(text) && place !== null && !isClosed(place) && !isOfSystem(place) && (!isThere(place) || (opens(place, []) !== null && !isShared(place))); };
 /** Whether a command does no more than tell what is in files, none of which is of keys. */
 function isLook(program: string, args: readonly Word[], folder: string, isClosed: Closed): boolean {
   if (program === "echo" || program === "printf") return program === "echo" || !args[0]?.text.startsWith("-");
@@ -118,7 +118,7 @@ function isLook(program: string, args: readonly Word[], folder: string, isClosed
   return true;
 }
 /** They make, move and change files, by these options alone. */
-const CHANGES: Readonly<Record<string, RegExp>> = { mkdir: /^-[pv]+$/, touch: /^$/, cp: /^-[rRpvn]+$/, mv: /^-[nv]+$/, sed: /^(?:-[nEr]*i(?:\.bak)?|-[nEr]+|-e)$/ };
+const CHANGES: Readonly<Record<string, RegExp>> = { mkdir: /^-[pv]+$/, touch: /^$/, cp: /^-[pvn]+$/, mv: /^-[nv]+$/, sed: /^(?:-[nEr]*i(?:\.bak)?|-[nEr]+|-e)$/ };
 
 /** By the words of its table: `verb`, the options that change nothing of what it is, and behind `:` those with which it is another thing and is called so. A `verb` of `-` is none. */
 type Table = Readonly<Record<string, string>>;
@@ -183,8 +183,8 @@ function gitDoes([, first, ...rest]: readonly Word[], folder: string, isClosed: 
     case "stash": return names.length <= 1 && ["push", "pop", "apply", "list"].includes(names[0] ?? "push") ? `git stash ${names[0] ?? "push"}` : null;
     // from just there, and just that
     case "fetch": case "pull": return names.length <= 2 && !isPlace && names.every((name) => /^[\w][\w./-]*$/.test(name)) ? ["git", verb, ...names].join(" ") : null;
-    case "mv": return names.length === 2 && !names.some(isGuide) ? "git mv" : null;
-    case "rm": return names.length === 1 && !isGuide(names[0]!) && !isFolder(resolve(folder, names[0]!)) ? "git rm" : null;
+    case "mv": return names.length === 2 && !names.some((name) => isGuide(name) || isRunBy(name) || isFolder(resolve(folder, name))) ? "git mv" : null;
+    case "rm": return names.length === 1 && !isGuide(names[0]!) && !isRunBy(names[0]!) && !isFolder(resolve(folder, names[0]!)) ? "git rm" : null;
     default: return `git ${verb}`;
   }
 }
@@ -198,7 +198,7 @@ function doesOf([first, ...rest]: readonly Word[], folder: string, root: string,
   const file = (text: string): string | null => { const place = placeIn(text, folder); return /[./]/.test(text) && place !== null && isIn(place, root) && isThere(place) && !isFolder(place) && !isClosed(place) && !isGuide(place.slice(root.length)) && !isSent(text) ? place : null; };
   if (program.includes("/")) { const own = file(program); return options.length > 0 || plain.some(isSent) ? null : own; }
   if (program === "chmod") return args.length === 2 && /^[ugoa]*\+[rx]+$/.test(args[0]!) && !isFolder(resolve(folder, args[1]!)) ? "chmod +x" : null;
-  if (program === "rm") return args.length === 1 && options.length === 0 && resolve(folder, args[0]!) !== root && !isFolder(resolve(folder, args[0]!)) ? "rm" : null;
+  if (program === "rm") return args.length === 1 && options.length === 0 && !isRunBy(args[0]!) && resolve(folder, args[0]!) !== root && !isFolder(resolve(folder, args[0]!)) ? "rm" : null;
   if (TASKS.has(program)) return plain.length === 0 || !options.every((option) => /^(?:-j\d*|--parallel|--no-daemon|--offline|--quiet|-q)$/.test(option)) || plain.some((task) => !/^[\w:.-]+$/.test(task) || isSent(task)) ? null : [program, ...plain.toSorted()].join(" ");
   const [verb = "", ...others] = args, inner = (from: number): string | null => { const does = Object.hasOwn(PROGRAMS, args[from] ?? "") && !Object.hasOwn(PROGRAMS[args[from]!]!, "run") || args[from] === "vitest" ? doesOf(rest.slice(from), folder, root, isClosed) : null; return does && [program, ...args.slice(0, from), does].join(" "); };
   if (/^python3?$/.test(program) && verb === "-m") return MODULES.has(others[0] ?? "") ? inner(1) : null;
@@ -265,10 +265,11 @@ export function suchOf(tool: string, input: Record<string, unknown>, home: strin
     if (Object.hasOwn(CHANGES, program)) {
       const script = program === "sed" ? scripts(args) : new Set<number>(), places = args.filter(({ text }, i) => !text.startsWith("-") && !script?.has(i));
       if (!script || places.length === 0 || !args.every(({ text }, i) => script.has(i) || !text.startsWith("-") || CHANGES[program]!.test(text))) return null;
-      if (!places.every(({ text }) => { const named = resolve(here, text), to = placeIn(text, here); return to !== null && isIn(to, root) && to !== root && !isShared(to) && [to, named].every((one) => !isGuide(one.slice(root.length)) && !isClosed(one)); })) return null;
-      // into a folder, it is written to what is called so in there, which may be a link; and a whole folder over one that is there may meet many
+      if (!places.every(({ text }) => { const named = resolve(here, text), to = placeIn(text, here); return to !== null && isIn(to, root) && to !== root && !isShared(to) && [to, named].every((one) => !isGuide(one.slice(root.length)) && !isRunBy(one.slice(root.length)) && !isClosed(one)); })) return null;
+      // of a whole folder nobody says what is in it; into one, it is written to what is called so in there, which may be a link
       const last = places.at(-1)!.text;
-      if ((program === "cp" || program === "mv") && isFolder(resolve(here, last)) && (args.some(({ text }) => /^-[^-]*[rRp]/.test(text)) || !places.slice(0, -1).every(({ text }) => { const to = placeIn(`${last}/${text.split("/").filter(Boolean).at(-1) ?? ""}`, here); return to !== null && isIn(to, root) && !isShared(to) && !isGuide(to.slice(root.length)) && !isClosed(to); }))) return null;
+      if ((program === "cp" || program === "mv") && (places.length < 2 || places.slice(0, -1).some(({ text }) => isFolder(resolve(here, text))))) return null;
+      if ((program === "cp" || program === "mv") && isFolder(resolve(here, last)) && !places.slice(0, -1).every(({ text }) => { const to = placeIn(`${last}/${text.split("/").filter(Boolean).at(-1) ?? ""}`, here); return to !== null && isIn(to, root) && !isShared(to) && !isGuide(to.slice(root.length)) && !isRunBy(to.slice(root.length)) && !isClosed(to); })) return null;
       all.push({ of: "files", folder: root });
       continue;
     }

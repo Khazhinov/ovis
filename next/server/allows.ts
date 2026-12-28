@@ -6,7 +6,9 @@ import type { Allows } from "../protocol/v1.ts";
 /** Where keys and passwords lie: the person's folders for them, and files that are called so wherever they are. */
 export const SECRETS = [
   ...[".ssh", ".aws", ".gnupg", ".claude*", ".codex*", ".gemini", ".grok", ".azure", ".kube", ".docker", ".password-store", ".config/gh", ".config/gcloud", ".local/share/keyrings", ".local/share/opencode", ".local/share/fish", "Library/Keychains"].map((folder) => `~/${folder}/**`),
-  "~/.claude.json*", ...[".env", ".env.*", "*.key", "*.pem", "id_rsa", "id_ecdsa", "id_ed25519", ".netrc", ".npmrc", ".pypirc", ".git-credentials", ".credentials.json", ".*_history", ".git/config", "devices.json"].map((name) => `//**/${name}`),
+  "~/.claude.json*", ...[".env", ".env.*", "*.key", "*.pem", "id_rsa", "id_ecdsa", "id_ed25519", ".netrc", ".npmrc", ".pypirc", ".git-credentials", ".credentials.json", ".*_history", ".git/config", "devices.json", "auth.json", "service-account*.json", "*.tfstate*", "id_dsa", "*.p12", "*.pfx", "*.kdbx", "*.jks", "*.keystore"].map((name) => `//**/${name}`),
+  // of the system: who may sign in, and with what
+  ...["shadow", "gshadow", "gpasswd", "master.passwd", "sudoers", "security", "ssh", "ssl/private", "NetworkManager", "wpa_supplicant", "krb5.keytab"].map((name) => `//etc/${name}/**`),
   // these lead to all the others, and to what a program was started with
   "//proc/**", "//sys/**",
 ];
@@ -15,7 +17,7 @@ const escaped = (text: string): string => text.replace(/[.+^${}()|[\]\\]/g, "\\$
 const SECRET = new RegExp(SECRETS.filter((path) => !path.includes("_history")).map((path) => {
   if (/^\/\/\w/.test(path)) return `/${escaped(path.slice(2, -3))}(?![\\w-])`;
   const name = path.replace(/^~\/|^\/\/\*\*\//, "").replace(/\/\*\*$/, "");
-  return `${name.startsWith("*") ? "" : "(?<![\\w.-])"}${escaped(name.replace(/^\*|\*$/g, ""))}${name.endsWith("*") ? "" : "(?![\\w-])"}`;
+  return `${name.startsWith("*") ? "" : "(?<![\\w.-])"}${escaped(name.replace(/^\*|\*$/g, "")).replaceAll("*", "[^/\\s]*")}${name.endsWith("*") ? "" : "(?![\\w-])"}`;
 }).join("|"), "i");
 /** `.*_history`, in one go over the text however long that is. */
 const isHistory = (part: string): boolean => { const at = part.search(/(?<![\w.-])\./); return at >= 0 && /_history(?![\w-])/i.test(part.slice(at)); };
@@ -101,6 +103,8 @@ const SAYS: Readonly<Record<string, readonly string[]>> = {
   Edit: ["file_path", "old_string", "new_string", "replace_all"], Write: ["file_path", "content"],
 };
 
+/** Where the system keeps what no program but its own is to read, beside places of keys. */
+export const isOfSystem = (place: string): boolean => /^\/(?:private\/)?(?:root|var\/(?:root|lib|db))(?:\/|$)/.test(place);
 /** Whether a text names a place of keys, or one of these. */
 export const shut = (closed: readonly string[]) => (text: string): boolean => readings(text).some((one) => isSecret(one) || closed.some((folder) => one.toLowerCase().split(folder.toLowerCase()).slice(1).some((rest) => !/^[\w.-]/.test(rest))));
 
