@@ -1169,8 +1169,9 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
     recordOf: async (paneId: string): Promise<string | null> => {
       const pane = roster.pane(paneId);
       if (!pane || roster.change(pane) !== null) return null;
-      if (pane.agent === "codex") return await codexOpenRollout(paneId, pane.cwd, await paneCodexHome(paneId, options.codexHome));
-      return pane.agent === "claude" || pane.agent === "omo" ? (await paneTranscript(paneId, options.codexHome)).path : null;
+      const inFile = async (): Promise<string | null> => (await paneTranscript(paneId, options.codexHome)).path;
+      const held = async (): Promise<string | null> => codexOpenRollout(paneId, pane.cwd, await paneCodexHome(paneId, options.codexHome));
+      return await new Map([["claude", inFile], ["omo", inFile], ["codex", held]]).get(pane.agent ?? "")?.() ?? null;
     },
     get cards() { return cards; },
     cardTick, clientSnapshot, passiveSnapshot, deliverySnapshot, currentHerdrLifetime, queueHeld, countVisit, machines, broadcastAll, logPushError, collector: tracked, hookTurn, contextChanged, codexLooks: () => codex.looks(),
