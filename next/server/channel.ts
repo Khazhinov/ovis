@@ -412,11 +412,11 @@ export class Channel {
     const now = [...this.#running.values()].filter(({ isOurs }) => !isOurs).map(({ name }) => new Runs(this.#run).now(name)).filter((one) => one.command === command);
     return now.length === 1 ? now[0]!.text : null;
   }
-  async #awaits(id: string, { name, call, ours = false }: NonNullable<z.infer<typeof Kept>["commands"]>[string], done?: Promise<void>): Promise<void> {
+  async #awaits(id: string, { name, call, ours }: NonNullable<z.infer<typeof Kept>["commands"]>[string], done?: Promise<void>): Promise<void> {
     if (this.#running.has(id)) return;
     const { run } = this.#known;
-    const runs = new Runs(this.#run), ended = Promise.race([done, done && Bun.sleep(DOES_MS)]).then(() => runs.over(name, () => this.#over, ours));
-    this.#running.set(id, { name, ended, isOurs: ours });
+    const runs = new Runs(this.#run), ended = Promise.race([done, done && Bun.sleep(DOES_MS)]).then(() => runs.over(name, () => this.#over, ours === true));
+    this.#running.set(id, { name, ended, isOurs: ours === true });
     const ran = await ended;
     this.#running.delete(id);
     // the next Ovis tells it, from what is written down
