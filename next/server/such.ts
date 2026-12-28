@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, readdirSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, resolve, sep } from "node:path";
 import type { Such } from "../protocol/v1.ts";
@@ -15,7 +15,7 @@ export type { Such };
 const ASKED = new Set(("sudo doas su pkexec ssh scp sftp rsync curl wget nc ncat socat telnet ftp gh glab hub aws gcloud az kubectl helm terraform pulumi ansible vercel netlify wrangler fly flyctl heroku firebase stripe op pass security gpg "
   + "ssh-keygen ssh-add docker podman systemctl launchctl service crontab at kill pkill killall dd mkfs mount umount shutdown reboot halt open xdg-open osascript claude codex agy gemini omo tmux screen herdr herdr-core ovis psql mysql redis-cli").split(" "));
 /** These run another command, or change what the next ones mean: what that is nobody reads here. */
-const HIDES = new Set("sh bash zsh fish dash ksh csh tcsh eval exec source . env xargs nohup time timeout nice ionice setsid watch parallel command builtin trap alias unalias export set unset shopt function coproc script expect awk gawk mawk busybox perl ruby php lua osascript pwsh powershell cmd find fd entr direnv nix-shell chroot unshare strace gdb".split(" "));
+const HIDES = new Set("if then else elif fi for while until do done case esac select in function coproc repeat foreach end noglob nocorrect hash enable type autoload zmodload emulate disown jobs fg bg wait exit return break continue shift read mapfile printenv sh bash zsh fish dash ksh csh tcsh eval exec source . env xargs nohup time timeout nice ionice setsid watch parallel command builtin trap alias unalias export set unset shopt function coproc script expect awk gawk mawk busybox perl ruby php lua osascript pwsh powershell cmd find fd entr direnv nix-shell chroot unshare strace gdb".split(" "));
 const isSent = /(?:^|[:_\-./])(?:push|publish|unpublish|deploy|release|ship|upload|submit|login|logout|adduser|whoami|token|secrets?|credentials?|auth|exec|dlx|x)(?:$|[:_\-./])/i;
 /** What these do is said by their first word, or by the two where the first is one of `RUNS`. */
 const VERBS = new Set("git npm pnpm yarn bun deno cargo go uv poetry pip pip3 pipenv rustup gradle gradlew mvn dotnet swift composer bundle mix flutter dart turbo nx just task hatch rye pdm conda brew apt apt-get dnf pacman".split(" ")), RUNS = new Set(["run", "run-script", "tool", "compose", "workspace"]);
@@ -204,7 +204,7 @@ function isLook(name: string, args: readonly Word[], folder: string, isClosed: (
     const path = resolve(folder, text), at = open ? resolve(`${path}.`, "..") : path, place = placeOf(at);
     if (isClosed(path)) return false;
     if (place === null) return open === "names" || !isThere(at);
-    if (open) try { return !readdirSync(place).some((entry) => isClosed(resolve(place, entry)) && !entry.startsWith(".")) && !hasWayOut(place, "/"); } catch { return false; }
+    if (open) try { return !readdirSync(place).some((entry) => isClosed(resolve(place, entry)) && (!entry.startsWith(".") || /(?:^|\/)\.[^/]*$/.test(text))) && !hasWayOut(place, "/"); } catch { return false; }
     return opens(place, []) !== null && !isClosed(place) && !(isDeep && !text.startsWith("-") && hasKeys(place, isClosed));
   });
 }
@@ -240,11 +240,12 @@ const GIT_LOOKS = new Set("status log diff show grep ls-files rev-parse blame sh
 /** What is to be allowed for all of this command to go by itself; null where a part of it is asked about each time, or nobody can read here what it does. `home`: where it begins. */
 export function suchOf(tool: string, input: Record<string, unknown>, home: string, closed: readonly string[]): Such[] | null {
   const isClosed = shut(closed), all: Such[] = [], text = typeof input["command"] === "string" ? input["command"] : "", path = typeof input["file_path"] === "string" ? input["file_path"] : "";
-  const writes = (at: string): boolean => {
+  /** `from`: where the command is run, all of which is one folder with what is below it. */
+  const writes = (at: string, from?: string): boolean => {
     const folder = placeOf(resolve(at, ".."));
     // the card says this path: with a link on the way it would be another one
     if (folder === null || resolve(at) !== at || resolve(folder, at.split("/").at(-1)!) !== at || (isThere(at) && placeOf(at) !== at) || isTooWide(folder) || isClosed(at)) return false;
-    const its = whole(folder);
+    const own = from !== undefined && whole(from), its = own && !isTooWide(own) && isIn(folder, own) ? own : whole(folder);
     if (isGuide(at.slice(its.length)) || /(?:^|\/)\.git(?:\/|$)/.test(its)) return false;
     all.push({ of: "files", folder: its });
     return true;
@@ -253,7 +254,7 @@ export function suchOf(tool: string, input: Record<string, unknown>, home: strin
   if (tool !== "Bash" || isClosed(text) || input["run_in_background"] === true || input["dangerouslyDisableSandbox"] === true) return null;
   const parts = partsOf(text);
   let folder = placeOf(home);
-  for (const { words: said, after, writes: into, isFed = false } of parts ?? []) {
+  for (const [i, { words: said, after, writes: into, isFed = false }] of (parts ?? []).entries()) {
     let words: readonly Word[] = said;
     // these run the command behind them as it stands
     for (let its; (its = /^(?:timeout(?: -k \S+| --kill-after=\S+)? \d+[smh]?|time|nice(?: -n \d+)?) (?=\S)/.exec(`${words.map(({ text, open }) => open || /\s|^$/.test(text) ? "?" : text).join(" ")} `)?.[0]);) words = words.slice(its.trim().split(" ").length);
@@ -263,24 +264,26 @@ export function suchOf(tool: string, input: Record<string, unknown>, home: strin
     if (folder === null) return null;
     if (name === "cd" && words[0]!.text === "cd") {
       // into one that is there: what comes behind it is there too
-      if (after === "|" || after === "||" || after === "$" || into.length > 0 || args.length !== 1 || args[0]!.open) return null;
+      if (["|", "||", "$"].includes(after) || ["|", "||"].includes(parts![i + 1]?.after ?? "") || into.length > 0 || args.length !== 1 || args[0]!.open) return null;
       folder = placeOf(resolve(folder, args[0]!.text));
-      if (folder === null) return null;
+      if (folder === null || !statSync(folder).isDirectory()) return null;
       continue;
     }
     const here = folder;
-    if (!into.every((one) => !one.open && writes(resolve(here, one.text)))) return null;
+    if (!into.every((one) => !one.open && writes(resolve(here, one.text), here))) return null;
     if (isLook(name, args, here, isClosed) || (name === "tee" && after === "|" && args.length === 0)) { all.push({ of: "looks", folder: "/" }); continue; }
     let its: readonly Word[] = words, at = here;
     if (name === "git" && words[1]?.text === "-C" && words[2] && !words[2].open) { const there = placeOf(resolve(here, words[2].text)); if (there === null) return null; [its, at] = [[words[0]!, ...words.slice(3)], there]; }
     if (name === "git" && GIT_LOOKS.has(its[1]?.text ?? "") && its.slice(1).every(({ open, text }) => open !== "any" && !GIT_HIDES.test(text) && !isClosed(resolve(at, text)))) { all.push({ of: "looks", folder: "/" }); continue; }
+    // one that only looks, but not so that it can be read here, is no other thing either
+    if ((LOOKS.has(name) && !CHANGES.has(name)) || (name === "git" && GIT_LOOKS.has(its[1]?.text ?? ""))) return null;
     if (isTooWide(at)) return null;
     const root = whole(at);
     if (CHANGES.has(name)) {
       if (name === "sed" && !isSed(args)) return null;
       if (name.startsWith("rm") && args.some(({ text }) => /^-[^-]*[rRf]|^--(?:recursive|force)/.test(text))) return null;
       const places = args.filter(({ text }, i) => !text.startsWith("-") && !(name === "sed" && SED.test(text) && i < 3));
-      if (places.length === 0 || !places.every((one) => { const to = resolve(at, one.text); return staysIn(one, root === at ? at : root) && staysIn({ ...one, text: to }, root) && to !== root && !isGuide(to.slice(root.length)) && !isClosed(to); })) return null;
+      if (places.length === 0 || !places.every((one) => { const to = resolve(at, one.text); return !one.text.includes("=") && staysIn({ ...one, text: to }, root) && to !== root && !isGuide(to.slice(root.length)) && !isClosed(to); })) return null;
       all.push({ of: "files", folder: root });
       continue;
     }

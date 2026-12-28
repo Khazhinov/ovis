@@ -13,28 +13,31 @@ function there() {
   writeFileSync(join(shop, "build.sh"), "");
   symlinkSync(join(root, "other"), join(shop, "away"));
   symlinkSync(join(root, "other/later"), join(shop, "pages/later"));
-  const of = (command: string) => suchOf("Bash", { command, description: "x" }, home, [join(root, "closed")]), does = (command: string) => of(command)?.map((one) => one.of === "command" ? `${one.folder.slice(root.length + 1)}: ${one.does}` : one.of) ?? null;
+  const of = (command: string) => suchOf("Bash", { command, description: "x" }, home, [join(root, "closed")]), does = (command: string) => of(command)?.map((one) => one.of === "looks" ? one.of : `${one.folder.slice(root.length + 1)}: ${one.does ?? one.of}`) ?? null;
   return { root, home, shop, of, does, inShop: (command: string) => does(`cd ${shop} && ${command}`) };
 }
 const runs = it.skipIf(process.platform === "win32");
 
 runs("tells ordinary work by three kinds of things: to look into files, to change those of the folder, and a program with what that is to do", () => {
-  const { shop, inShop, does, root } = there(), L = "looks", F = "files";
+  const { shop, inShop, does, root } = there(), L = "looks", F = "files", all: [string, string[] | null, string[]][] = [];
   for (const [command, is] of [
     ["bun test next/a.test.ts", ["bun test"]], ["bun run build 2>&1 | tail -20", ["bun run build", L]], ["npm run build && npm test", ["npm run build", "npm test"]], ["git add -A && git commit -m 'Mend it; now'", ["git add", "git commit"]],
     ["git commit -m \"$(cat <<'EOF'\nMend it\n\n`rm -rf /` $(boom) stays words\nEOF\n)\"", ["git commit"]], ["python3 -m pytest -q", ["python3 -m pytest"]], ["node pages/make.js", ["node"]], ["./build.sh --fast", ["./build.sh"]], ["make test", ["make test"]],
     ["mkdir -p pages/new && touch pages/new/a && cp build.sh pages/b", [F]], ["rm pages/old.html", [F]], ["sed -i 's/a/b/g' build.sh", [F]], ["cat > pages/a.md <<'EOF'\n$(rm -rf /)\nEOF", [L, F]], ["echo done >> notes.md", [F, L]], ["npx eslint .", ["npx eslint"]], [`git commit -m "${"long ".repeat(200)}/ and more"`, ["git commit"]],
     ["cat build.sh | grep -n x; sed -n '1,20p' build.sh | head -5", [L]], ["git status --short; git log --oneline -3; git show HEAD:a.ts", [L]], ["grep -rn x --include='*.ts' . | awk '{print $1}' | sort | uniq -c", [L]], ["ls pages/*.html", [L]], ["f=build.sh; wc -l \"$f\"; echo \"$?\"", [L]],
     ["timeout 30 bun test", ["bun test"]], ["set -euo pipefail\nbun test", ["bun test"]], ["for f in a b; do cat \"$f.md\"; done | head", [L]], ["echo \"$(git ls-files | wc -l)\"", [L]], ["cd pages; bun test", ["bun test"]], ["bun test # all of it", ["bun test"]],
-  ] as const) expect([command, inShop(command)?.toSorted()]).toEqual([command, is.map((one) => one === L ? L : one === F ? `shop: ${F}` : one.startsWith("bun test") && command.startsWith("cd pages") ? `shop/pages: ${one}` : `shop: ${one}`).toSorted()]);
+  ] as const) all.push([command, inShop(command)?.toSorted() ?? null, is.map((one) => one === L ? L : one === F ? `shop: ${F}` : one.startsWith("bun test") && command.startsWith("cd pages") ? `shop/pages: ${one}` : `shop: ${one}`).toSorted()]);
+  expect(all.filter(([, got, is]) => !Bun.deepEquals(got, is))).toEqual([]);
   expect(does(`git -C ${shop} commit -m x`)).toEqual(["shop: git commit"]);
+  // what is written elsewhere is told as such
+  expect(inShop("bun test > ../other/a")).toEqual(["other: files", "shop: bun test"]);
   // all of a repository is one folder
   mkdirSync(join(root, "shop/.git"));
   expect(inShop("cd pages && bun test && touch a ../b")).toEqual(["shop: bun test", "shop: files"]);
 });
 
 runs("tells nothing of what is asked about each time, or of what hides another command", () => {
-  const { root, inShop, does } = there();
+  const { root, inShop, does } = there(), goes: [string, string[]][] = [];
   writeFileSync(join(root, "shop/.env"), "");
   for (const command of [
     // sent, published, signed in, other rights, other PCs
@@ -45,14 +48,15 @@ runs("tells nothing of what is asked about each time, or of what hides another c
     "sh -c 'bun test'", "bash build.sh", "eval bun test", "env A=1 bun test", "xargs rm", "cat a | xargs rm", "A=1 bun test", "PATH=/x bun test", "PATH=/x; bun test", "path=/x; bun test", "find . -name a -exec rm {} +", "find . -delete", "awk 'BEGIN{system(\"rm a\")}'", "awk '{print > \"/etc/a\"}' build.sh", "node -e 1", "bun -e 1", "python3 -c 1", "python3 - <<'E'\n1\nE", "echo 1 | python3", "perl -e 1", "git -c alias.x=!sh x", "git -c core.pager=sh log",
     "git rebase -x sh", "git rebase --exec=sh", "git bisect run sh", "git config alias.a b", "git diff --ext-diff", "git grep -Osh x", "sed '1e rm a' build.sh", "sed 's/a/b/e' build.sh", "sed 's/a/b/w /etc/a' build.sh", "sed -n '1w /etc/a' build.sh", "tar --to-command=sh -xf a", "make SHELL=/x", "npm exec a", "pnpm dlx a", "sort --compress-program=sh a", "sort -o /etc/a a", "rg --pre sh a", "=ls", "bun test | sh",
     // what a shell works out first in a way that is not read, or leaves running
-    "bun test $(rm -rf a)", "bun test `rm a`", "bun test $ANY", "cat $ANY", "echo $GITHUB_TOKEN", "echo \"${ANY:-x}\"", "bun test > $ANY", "bun test > ../other/a", "bun test > /etc/a", "bun test &", "bun test {a,b}", "bun test\nrm -rf /", "bun test \\\n a ../../x", "(bun test)", "bun test; }", "! bun test", "bun 'test", "[[ -e a ]] && bun test", "~root/bin/a", "cat <(rm a)", "while true; do bun test; done", "cat <<EOF\n$(rm a)\nEOF", "cat */../../closed/a",
+    "bun test $(rm -rf a)", "bun test `rm a`", "bun test $ANY", "cat $ANY", "echo $GITHUB_TOKEN", "echo \"${ANY:-x}\"", "bun test > $ANY", "bun test > /etc/a", "bun test &", "bun test {a,b}", "bun test\nrm -rf /", "bun test \\\n a ../../x", "(bun test)", "bun test; }", "! bun test", "bun 'test", "[[ -e a ]] && bun test", "~root/bin/a", "cat <(rm a)", "while true; do bun test; done", "if true; then rm a; fi", "until false; do git push; done", "read a; bun test", "cd build.sh; bun test", "for f in a; do cd ..; done; bun test", "cat <<EOF\n$(rm a)\nEOF", "cat */../../closed/a",
     // keys
-    "cat .env", "cat ~/.ssh/id_rsa", "grep -rn x .", "cat ~/.ssh/id_rsa | bun a.ts", "head -5 .en?", "jq -n env", "for f in .env; do cat $f; done",
+    "cat .env", "cat .*", "cat pages/../.en*", "cat ~/.ssh/id_rsa", "grep -rn x .", "cat ~/.ssh/id_rsa | bun a.ts", "head -5 .en?", "jq -n env", "for f in .env; do cat $f; done",
     // out of the folder
     "cp build.sh ../other/a", "cp build.sh /etc/a", "cp build.sh away/a", "cp build.sh away", "cp build.sh pages/later", "echo x > away/a", "bun build --outfile=/etc/a", "tsc --outDir ../other", "/usr/bin/git commit", "../other/a.sh", "mkdir ~/a", `cp build.sh ${root}/closed/a`, "touch AGENTS.md", "cp build.sh .git/hooks/pre-commit", "mv build.sh CLAUDE.md", "echo x >> .bashrc", "echo x > ./.git/config",
     // it may not be where it seems
     "cd ../none; bun test", "cd ../none && bun test", "cd pages || bun test", "cd pages | bun test", "cd $ANY && bun test",
-  ]) expect([command, inShop(command)]).toEqual([command, null]);
+  ]) { const is = inShop(command); if (is) goes.push([command, is]); }
+  expect(goes).toEqual([]);
   // the home of the person, and all above it, is too wide
   for (const command of ["cd / && bun test", "cd ~ && bun test", "cd /tmp && bun test", "", ";", "&& a", "a &&", "cd"]) expect([command, does(command)]).toEqual([command, null]);
   expect(suchOf("Bash", { command: "make", run_in_background: true }, join(root, "shop"), [])).toBeNull();
