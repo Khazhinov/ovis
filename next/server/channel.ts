@@ -407,10 +407,10 @@ export class Channel {
   /** Those that run, by the ask: what each is called, and when it has ended. `isOurs`: Ovis does it itself, and nobody can stop it halfway. */
   readonly #running = new Map<string, { name: string; ended: Promise<unknown>; isOurs: boolean }>();
   /** Tells what came of a command, once: also of one that an Ovis before this one began. */
-  /** What a command that runs now has said so far; null where none does, or two of the same words do. */
-  saysNow(command: unknown): string | null {
-    const now = [...this.#running.values()].filter(({ isOurs }) => !isOurs).map(({ name }) => new Runs(this.#run).now(name)).filter((one) => one.command === command);
-    return now.length === 1 ? now[0]!.text : null;
+  /** What the command of this call has said so far, as its record names the call; null where it does not run now. */
+  saysNow(call: string): string | null {
+    const now = [...this.#running].find(([id, { isOurs }]) => !isOurs && id.endsWith(` ${call}`));
+    return now ? new Runs(this.#run).now(now[1].name) : null;
   }
   async #awaits(id: string, { name, call, ours }: NonNullable<z.infer<typeof Kept>["commands"]>[string], done?: Promise<void>): Promise<void> {
     if (this.#running.has(id)) return;
@@ -834,7 +834,7 @@ sh -c 'echo $$ > "$D/pid"; unset D; exec ${id} "$@"' ${id} ${args} <> "$D/in" 2>
         this.#works = true;
         // those of the turn before are in its record, which may be another one now
         if (this.words) this.words = { ...this.words, text: "" };
-        if (heard.session && heard.session !== this.session) this.#keep({ session: heard.session, record: undefined, ...this.session && { ...this.#left(), title: undefined, back: undefined } });
+        if (heard.session && heard.session !== this.session) this.#keep({ session: heard.session, record: heard.record, ...this.session && { ...this.#left(), title: undefined, back: undefined } });
         break;
       case "message": this.#message = { ...this.#message, now: heard.id }; break;
       case "words": this.words = { part: (this.words?.part ?? 0) + 1, text: "" }; this.#message = { ...this.#message, words: this.#message.now }; break;
