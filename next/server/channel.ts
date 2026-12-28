@@ -17,7 +17,7 @@ import { begin } from "./work.ts";
 /** Its name. The workspace it runs in, which only the runtime's own window shows, has the mark of that start behind it. */
 export const NAME = "Collie";
 /** So long a line may wait for room in the pipe, a new program may take to say its first word, one that was told to stop to do so, one whose terminal was closed to end, and the rest of a line to go in while Ovis ends. */
-const ROOM_MS = 10_000, START_MS = 20_000, STOP_MS = 5_000, END_MS = 3_000, LAST_MS = 2_000;
+const ROOM_MS = 10_000, START_MS = 20_000, DOES_MS = 120_000, STOP_MS = 5_000, END_MS = 3_000, LAST_MS = 2_000;
 /** So long after it has ended nothing more of what it said is written down. */
 const LATE_MS = 200;
 /** A line no longer than this goes into a pipe whole or not at all, on every system. */
@@ -398,14 +398,14 @@ export class Channel {
     void this.#awaits(id, its, ask.tool === "Bash" ? undefined : runs.does(name, () => ask.tool === HAND_ON ? this.calls?.(input) ?? Promise.reject(new Error("There is no such tool here.")) : writes(ask.tool, input)));
     return "all";
   }
-  /** Those that run, by the ask: what each is called, and when it has ended. */
-  readonly #running = new Map<string, { name: string; ended: Promise<unknown> }>();
+  /** Those that run, by the ask: what each is called, and when it has ended. `isOurs`: Ovis does it itself, and nobody can stop it halfway. */
+  readonly #running = new Map<string, { name: string; ended: Promise<unknown>; isOurs: boolean }>();
   /** Tells what came of a command, once: also of one that an Ovis before this one began. */
   async #awaits(id: string, { name, call }: NonNullable<z.infer<typeof Kept>["commands"]>[string], done?: Promise<void>): Promise<void> {
     if (this.#running.has(id)) return;
     const { run } = this.#known;
-    const runs = new Runs(this.#run), ended = Promise.resolve(done).then(() => runs.over(name, () => this.#over));
-    this.#running.set(id, { name, ended });
+    const runs = new Runs(this.#run), ended = Promise.race([done, done && Bun.sleep(DOES_MS)]).then(() => runs.over(name, () => this.#over));
+    this.#running.set(id, { name, ended, isOurs: done !== undefined });
     const ran = await ended;
     this.#running.delete(id);
     // the next Ovis tells it, from what is written down
@@ -431,7 +431,7 @@ export class Channel {
     if (!this.#works && this.#asks.length === 0) return "all";
     const turn = this.#turns, end = Date.now() + STOP_MS;
     this.#isStopped = true;
-    const commands = [...this.#running.values()], ended = Promise.all(commands.map((one) => one.ended)).then(() => true);
+    const commands = [...this.#running.values()].filter(({ isOurs }) => !isOurs), ended = Promise.all(commands.map((one) => one.ended)).then(() => true);
     for (const { name } of commands) new Runs(this.#run).stop(name);
     try {
       for (const line of this.#voice.stops(crypto.randomUUID())) void this.#put(line, 0, access);

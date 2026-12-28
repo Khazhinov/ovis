@@ -28,7 +28,8 @@ function put(place: string, text: string, mark: string): void {
       if (mode !== undefined) fchmodSync(file, mode);
       for (let left = Buffer.from(text); left.length;) left = left.subarray(writeSync(file, left));
     } finally { closeSync(file); }
-    if (markOf(place) !== mark) throw new Error("The file was changed by somebody meanwhile. Read it again.");
+    // and its folder is the one that it was
+    if (markOf(place) !== mark || placeOf(place) !== place) throw new Error("The file was changed by somebody meanwhile. Read it again.");
     renameSync(beside, place);
   } catch (error) { rmSync(beside, { force: true }); throw error; }
 }

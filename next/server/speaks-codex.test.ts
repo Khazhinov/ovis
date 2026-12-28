@@ -208,3 +208,20 @@ runs("hands work on once somebody has said yes, and tells what came of that, or 
   expect(await program.hears(1)).toEqual([{ id: 2, result: { success: false, contentItems: [{ type: "inputText", text: "There is no codex on this PC" }] } }]);
   expect(begun).toEqual([work, work]);
 }, 20_000);
+
+runs("does not wait with Stop for work that is being handed on, and tells the truth of it later", async () => {
+  const { program, anew } = codex(), channel = anew(), gate = Promise.withResolvers<string>(), begun = Promise.withResolvers<void>();
+  channel.calls = () => { begun.resolve(); return gate.promise; };
+  await channel.say("Go");
+  await program.hears(1);
+  program.says(begins, { id: 0, ...on("item/tool/call", { turnId: "u1", callId: "c0", tool: "hand_on", arguments: { name: "Shop", agent: "codex", work: "Mend it" } }) });
+  await until(() => channel.asks.length === 1);
+  await channel.answer(channel.asks[0]!, { behavior: "allow" });
+  await begun.promise;
+  const stopped = channel.stop();
+  expect(await program.hears(1)).toMatchObject([{ method: "turn/interrupt" }]);
+  program.says(on("turn/completed", { turn: { id: "u1" } }));
+  expect(await stopped).toBe("all");
+  gate.resolve("Shop has begun");
+  expect(await program.hears(1)).toMatchObject([{ id: 0, result: { success: true, contentItems: [{ text: "Shop has begun" }] } }]);
+}, 20_000);
