@@ -96,7 +96,7 @@ runs("reads what is long or strange in no time", () => {
 runs("allows files of a folder and below it, by the path that the card says, and none that agents or git go by", () => {
   const { root, home, shop } = there(), of = (path: string) => suchOf("Write", { file_path: path, content: "x" }, home, [join(root, "closed")]);
   expect(of(join(shop, "a.md"))).toEqual([{ of: "files", folder: shop }]);
-  for (const path of [join(shop, "pages/later"), join(shop, "away/a"), `${shop}/../shop/a`, "a.md", join(shop, ".env"), join(shop, ".git/config"), join(shop, "CLAUDE.md"), join(shop, "agents.md"), join(root, "closed/a"), join(shop, "none/a"), "/a", "/tmp/a", join(shop, "package.json"), join(shop, "pages/Makefile"), join(shop, "build.sh"), join(shop, "vite.config.ts"), join(shop, "node_modules/a.js"), join(shop, "auth.json")]) expect([path, of(path)]).toEqual([path, null]);
+  for (const path of [join(shop, "pages/later"), join(shop, "away/a"), `${shop}/../shop/a`, "a.md", join(shop, ".env"), join(shop, ".git/config"), join(shop, "CLAUDE.md"), join(shop, "agents.md"), join(root, "closed/a"), join(shop, "none/a"), join(shop, "second"), "/a", "/tmp/a", join(shop, "package.json"), join(shop, "pages/Makefile"), join(shop, "build.sh"), join(shop, "vite.config.ts"), join(shop, "node_modules/a.js"), join(shop, "auth.json")]) expect([path, of(path)]).toEqual([path, null]);
 });
 
 runs("holds in its folder and below it, for the same program with the same thing to do, and for a joined command as a whole alone", () => {

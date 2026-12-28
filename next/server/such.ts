@@ -121,6 +121,8 @@ function isLook(program: string, args: readonly Word[], folder: string, isClosed
   if (name === "rg") return args.some(({ text }) => text === "--files") || (names.length > 1 && names.slice(1).every(({ text }) => isThere(resolve(folder, text)) && !isFolder(resolve(folder, text))));
   return true;
 }
+/** Whether a file at this place may be changed by a yes to change files in `root`, by a command and by its own tool alike. */
+const mayChange = (place: string, root: string, isClosed: Closed): boolean => isIn(place, root) && place !== root && !isShared(place) && !isSet(place, root) && !isClosed(place);
 /** They make, move and change files, by these options alone. */
 const CHANGES: Readonly<Record<string, RegExp>> = { mkdir: /^-[pv]+$/, touch: /^$/, cp: /^-[pvn]+$/, mv: /^-[nv]+$/, sed: /^(?:-[nEr]*i(?:\.bak)?|-[nEr]+|-e)$/ };
 
@@ -232,7 +234,7 @@ export function suchOf(tool: string, input: Record<string, unknown>, home: strin
   if (tool === "Write" || tool === "Edit") {
     const folder = placeOf(resolve(path, "..")), its = folder && whole(folder);
     // the card says this path: with a link on the way it would be another one
-    if (!isAbsolute(path) || !folder || !its || resolve(path) !== path || resolve(folder, path.split("/").at(-1)!) !== path || (isThere(path) && placeOf(path) !== path) || isTooWide(folder) || isClosed(path) || isSet(path, its) || /(?:^|\/)\.git(?:\/|$)/.test(its)) return null;
+    if (!isAbsolute(path) || !folder || !its || resolve(path) !== path || resolve(folder, path.split("/").at(-1)!) !== path || (isThere(path) && placeOf(path) !== path) || isTooWide(folder) || !mayChange(path, its, isClosed) || /(?:^|\/)\.git(?:\/|$)/.test(its)) return null;
     return [{ of: "files", folder: its }];
   }
   if (tool !== "Bash" || isClosed(text) || input["run_in_background"] === true || input["dangerouslyDisableSandbox"] === true) return null;
@@ -269,11 +271,11 @@ export function suchOf(tool: string, input: Record<string, unknown>, home: strin
     if (Object.hasOwn(CHANGES, program)) {
       const script = program === "sed" ? scripts(args) : new Set<number>(), places = args.filter(({ text }, i) => !text.startsWith("-") && !script?.has(i));
       if (!script || places.length === 0 || !args.every(({ text }, i) => script.has(i) || !text.startsWith("-") || CHANGES[program]!.test(text))) return null;
-      if (!places.every(({ text }) => { const named = resolve(here, text), to = placeIn(text, here); return to !== null && isIn(to, root) && to !== root && !isShared(to) && [to, named].every((one) => !isSet(one, root) && !isClosed(one)); })) return null;
+      if (!places.every(({ text }) => { const named = resolve(here, text), to = placeIn(text, here); return to !== null && mayChange(to, root, isClosed) && !isSet(named, root) && !isClosed(named); })) return null;
       // of a whole folder nobody says what is in it; into one, it is written to what is called so in there, which may be a link
       const last = places.at(-1)!.text;
       if ((program === "cp" || program === "mv") && (places.length < 2 || places.slice(0, -1).some(({ text }) => isFolder(resolve(here, text))))) return null;
-      if ((program === "cp" || program === "mv") && isFolder(resolve(here, last)) && !places.slice(0, -1).every(({ text }) => { const to = placeIn(`${last}/${text.split("/").filter(Boolean).at(-1) ?? ""}`, here); return to !== null && isIn(to, root) && !isShared(to) && !isSet(to, root) && !isClosed(to); })) return null;
+      if ((program === "cp" || program === "mv") && isFolder(resolve(here, last)) && !places.slice(0, -1).every(({ text }) => { const to = placeIn(`${last}/${text.split("/").filter(Boolean).at(-1) ?? ""}`, here); return to !== null && mayChange(to, root, isClosed); })) return null;
       all.push({ of: "files", folder: root });
       continue;
     }
