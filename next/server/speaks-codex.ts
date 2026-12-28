@@ -195,7 +195,7 @@ function counts(may: readonly string[]): { port: number; found: Promise<string[]
 
 /** Codex, by its `app-server` with lines of JSON both ways. */
 export const CODEX_SPEAKS: Speaks = {
-  id: "codex", name: "Codex", places: ["$HOME/.local/bin"], signedIn: `perl -e ${quoted(GOES)}`, isTold: true, reads: ["AGENTS.md", "AGENTS.override.md", "ABOUT.md", "MEMORY.md", ".codex", ".agents"], readsIn: ".", isCounted: true,
+  id: "codex", name: "Codex", places: ["$HOME/.local/bin"], signedIn: `perl -e ${quoted(GOES)}`, signedOut: `[ -z "$CODEX_HOME" ] && { perl -e ${quoted(GOES)} > /dev/null; [ $? = 3 ]; }`, isTold: true, reads: ["AGENTS.md", "AGENTS.override.md", "ABOUT.md", "MEMORY.md", ".codex", ".agents"], readsIn: ".", isCounted: true,
   // one that was gone back in has another id behind the first
   // the record may call a message otherwise: the words are those of this turn, which began with the last ones of the person
   hasSaid: (record, _message, text) => record.slice(Math.max(0, record.lastIndexOf('"role":"user"'))).split("\n").some((line) => {

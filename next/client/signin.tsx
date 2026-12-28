@@ -47,8 +47,8 @@ async function end(login: string): Promise<boolean> {
 /** The sign-ins that nobody could end, by whose they are: the next one to the same account ends them first. The host ends them after half an hour. */
 const left = new Map<string, string>();
 
-/** To an account the PC lists, by its key, or to a new one, by the name its place gets. */
-export type Whose = { readonly account: string } | { readonly name: string };
+/** To an account the PC lists, by its key, to a new one, by the name its place gets, or to the one that the program itself takes. */
+export type Whose = { readonly account: string } | { readonly name: string } | { readonly default: true };
 
 /** Signs the program on this PC in, and the page for it may be on any device. To close it ends it. */
 export function SignIn({ agent, whose, done, close }: { agent: string; whose: Whose; done: () => void; close: () => void }) {
@@ -56,6 +56,8 @@ export function SignIn({ agent, whose, done, close }: { agent: string; whose: Wh
   /** The one that runs, until it is known to be over; whether it is still looked at; and whether this window is gone. */
   const run = useRef({ login: null as string | null, followed: true, closed: false }).current;
   const [step, setStep] = useState<z.infer<typeof Step> | null>(null), [failed, setFailed] = useState<string | null>(null), [moving, setMoving] = useState(false);
+  /** The PC has one already, which this may take the place of: "asks" until somebody says yes to that. */
+  const [over, setOver] = useState<"asks" | "yes" | null>(null), isSure = over === "yes", wanted = { provider: agent, ...whose, ...isSure && { replace: true } };
   /** The code went out; `taken`: the program went on since, so that it wants one again when it asks; `looks`: so often it still asked. */
   const code = useRef({ sent: false, taken: false, looks: 0 }), [sent, setSent] = useState(false), [sending, setSending] = useState(false), [wrong, setWrong] = useState<string | null>(null), [copied, setCopied] = useState<string | null>(null);
 
@@ -71,7 +73,7 @@ export function SignIn({ agent, whose, done, close }: { agent: string; whose: Wh
       const before = left.get(to);
       if (before) { if (!await end(before)) throw new Error(t.signInLost); left.delete(to); }
       if (!run.followed) return;
-      const { login_id: id } = z.object({ login_id: z.string() }).parse(await ask("", { provider: agent, ...whose, follow: true }));
+      const { login_id: id } = z.object({ login_id: z.string() }).parse(await ask("", { ...wanted, follow: true }));
       run.login = id;
       if (!run.followed) return stop();
       for (let misses = 0, until = Date.now() + LONGEST_MS; run.followed;) {
@@ -96,13 +98,14 @@ export function SignIn({ agent, whose, done, close }: { agent: string; whose: Wh
     const start = setTimeout(() => void follow().catch((error: unknown) => {
       if (!run.followed) return;
       void stop();
+      if (error instanceof Refused && error.code === "account_confirmation_required") return setOver("asks");
       setFailed(error instanceof Refused || error instanceof Error && [t.signInLost, t.signInSlow].includes(error.message) ? error.message : t.signInFailed);
     }));
     // the browser may bring the page back as it was
     const leave = (): void => { if (run.followed) setFailed(t.signInLost); void stop(); };
     addEventListener("pagehide", leave);
     return () => { clearTimeout(start); removeEventListener("pagehide", leave); run.closed = true; void stop(); };
-  }, []);
+  }, [isSure]);
 
   /** The same sign-in in a terminal, which everybody sees who sees this PC's terminals. */
   const inTerminal = async (): Promise<void> => {
@@ -113,7 +116,7 @@ export function SignIn({ agent, whose, done, close }: { agent: string; whose: Wh
       if (run.login && !await end(run.login)) throw new Refused(t.signInLost, 0, "");
       run.login = null;
       if (run.closed) return;
-      const { pane_id: pane } = z.object({ pane_id: z.string() }).parse(await ask("", { provider: agent, ...whose }));
+      const { pane_id: pane } = z.object({ pane_id: z.string() }).parse(await ask("", wanted));
       if (run.closed) return;
       close();
       go(`${HOME}${ownAddress()}/pane/${encodeURIComponent(pane)}/terminal`);
@@ -134,9 +137,10 @@ export function SignIn({ agent, whose, done, close }: { agent: string; whose: Wh
     setSending(false);
   };
 
-  const over = failed !== null || step?.ended === true, main = "flex min-h-8.5 items-center gap-2 self-start rounded-md bg-primary px-4 font-medium text-on-primary disabled:opacity-50 touch:min-h-11";
+  const isOver = failed !== null || step?.ended === true, main = "flex min-h-8.5 items-center gap-2 self-start rounded-md bg-primary px-4 font-medium text-on-primary disabled:opacity-50 touch:min-h-11";
   const body = (): ReactNode => {
     if (moving) return <p>{t.signInStarts}</p>;
+    if (over === "asks") return <><p>{t.hasOne(name)}</p><button type="button" className={main} onClick={() => setOver("yes")}>{t.goOn}</button></>;
     if (failed !== null) return <p className="text-blocked">{failed}</p>;
     if (step?.ended) return step.succeeded ? <p>{t.signedIn(step.account ?? null)}</p> : <p className="text-blocked">{t.notSignedIn}</p>;
     if (!step?.url) return <p>{step ? t.signInPage(name) : t.signInStarts}</p>;
@@ -156,9 +160,9 @@ export function SignIn({ agent, whose, done, close }: { agent: string; whose: Wh
     </>;
   };
   return (
-    <Window title={t.signInTo(name)} onClose={close} foot={!moving && (over || step) && <>
+    <Window title={t.signInTo(name)} onClose={close} foot={!moving && (isOver || step) && <>
       {!step?.ended && <button type="button" className="flex min-h-8.5 items-center gap-2 rounded-md px-3 text-dim hover:bg-hover touch:min-h-11" onClick={() => void inTerminal()}><SquareTerminal size={16} />{t.inTerminal}</button>}
-      {over && <Drawer.Close className={main}>{t.finish}</Drawer.Close>}</>}>
+      {isOver && <Drawer.Close className={main}>{t.finish}</Drawer.Close>}</>}>
       <div className="flex min-h-0 flex-col gap-3.5 overflow-y-auto overscroll-contain border-t border-hair px-5 py-4" aria-live="polite">{body()}</div>
     </Window>
   );

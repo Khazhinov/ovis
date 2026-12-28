@@ -44,6 +44,8 @@ export interface Speaks {
   readonly places: readonly string[];
   /** Whether it can be used by whoever this is: a command of the shell, by what it ends with (`whyNot`). */
   readonly signedIn: string;
+  /** Ends with 0 only where the program says itself that nobody is signed in with it, in the home that a new sign-in is written to: also a command of the shell. */
+  readonly signedOut: string;
   /** What that says is the first that is heard of a start, and has nothing in it that is not to be written down. */
   readonly isTold?: true;
   /** What it is started with, as the shell reads it: `$D` is `folder`, that of this start, which has `files` in it. `closed`: what it reads nowhere, a pattern each. */

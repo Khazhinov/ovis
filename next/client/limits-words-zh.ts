@@ -18,4 +18,5 @@ export const zh: Words = {
   notSignedIn: "登录流程已结束，但未登录成功。请重试，或在终端中登录。", signInFailed: "无法开始账号登录",
   signInLost: "无法跟踪登录进度。请选择“打开终端”，在终端中重试。", signInSlow: "登录耗时过长。请选择“打开终端”，在终端中重试。",
   onlyInTerminal: "此版本只能在终端中登录。请打开终端完成登录。", inTerminal: "打开终端", finish: "完成",
+  hasOne: (name) => `此电脑上已有 ${name} 的登录信息。继续可能会替换它。`, goOn: "继续",
 };

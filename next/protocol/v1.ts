@@ -408,6 +408,9 @@ export type Worktrees = z.infer<typeof Worktrees>;
 /** `GET /v1/agents`: the agents a shell on this PC finds, and what each can be started with. `takes`: also a `name` and a `model`, which an older PC leaves out without a word, and so `first`, which it takes as it starts. `models`: `GET /v1/agents/:id/models` answers its `Models`. */
 export const Agents = z.object({ takes: z.optional(z.literal(true)), agents: z.array(z.object({ id, name: z.string(), permissions: z.optional(z.array(id)), efforts: z.optional(z.array(id)), models: z.optional(z.literal(true)), first: z.optional(z.literal(true)) })) });
 export type Agents = z.infer<typeof Agents>;
+/** `GET /v1/agents/signed-out`: those of them, by their `id`, that say themselves that nobody is signed in with them on this PC. Ovis can only ask some, and leaves out what it does not know. */
+export const SignedOut = z.object({ agents: z.array(id) });
+export type SignedOut = z.infer<typeof SignedOut>;
 
 /** `GET /v1/conversations?folder=`: the earlier conversations of a folder, the newest first. `first`: what a person said first in it, where its title says something else and that is known. `pane`: where it is open now. */
 export const Conversation = z.object({ agent: z.object({ id, name: z.string() }), resume: Resume, title: z.string(), first: z.optional(z.string()), at: z.number(), pane: z.nullable(id) });

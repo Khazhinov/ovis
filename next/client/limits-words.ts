@@ -23,6 +23,7 @@ const en = {
   notSignedIn: "The sign-in ended without signing in. Try again, or sign in from a terminal.", signInFailed: "Could not start account sign-in",
   signInLost: "Could not follow the sign-in. Choose Open terminal to try there.", signInSlow: "The sign-in is taking too long. Choose Open terminal to try there.",
   onlyInTerminal: "This version signs in only in its terminal. Open it to finish.", inTerminal: "Open terminal", finish: "Done",
+  hasOne: (name: string) => `This PC already has a sign-in for ${name}. Continuing may replace it.`, goOn: "Continue",
 };
 export type Words = typeof en;
 
@@ -40,7 +41,7 @@ const ko: Words = {
   openSignInPage: "로그인 페이지 열기", enterCode: "그 페이지에 이 일회용 코드를 입력하세요:", copyCode: "코드 복사", waitsForPage: "페이지에서 승인하기를 기다리는 중…", pasteCode: "페이지에 표시된 코드를 붙여 넣으세요", sendCode: "코드 보내기", codeFailed: "코드를 보내지 못했습니다",
   codeAgain: "로그인에서 코드를 다시 요청했습니다. 한 번 더 붙여 넣으세요.", signInEnds: "로그인을 마무리하는 중…", signedIn: (account) => account ? `${account}(으)로 로그인했습니다.` : "로그인했습니다.", notSignedIn: "로그인하지 않은 채 끝났습니다. 다시 시도하거나 터미널에서 로그인하세요.",
   signInFailed: "계정 로그인을 시작하지 못했습니다", signInLost: "로그인 진행 상황을 따라갈 수 없습니다. 터미널 열기를 선택해 그곳에서 시도하세요.", signInSlow: "로그인이 너무 오래 걸립니다. 터미널 열기를 선택해 그곳에서 시도하세요.", onlyInTerminal: "이 버전은 터미널에서만 로그인합니다. 터미널을 열어 마무리하세요.",
-  inTerminal: "터미널 열기", finish: "완료",
+  inTerminal: "터미널 열기", finish: "완료", hasOne: (name) => `이 PC에 ${name} 로그인 정보가 이미 있습니다. 계속하면 새 로그인으로 바뀔 수 있습니다.`, goOn: "계속",
 };
 
 /** Every word this part says: its own, and those all of Ovis has. */
