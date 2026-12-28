@@ -135,8 +135,10 @@ export function systemUsageContext(): UsageContext {
   const detector = new AgentDetector({ locate: catalogLocator({ probe: defaultLoginProbe() }) });
   const platform = catalogPlatform(process.platform);
   const find = async (command: string): Promise<{ executable: string; path: string } | null> => {
-    const dirs = platform === null ? [] : AGENT_CATALOG.find(({ detect }) => detect.binaries.includes(command))?.detect.install_dirs?.[platform] ?? [];
-    const executable = await detector.executable(command, dirs, platform);
+    // no other name: several programs are called `agent`
+    const entry = AGENT_CATALOG.find(({ detect }) => detect.binaries.includes(command));
+    if (entry === undefined) return null;
+    const executable = await detector.executable(command, platform === null ? [] : entry.detect.install_dirs?.[platform] ?? [], platform);
     return executable === null || !isAbsolute(executable) ? null : { executable, path: detector.commandPath(executable).split(delimiter).filter(isAbsolute).join(delimiter) };
   };
   return {

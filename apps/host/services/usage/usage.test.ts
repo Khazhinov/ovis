@@ -1791,20 +1791,22 @@ it.skipIf(process.platform === "win32")("finds a CLI that this server's PATH lac
   const stub = (file: string): string => { write(file, "#!/bin/sh\n"); chmodSync(file, 0o700); return file; };
   const claude = stub(join(home, ".local", "bin", "claude"));
   const codex = stub(join(home, "of the shell", "codex"));
+  // another program may have the name of Cursor's
+  stub(join(home, "of the shell", "agent"));
   const shell = join(home, "shell");
   write(shell, `#!/bin/sh\nPATH="${join(home, "of the shell")}:/usr/bin:/bin"; export PATH\nwhile [ $# -gt 1 ]; do shift; done\nexec /bin/sh -c "$1"\n`);
   chmodSync(shell, 0o700);
   const child = Bun.spawn([process.execPath, "-e", `
     import { systemUsageContext } from ${JSON.stringify(join(import.meta.dir, "usage-system.ts"))};
     const ctx = systemUsageContext();
-    console.log(JSON.stringify(await Promise.all(["claude", "codex", "nowhere"].map((command) => ctx.find(command)))));
+    console.log(JSON.stringify(await Promise.all(["claude", "codex", "grok", "agent"].map((command) => ctx.find(command)))));
   `], {
     cwd: home, env: { PATH: join(home, "empty-path"), HOME: home, SHELL: shell },
     stdin: "ignore", stdout: "pipe", stderr: "inherit",
   });
-  const [first, second, none]: ({ executable: string; path: string } | null)[] = await new Response(child.stdout).json();
+  const [first, second, ...none]: ({ executable: string; path: string } | null)[] = await new Response(child.stdout).json();
   expect(await child.exited).toBe(0);
-  expect([first?.executable, second?.executable, none]).toEqual([claude, codex, null]);
+  expect([first?.executable, second?.executable, none]).toEqual([claude, codex, [null, null]]);
   // its own folder comes first, and what its shell knows is there too
   expect(second?.path.split(delimiter)).toContain("/usr/bin");
   expect(first?.path.split(delimiter)[0]).toBe(join(home, ".local", "bin"));
