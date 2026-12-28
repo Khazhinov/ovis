@@ -439,6 +439,18 @@ runs("leaves to the person what was asked before this Ovis began, as it may be a
   expect((await next.questions.look(COLLIE))!.question).toMatchObject({ about: '/a\n+ {\nquery: "q"' });
 });
 
+runs("takes no yes for such things from a card of before another choice at the shield", async () => {
+  const { program, collie, talk, first } = there(), such = (request: string, question: string) => talk.answer(COLLIE, { request, question, options: ["such"], text: null });
+  mkdirSync(program.home, { recursive: true });
+  await talk.allow(COLLIE, { request: "1", allows: "ask", turn: await turnOf(collie) });
+  program.says({ type: "system", subtype: "init", session_id: "one" }, program.asks("a", "Bash", { command: "mkdir -p pages" }));
+  await until(async () => (await first()).such !== undefined);
+  const old = await first();
+  await talk.allow(COLLIE, { request: "2", allows: "ask", turn: await turnOf(collie) });
+  expect(await such("late", old.id)).toMatchObject({ result: "gone", now: { command: "mkdir -p pages" } });
+  expect(await such("now", (await first()).id)).toMatchObject({ result: "delivered" });
+});
+
 runs("writes an answer that waits anew where another choice was made since", async () => {
   const { program, collie, talk, first } = there(), allow = async (allows: "small" | "all") => talk.allow(COLLIE, { request: allows, allows, turn: await turnOf(collie) });
   program.says({ type: "system", subtype: "init", session_id: "one" });

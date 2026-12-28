@@ -17,7 +17,7 @@ export const TRIED: Readonly<Record<string, readonly string[]>> = {
   "cargo run": ["cargo run", "cargo run --release"],
   "cargo test": ["cargo test", "cargo test --all"],
   "cargo tree": ["cargo tree"],
-  "chmod +x": ["chmod u+x script.js"],
+  "chmod u+x": ["chmod u+x script.js"],
   "deno fmt": ["deno fmt"],
   "deno fmt --check": ["deno fmt --check"],
   "deno lint": ["deno lint"],

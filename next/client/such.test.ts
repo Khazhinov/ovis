@@ -19,5 +19,5 @@ it("tells folders that are called the same apart, and others by their name alone
 
 it("tells a file that is run by its place in the folder", () => {
   const runs = (does: string): string => insideOf([{ of: "command", folder: "/shop", does }]);
-  expect(["node /shop/pages/make.js", "/shop/build.sh", "git commit"].map(runs)).toEqual(["node pages/make.js", "./build.sh", "git commit"].map((does) => `${WORDS.inside("/shop", does)}\n${WORDS.later}`));
+  expect(["node /shop/pages/make.js", "/shop/build.sh", "git commit", "node /shop/nested/shop/check.js"].map(runs)).toEqual(["node pages/make.js", "./build.sh", "git commit", "node nested/shop/check.js"].map((does) => `${WORDS.inside("/shop", does)}\n${WORDS.later}`));
 });

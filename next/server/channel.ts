@@ -255,10 +255,12 @@ export class Channel {
   #turned(): Pick<z.infer<typeof Kept>, "turn" | "such"> { const turn = this.turn + 1; return { turn, such: this.#known.such?.filter((one) => one.turn === this.turn).map((one) => ({ ...one, turn })) }; }
   #suchIn({ tool, input }: Ask): readonly Such[] | null { return suchOf(tool, input, this.home, this.#closed); }
   /** What is to be allowed for all such things to go by themselves from now on; null where that is not offered. */
-  offers(ask: Ask): readonly Such[] | null { const such = this.session === null ? null : this.#suchIn(ask); return such && such.length + this.such.length <= MOST_SUCH ? such : null; }
+  offers(ask: Ask): readonly Such[] | null { const such = this.session === null ? null : this.#suchIn(ask); return such && this.#with(such).length <= MOST_SUCH ? such : null; }
+  /** What is allowed already, and what of these is not. */
+  #with(such: readonly Such[]): Such[] { return [...this.such, ...such.filter((one) => !this.such.some((other) => same(one, other)))]; }
   /** Allows `such`, as it stood on the card of this one, for the rest of the conversation, also what it asks beside that already. False where it is not offered any more, or cannot be written down. */
   gives(ask: Ask, such: readonly Such[]): boolean {
-    if (!this.#asks.includes(ask) || such.length === 0 || such.length + this.such.length > MOST_SUCH || this.session === null || !this.#surely({ such: this.#held([...this.such, ...such.filter((one) => !this.such.some((other) => same(one, other)))]) })) return false;
+    if (!this.#asks.includes(ask) || such.length === 0 || this.#with(such).length > MOST_SUCH || this.session === null || !this.#surely({ such: this.#held(this.#with(such)) })) return false;
     for (const other of this.#asks) if (other !== ask) this.#let(other);
     this.#tell("state");
     return true;

@@ -9,7 +9,7 @@ export const WORDS = {
 }[language];
 
 /** What a program is to do; a file that it runs is told by its place in the folder. */
-const doesOf = ({ does = "", folder }: Such): string => does.replaceAll(`${folder}/`, does.startsWith(folder) ? "./" : "");
+const doesOf = ({ does = "", folder }: Such): string => does.replace(`${folder}/`, () => does.startsWith(folder) ? "./" : "");
 /** What is allowed with these, each folder by itself, as a person reads it before they allow it. */
 export function insideOf(all: readonly Such[]): string {
   const within = all.filter(({ of }) => of === "files" || of === "command"), folders = [...new Set(within.map(({ folder }) => folder))];

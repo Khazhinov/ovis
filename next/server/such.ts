@@ -71,7 +71,7 @@ function whole(folder: string): string {
 }
 /** What agents, git and shells go by: with it one would be told otherwise what to do. */
 const GUIDES = /(?:^|\/)(?:\.[^/]+|(?:AGENTS|CLAUDE|ABOUT|GEMINI)\.md)(?:\/|$)/i;
-const isGuide = (path: string): boolean => GUIDES.test(path.replace(/(?:^|\/)\.{1,2}(?=\/|$)/g, "").replace(/^\/+/, "")) && !/(?:^|\/)\.(?:gitignore|gitattributes|editorconfig|prettierrc|nvmrc)$/.test(path);
+const isGuide = (path: string): boolean => GUIDES.test(path.replace(/(?:^|\/)\.{1,2}(?=\/|$)/g, "").replace(/^\/+/, "")) && !/(?:^|\/)\.(?:gitignore|editorconfig)$/.test(path);
 /** What says which program a later command runs, or brings: to change it is asked about each time, by a command and by its own tool. */
 const isRunBy = (path: string): boolean => /(?:^|\/)(?:node_modules(?:\/|$)|(?:package|deno|turbo|nx|project|composer|biome|bunfig|lerna|rush)\.(?:jsonc?|toml)|[^/]*[.-]lock(?:b|\.\w+)?|npm-shrinkwrap\.json|pnpm-(?:lock|workspace)\.yaml|[jt]sconfig[^/]*|[^/]*\.config\.[^/]+|(?:gnu)?makefile[^/]*|(?:just|task|rake|gem|docker|container|proc|jenkins|brew|vagrant|cake|earth)file[^/]*|(?:docker-)?compose[^/]*\.ya?ml|cmakelists\.txt|build\.rs|cargo\.toml|go\.(?:mod|sum|work)|pyproject\.toml|(?:conftest|setup|noxfile|tasks|fabfile|sitecustomize|usercustomize|__init__|__main__)\.py|(?:setup|tox|pytest|mypy)\.(?:cfg|ini)|(?:ruff|rustfmt|clippy)\.toml|requirements[^/]*\.txt|pom\.xml|(?:mvnw|gradlew)[^/]*|gradle(?:\/|$)|mix\.exs|package\.swift|pubspec\.yaml|[^/]*\.(?:sh|bash|zsh|fish|ps1|bat|cmd|mk|cmake|gradle|kts|sln|csproj|fsproj|props|targets|pth|gemspec|service))$/i.test(path) || /(?:^|\/)(?:node_modules|gradle)\//i.test(path);
 /** So much of a place as is to be looked at: from the repository on, as that itself may lie anywhere. Where there is none all of it counts, or a folder of packages would be one of work. */
@@ -156,7 +156,7 @@ const GIT: Table = {
   add: "-A|--all|-u|-v|--", commit: "-m|-am|-a|--message|-q|--quiet|--amend|--no-edit|--allow-empty", branch: "-a|-r|-v|-vv|--all|--list|--show-current", switch: "-c|--create", checkout: "-b", restore: "--staged|--", stash: "-m|-u|--include-untracked", tag: "-l|--list|-a|-m",
   fetch: "", pull: "", merge: "--no-ff|--ff-only|--no-edit", "cherry-pick": "", revert: "--no-edit", rebase: "", mv: "", rm: "--",
   status: "-s|-sb|-b|-u|--short|--branch|--porcelain(?:=v[12])?|--untracked-files=\\w+", "ls-files": "-[mdocs]+|--others|--exclude-standard|--modified|--cached|--deleted", "rev-parse": "--short(?:=\\d+)?|--abbrev-ref|--show-toplevel|--verify|--is-inside-work-tree|--show-prefix|-q", "merge-base": "--is-ancestor", describe: "--tags|--always|--abbrev=\\d+", shortlog: "-[sne]+",
-  log: "-\\d+|-n|-n\\d+|--(?:oneline|stat|shortstat|numstat|name-only|name-status|graph|all|decorate|no-decorate|merges|no-merges|reverse|first-parent|follow|(?:max-count|since|until|after|before|author|grep|date|format|pretty)=[^]*)|--", "rev-list": "--count|--all|--max-count=\\d+", "ls-tree": "-r|--name-only", "check-ignore": "-[vq]+", worktree: "--porcelain",
+  log: "-\\d+|-n|-n\\d+|--(?:oneline|stat|shortstat|numstat|name-only|name-status|graph|all|decorate|no-decorate|merges|no-merges|reverse|first-parent|follow|(?:max-count|since|until|after|before|author|date|format|pretty)=[^]*)|--", "rev-list": "--count|--all|--max-count=\\d+", "ls-tree": "-r|--name-only", "check-ignore": "-[vq]+", worktree: "--porcelain",
   // without one of these they print what is in the files, also of times before, where a key may have been
   diff: "--stat|--shortstat|--numstat|--name-only|--name-status|--cached|--staged|--quiet|--", show: "--stat|--shortstat|--numstat|--name-only|--name-status|--oneline|--",
 };
@@ -190,7 +190,8 @@ function gitDoes([, first, ...rest]: readonly Word[], folder: string, root: stri
     // from just there, and just that
     case "fetch": case "pull": return names.length <= 2 && !isPlace && names.every((name) => /^[\w][\w./-]*$/.test(name)) ? ["git", verb, ...names].join(" ") : null;
     case "mv": return names.length === 2 && !names.some((name) => isSet(resolve(folder, name), root) || isFolder(resolve(folder, name))) ? "git mv" : null;
-    case "rm": return names.length === 1 && !isSet(resolve(folder, names[0]!), root) && !isFolder(resolve(folder, names[0]!)) ? "git rm" : null;
+    // by its signs git itself finds more than one
+    case "rm": return names.length === 1 && !/[*?[\]\\]/.test(names[0]!) && !isSet(resolve(folder, names[0]!), root) && !isFolder(resolve(folder, names[0]!)) ? "git rm" : null;
     default: return `git ${verb}`;
   }
 }
@@ -198,12 +199,12 @@ function gitDoes([, first, ...rest]: readonly Word[], folder: string, root: stri
 /** What one command does, in the words of `Such`; null where it is asked about each time. */
 function doesOf([first, ...rest]: readonly Word[], folder: string, root: string, isClosed: Closed): string | null {
   const program = first?.text ?? "", args = rest.map(({ text }) => text);
-  if (!rest.every((word) => staysIn(word, folder) && !isClosed(resolve(folder, word.text))) || args.some((arg) => arg.includes(":") && !/^\w[\w:-]*$/.test(arg)) || rest.flatMap(readings).some((one) => !/\s/.test(one) && isGuide(from(resolve(folder, one), root)))) return null;
+  if (!rest.every((word) => staysIn(word, folder) && !isClosed(resolve(folder, word.text))) || args.some((arg) => (arg.includes(":") && !/^\w[\w:-]*$/.test(arg)) || /* what a program makes several names of may be `..` then */ /[{}()[\]]/.test(arg)) || rest.flatMap(readings).some((one) => !/\s/.test(one) && isGuide(from(resolve(folder, one), root)))) return null;
   const options = args.filter((arg) => arg.startsWith("-")), plain = args.filter((arg) => !arg.startsWith("-"));
   /** A file of the folder that is run: which one, by its whole place, as another folder may have one that is called so. */
   const file = (text: string): string | null => { const place = placeIn(text, folder); return /[./]/.test(text) && place !== null && isIn(place, root) && isThere(place) && !isFolder(place) && !isClosed(place) && !isGuide(from(place, root)) && !isSent(text) ? place : null; };
   if (program.includes("/")) { const own = file(program); return options.length > 0 || plain.some(isSent) ? null : own; }
-  if (program === "chmod") return args.length === 2 && /^[ugoa]*\+[rx]+$/.test(args[0]!) && !isFolder(resolve(folder, args[1]!)) ? "chmod +x" : null;
+  if (program === "chmod") return args.length === 2 && /^[ugoa]*\+x$/.test(args[0]!) && !isFolder(resolve(folder, args[1]!)) ? `chmod ${args[0]}` : null;
   if (program === "rm") return args.length === 1 && options.length === 0 && !isSet(resolve(folder, args[0]!), root) && resolve(folder, args[0]!) !== root && !isFolder(resolve(folder, args[0]!)) ? "rm" : null;
   if (TASKS.has(program)) return plain.length === 0 || !options.every((option) => /^(?:-j\d*|--parallel|--no-daemon|--offline|--quiet|-q)$/.test(option)) || plain.some((task) => !/^[\w:.-]+$/.test(task) || isSent(task)) ? null : [program, ...plain.toSorted()].join(" ");
   const [verb = "", ...others] = args, inner = (from: number): string | null => { const does = Object.hasOwn(PROGRAMS, args[from] ?? "") && !Object.hasOwn(PROGRAMS[args[from]!]!, "run") || args[from] === "vitest" ? doesOf(rest.slice(from), folder, root, isClosed) : null; return does && [program, ...args.slice(0, from), does].join(" "); };
