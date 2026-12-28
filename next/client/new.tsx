@@ -187,11 +187,11 @@ function Form({ place, pcs, pc, own, workspace, link, earlier, tree: wants, setT
   const [naming, setNaming] = useState<Naming>(null), making = useRef<AbortController>(null);
   /** Whoever goes elsewhere meanwhile, or thinks better of it, is not led into it. */
   const unname = (then: (naming: Naming) => Naming): void => { making.current?.abort(); setNaming(then); };
-  const { agents = null } = useAnswer<Agents>(pc, anew ? "/v1/agents?fresh=1" : "/v1/agents") ?? {}, [planned, setPlanned] = useState(() => draftOf(begun) ?? newTree()), [picked, pickAgent] = useState(() => writtenIn(begun)?.agent ?? planned.agent ?? recall(AGENT) ?? recall(AGENT_BEFORE) ?? "");
+  const { agents = null } = useAnswer<Agents>(pc, anew ? "/v1/agents?fresh=1" : "/v1/agents") ?? {}, [planned, setPlanned] = useState(() => draftOf(begun) ?? newTree()), [picked, pickAgent] = useState(() => writtenIn(begun)?.agent ?? planned.agent ?? null), [last] = useState(() => recall(AGENT) ?? recall(AGENT_BEFORE));
   const [name, setName] = useState(() => writtenIn(begun)?.name ?? ""), [may, setMay] = useState(() => writtenIn(begun)?.may ?? null);
   const [first, setFirst] = useState(() => writtenIn(begun)?.first ?? ""), [how, setHow] = useState<NonNullable<Written["how"]>>(() => writtenIn(begun)?.how ?? { agent: "" });
-  // the one that was started last may not be on this PC, and then it is a plain terminal, as in today's Ovis; null until that is known
-  const agent = picked === "" ? "" : agents === null ? null : agents.some(({ id }) => id === picked) ? picked : "";
+  // where nobody chose here it is the one that was started last, or the first that this PC has, and a plain terminal where there is none. Nobody stands in for one that was chosen here, as by a link, and is not on this PC; null until that is known
+  const whom = picked ?? last, agent = whom === "" ? "" : agents === null ? null : agents.some(({ id }) => id === whom) ? whom : picked === null ? agents[0]?.id ?? "" : "";
   // `maybe`: what nobody answered for. It is begun once more only as it was, and by somebody who was told
   const [state, setState] = useState<{ sending?: true; /** What is done just now, where that takes several. */ step?: string; pane?: string; /** Not every PC tells at once that an agent runs there. */ agent?: boolean; /** The start that what was typed since is for. */ as?: string | undefined; failed?: string; /** The pane that stands open though nothing was started in it: once more would make a second one. */ open?: string | undefined; /** The count its id is of. */ run?: string | undefined; /** What that was made for. */ made?: Change; maybe?: Change }>({});
   /** What was begun here before may have been: whoever begins now is told so first, also in a form that was opened anew. */
@@ -250,7 +250,7 @@ function Form({ place, pcs, pc, own, workspace, link, earlier, tree: wants, setT
   const tree = git === null && (workspace || from || meant !== null) ? wants : null;
   const plan = (tree: Tree): void => { keepDraft(begun, tree); setPlanned(tree); };
   /** What was chosen is chosen for this agent, whichever is started elsewhere meanwhile. */
-  const pin = (): void => plan({ ...planned, agent: agent ?? picked });
+  const pin = (): void => plan({ ...planned, agent: picked ?? (agent || undefined) });
   /** The end of a long path says where one is. A browser goes back to its beginning once somebody has left the field. */
   const path = useRef<HTMLInputElement>(null), showEnd = (): void => { requestAnimationFrame(() => { const field = path.current; if (field && field !== document.activeElement) field.scrollLeft = field.scrollWidth; }); };
   useEffect(showEnd, [folder, tree]);

@@ -194,7 +194,7 @@ export const NEW_WAYS: Ways = {
     pc.gone("question:q1");
     const choice = page.getByRole("combobox", { name: "Agent", exact: true });
     await open("/new/checkout");
-    await until(async () => (await choice.innerText()).trim() === "Shell");
+    await does(page, "Claude Code");
     // as when the agents come right then, between the two signs that a browser gives of one press
     await choice.evaluate((choice) => { choice.addEventListener("pointerdown", () => { for (const words of choice.children) words.replaceWith(words.cloneNode(true)); }, { once: true }); });
     await choice.click();
@@ -719,14 +719,14 @@ export const NEW_WAYS: Ways = {
     // what it is called without one
     equal(await name.getAttribute("placeholder"), "Tab 4");
     await name.fill("refunds");
-    const before = await agent(page).textContent();
+    await does(page, "Claude Code");
     await tap(agent(page));
     await tap(page.getByRole("option", { name: "Add another agent…" }));
     await until(() => path(page) === "/settings/agents");
     await gone(name);
     await page.goBack();
     await until(async () => path(page) === "/new/checkout" && await name.inputValue() === "refunds");
-    equal(await agent(page).textContent(), before);
+    await does(page, "Claude Code");
     equal(pc.layouts.length, 0);
   } },
 

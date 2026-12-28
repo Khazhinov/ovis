@@ -112,8 +112,8 @@ export const InstallTile = (given: ComponentProps<typeof InstallButton>) => <div
   <InstallButton {...given} />
 </div>;
 
-/** The terminal that the PC opened for `agent`, also for another window: the last tab that it named so (apps/host/panes/agent-catalog-install.ts). */
-const terminalOf = ({ entities }: PcView, { name }: AgentCatalogRow): string | undefined => [...entities.values()].flatMap((one) => one.kind === "tab" && one.name === `Install ${name}` ? panesIn(one.shape) : []).at(-1);
+/** The terminal that the PC opened for `agent`, also for another window: in the last tab that it named so, or the last workspace, where there was none for that (apps/host/panes/agent-catalog-install.ts). */
+const terminalOf = ({ entities }: PcView, { name }: AgentCatalogRow): string | undefined => [...entities.values()].flatMap((one) => one.kind === "tab" && one.name === `Install ${name}` ? panesIn(one.shape) : one.kind === "workspace" && one.name === `Install ${name}` ? one.panes : []).at(-1);
 /** Why they did not come, for each that somebody tried, and where to look. */
 export const NotInstalled = ({ pc, agents, of, w }: Given & { agents: readonly AgentCatalogRow[]; of: (agent: string) => Install | undefined }) => agents.map((agent) => {
   const on = of(agent.id);

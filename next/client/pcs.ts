@@ -174,6 +174,17 @@ export function besideOf(was: PcView, now: PcView, pane: string): string | undef
   const left = [...tabs.slice(at), ...tabs.slice(0, at).reverse(), newer].map((panes) => panes.filter((id) => paneOf(now, id)));
   return lastOf(now.address, left.find((panes) => panes.length > 0) ?? []);
 }
+/** What the PC calls the tab it opens for an agent's own installer, or the workspace, where there was none for that (apps/host/panes/agent-catalog-install.ts). */
+const INSTALLS = /^Install ./;
+/** A terminal that is there for an installer alone is nobody's work, until an agent runs in it or somebody puts another terminal beside it. */
+export function isInstaller(pc: PcView, workspace: Workspace, pane: Pane): boolean {
+  if (pane.agent) return false;
+  const tab = tabOf(pc, pane);
+  return (tab && INSTALLS.test(tab.name ?? "") ? panesIn(tab.shape) : INSTALLS.test(workspace.name) ? workspace.panes : []).length === 1;
+}
+/** What is open on a PC for somebody to go on with. */
+const openOn = (pc: PcView): Pane[] => workspacesOf(pc).flatMap((workspace) => panesOf(pc, workspace).filter((pane) => !isInstaller(pc, workspace, pane)));
+export const isBare = (pc: PcView): boolean => openOn(pc).length === 0;
 /** The face that the pane was left with, where it is the last one that this device showed: a link may have named another than it would open with by itself, and that is nobody's choice for the days to come. */
 const leftWith = (pc: PcView, pane: string): string | undefined => { const last = recall(LAST), chat = linkTo(pc, pane, "").slice(HOME.length); return last === chat || last === `${chat}/chat` ? "" : last === `${chat}/terminal` ? "terminal" : undefined; };
 /** Where a window goes that was not told where: to the pane that was looked at last on this device, of those there are; where these screens are new to it, to the one today's showed last; else to the first agent of its own PC, or its first terminal. `waits`: wait for a PC that is still connecting instead of skipping to an earlier one. `guesses`: false for whoever has a list to choose from where nothing was looked at yet. */
@@ -182,7 +193,7 @@ export function lastLooked(pcs: readonly PcView[], waits = true, guesses = true)
   const page = ownOf(pcs), shown = shownOf(pcs), on = shown.filter((pc) => !isAway(pcs, pc) || (pc.connection === "lost" && page.connection === "live"));
   // on app.ovis.sh somebody chose this PC: a pane of another one is not to stand in its place
   const held = !SERVED ? [page] : on.length > 0 ? on : shown;
-  const all = held.flatMap((pc) => workspacesOf(pc).flatMap((workspace) => panesOf(pc, workspace)).map((pane) => ({ pc, pane }))), own = all.filter(({ pc }) => pc === page);
+  const all = held.flatMap((pc) => openOn(pc).map((pane) => ({ pc, pane }))), own = all.filter(({ pc }) => pc === page);
   for (const key of viewed()) {
     const found = all.find(({ pc, pane }) => key === `${pc.address}|${pane.id}`);
     if (found) return linkTo(found.pc, found.pane.id, leftWith(found.pc, found.pane.id));

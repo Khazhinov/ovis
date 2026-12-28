@@ -5,7 +5,7 @@ import type { PcView } from "./pc.ts";
 // it belongs to a browser: what it reads of one while it loads
 Object.assign(globalThis, { matchMedia: globalThis.matchMedia ?? (() => ({ matches: false })), localStorage: globalThis.localStorage ?? { getItem: () => null, setItem: () => {}, removeItem: () => {} }, location: globalThis.location ?? new URL("http://localhost/next/"), innerWidth: 1280 });
 Object.defineProperty(navigator, "language", { value: "en", configurable: true });
-const { besideOf, inNeed, Pcs, waitingAfter } = await import("./pcs.ts");
+const { besideOf, inNeed, isBare, lastLooked, Pcs, waitingAfter } = await import("./pcs.ts");
 await (await import("./words.ts")).learn();
 
 /** Each workspace with its tabs, and each tab with its panes side by side: `{ shop: ["a b", "c"] }`. An agent runs in each. */
@@ -30,6 +30,22 @@ it("leads from a pane that ended to the one beside it, else to the next tab, els
   // one that has come since, where none of those is left
   expect(beside("a", { shop: ["new"], other: ["x"] })).toBe("new");
   expect(beside("a", { other: ["x"] })).toBeUndefined();
+});
+
+it("goes to no terminal that is there for an installer alone: a PC with nothing else has nothing open", () => {
+  const plain = { agent: null }, goes = (of: PcView): [bare: boolean, to: string | undefined] => [isBare(of), lastLooked([of], false)?.match(/pane\/([^/]+)/)?.[1]];
+  const named = (of: PcView, tab: string, name: string): PcView => ({ ...of, entities: new Map([...of.entities].map(([key, one]) => [key, key === `tab:${tab}` ? { ...one, name } as Entity : one])) });
+  expect(goes(pc("", null, {}))).toEqual([true, undefined]);
+  // in a workspace of its own on a new PC, and else in a tab of the first one
+  expect(goes(pc("", null, { "Install Claude Code": ["a"] }, { a: plain }))).toEqual([true, undefined]);
+  expect(goes(named(pc("", null, { shop: ["a", "b"] }, { a: plain, b: plain }), "shop:0", "Install Codex"))).toEqual([false, "b"]);
+  // it is somebody's place once an agent runs in it, or another terminal stands beside it or in another tab of the same workspace
+  expect(goes(pc("", null, { "Install Claude Code": ["a"] }))).toEqual([false, "a"]);
+  expect(goes(pc("", null, { "Install Claude Code": ["a b"] }, { a: plain, b: plain }))).toEqual([false, "a"]);
+  expect(goes(pc("", null, { "Install Claude Code": ["a", "b"] }, { a: plain, b: plain }))).toEqual([false, "a"]);
+  expect(goes(named(pc("", null, { shop: ["a b"] }, { a: plain, b: plain }), "shop:0", "Install Codex"))).toEqual([false, "a"]);
+  // and a folder may be called so
+  expect(goes(pc("", null, { Installer: ["a"] }, { a: plain }))).toEqual([false, "a"]);
 });
 
 it("goes round the agents that wait from where somebody is, and past those that nobody is to answer", () => {
