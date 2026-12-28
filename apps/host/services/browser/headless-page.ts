@@ -192,7 +192,8 @@ async function startBrowser(chrome: string | null, shared: string, mac: boolean,
   }
   let said = "";
   child.stderr?.setEncoding("utf8");
-  child.stderr?.on("data", (chunk: string) => { said = (said + chunk).slice(-4_000); });
+  // why it cannot start stands first; at length where in itself that was follows
+  child.stderr?.on("data", (chunk: string) => { said = (said + chunk).slice(0, 4_000); });
   const saidAll = new Promise<void>((resolve) => { if (child.stderr) child.stderr.once("end", () => resolve()); else resolve(); });
   const cdp = overPipe(output as Writable, input as Readable);
   const exits = new Set<() => void>();
@@ -246,7 +247,7 @@ async function startBrowser(chrome: string | null, shared: string, mac: boolean,
       // ended (clearLock): the lock on the profile is that browser's. Without the code a lock there says nothing: one
       // a browser of this PC left behind gives way to the next start, and is still there if that start failed first
       const theirs = code === PROFILE_IN_USE ? linkIn(profile, PROFILE_LOCK) : null;
-      throw new Error(theirs === null ? "the browser ended as it started" : `another browser has the agent profile (its lock ${join(profile, PROFILE_LOCK)} reads ${theirs})`);
+      throw new Error(theirs === null ? `the browser ended as it started. It said: ${said.trim().slice(0, 500)}` : `another browser has the agent profile (its lock ${join(profile, PROFILE_LOCK)} reads ${theirs})`);
     }
     // each by itself: one that it does not take keeps out no other
     await Promise.all(cookies.map((cookie) => cdp.call("Storage.setCookies", { cookies: [cookie] }).catch(() => undefined)));
