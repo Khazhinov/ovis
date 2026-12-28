@@ -4,6 +4,7 @@ import * as z from "zod/mini";
 import type { Written } from "../agents/agent.ts";
 import { Allows, type Status } from "../protocol/v1.ts";
 import { goesAlone } from "./allows.ts";
+import { look } from "./collie-looks.ts";
 import { HAND_ON, Handed, TOOL } from "./hands.ts";
 import { writePrivate } from "./private.ts";
 import type { Runtime } from "./runtime.ts";
@@ -183,6 +184,8 @@ export class Channel {
   }
 
   get #closed(): readonly string[] { return [...this.#own, ...this.#others?.now().flatMap(bothOf) ?? []]; }
+  /** What is closed to it right now, when Ovis reads for it: every home but its own. */
+  #shutNow(): readonly string[] { return this.#others ? [...this.#closed, ...bothOf(this.#others.homes)].filter((path) => path !== this.home && !this.home.startsWith(`${path}/`)) : this.#closed; }
   /** What the program itself is told to read nowhere: the homes of the others too, also of those that are made while it works. */
   get #shut(): readonly string[] { return [...this.#closed, ...this.#strange]; }
   get #strange(): readonly string[] { return this.#others ? strangers(this.#others.homes, this.home) : []; }
@@ -814,6 +817,12 @@ sh -c 'echo $$ > "$D/pid"; exec ${id} "$@"' ${id} ${args} <> "$D/in" 2> "$D/err"
       // nobody waits for it any more once it has gone in
       if (await this.#put(this.#voice.tells(call, text, isError), 0) !== "none") this.#keep({ called: { ...this.#known.called, [request]: { text: "" } } });
     };
+    // what only looks needs no yes, and is no harm twice
+    if (this.program.looks?.includes(tool ?? "")) {
+      const [text, isError] = await look(tool!, input, this.#shutNow()).then((text) => [text, false] as const, (error: unknown) => [error instanceof Error ? error.message : String(error), true] as const);
+      if (this.#known.run === run) await this.#put(this.#voice.tells(call, text, isError), 0);
+      return;
+    }
     if (before) return before.text ? words(before.text, before.isError) : undefined;
     // begun by an Ovis that ended in the middle of it
     if (before === null) return this.#serving.has(request) ? undefined : words("Ovis was started again in the middle of this, and it may have begun or not. Ask the person to look in Work before you hand it on once more.", true);

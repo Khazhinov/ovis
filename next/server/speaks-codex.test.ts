@@ -1,4 +1,6 @@
 import { afterEach, expect, it } from "bun:test";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { Channel } from "./channel.ts";
 import { collieFolder, runtimeFor } from "./collie.fixture.ts";
 import { CODEX_SPEAKS, toolsIn } from "./speaks-codex.ts";
@@ -11,6 +13,7 @@ const on = (method: string, params: object, threadId = "t1") => ({ method, param
 it("counts every tool that a model is offered, wherever Codex writes it", () => {
   expect(toolsIn({ tools: [{ type: "function", name: "apply_patch" }, { type: "web_search" }, { type: "namespace", name: "message_user", tools: [{ name: "request_user_input" }] }], input: [{ type: "message" }, { type: "additional_tools", tools: [{ type: "namespace", name: "functions", tools: [{ name: "exec" }] }, { type: "namespace", name: "collaboration", tools: [{ name: "spawn_agent" }] }] }] }))
     .toEqual(["apply_patch", "web_search", "message_user/request_user_input", "exec", "collaboration/spawn_agent"]);
+  expect(toolsIn({ tools: [{ name: "read" }], input: [{ tools: [{ name: "functions", tools: [{ name: "read" }] }] }] })).toEqual(["read", "read", "read twice"]);
 });
 
 it("finds what may not be there by what a request to the model says, and takes one that nobody can read for no empty list", async () => {
@@ -104,3 +107,18 @@ runs("begins one anew whose Ovis ended at any step before its tools were counted
   // it reads the lines of the start again and says nothing of it once more
   expect(await program.hears(1)).toMatchObject([{ method: "turn/start", params: { threadId: "t1", input: [{ text: "Go on" }] } }]);
 }, 30_000);
+
+runs("reads for it what is not closed, without a question, and tells that to the call alone", async () => {
+  const { program, anew } = codex(), channel = anew(), menu = join(program.home, "menu.md"), state = join(program.folder, "session.json");
+  expect(await channel.say("Read the menu")).toBe("all");
+  await program.hears(1);
+  writeFileSync(menu, "Soup\n");
+  const call = (id: number, path: string, threadId = "t1") => ({ id, ...on("item/tool/call", { turnId: "u1", callId: `c${id}`, tool: "read", arguments: { path } }, threadId) });
+  program.says(on("turn/started", { turn: { id: "u1" } }), call(0, menu), call(1, state), call(2, menu, "t2"));
+  const told = await program.hears(4), by = (id: number) => told.find((line) => line.id === id);
+  expect(by(0)).toEqual({ id: 0, result: { success: true, contentItems: [{ type: "inputText", text: "1\tSoup" }] } });
+  expect(by(1)).toMatchObject({ result: { success: false } });
+  // one of another thread is no call of its own, and ends the turn
+  expect(by(2)).toMatchObject({ error: {} });
+  expect([channel.asks, channel.status]).toEqual([[], "working"]);
+}, 20_000);

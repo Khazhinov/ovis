@@ -42,6 +42,8 @@ export interface Speaks {
   readonly signedIn: string;
   /** What it is started with, as the shell reads it: `$D` is `folder`, that of this start, which has `files` in it. `closed`: what it reads nowhere, a pattern each. */
   start(closed: readonly string[], session: string | null, folder: string): { files: Readonly<Record<string, string>>; with: string; /** What the shell does first. */ before?: string; /** What the voice of this start is to say of it. */ told?: object; /** Which tools it has that it may not have: nothing goes to it before that is known. */ counts?: { found: Promise<string[]>; end: () => void } };
+  /** Which of ./collie-looks.ts it is given, as it has no such tools of its own. */
+  readonly looks?: readonly string[];
   /** Whether its tools are counted as it starts: one that began while Ovis ended is begun anew then. */
   readonly isCounted: boolean;
   /** Whether one was started with all of these closed. `read`: what is in a file of its start. */

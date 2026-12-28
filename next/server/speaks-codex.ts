@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import * as z from "zod/mini";
+import { LOOKS } from "./collie-looks.ts";
 import { aboutFile } from "./speaks-claude.ts";
 import { type Heard, quoted, type Speaks, type Voice } from "./speaks.ts";
 
@@ -13,20 +14,26 @@ You are Collie, who helps the owner of this PC in Ovis. They write to you from a
 
 - Answer in the language they write in, in plain words, and briefly.
 - What you want to know of them you ask in your answer, in words. You have no other way to ask.
+- You may read by yourself, with read, list and search, wherever it is not closed to you. Give whole paths. More you cannot do: say so where somebody wants it.
+- Where keys and passwords lie (~/.ssh, .env and the like) you read nothing. Look for no way around that.
 `;
 /** It asks the person with this one: it is told to do that in words. */
 const ASKS = "message_user/request_user_input", ASKS_BY = "item/tool/requestUserInput";
-const PROFILE = "collie", LOOKS = "ovis_looks";
+const PROFILE = "collie", COUNTS = "ovis_looks";
+/** What Ovis gives it, in the words of `app-server`. Both threads have them, so that a tool of its own that is called the same is counted as one too many. */
+const TOOLS = LOOKS.map((tool) => ({ type: "function", ...tool }));
 
 /** What of a request to a model says which tools it has: they stand in two places. */
 const Offered = z.object({ tools: z.optional(z.array(z.unknown())), input: z.optional(z.array(z.object({ tools: z.optional(z.array(z.unknown())) }))) });
 const Tool = z.object({ type: z.optional(z.string()), name: z.optional(z.string()), tools: z.optional(z.array(z.object({ name: z.optional(z.string()) }))) });
 export function toolsIn(request: unknown): string[] {
   const { tools = [], input = [] } = Offered.parse(request);
-  return [...tools, ...input.flatMap((one) => one.tools ?? [])].flatMap((one) => {
+  const all = [...tools, ...input.flatMap((one) => one.tools ?? [])].flatMap((one) => {
     const { type = "?", name, tools: its } = Tool.parse(one);
     return its ? its.map((tool) => `${name}/${tool.name}`) : [name ?? type];
   }).map((name) => name.replace(/^functions\//, ""));
+  // two of one name: nobody knows which of them would be called
+  return [...all, ...all.filter((name, at) => all.indexOf(name) !== at).map((name) => `${name} twice`)];
 }
 
 const Id = z.union([z.string(), z.number()]);
@@ -34,7 +41,7 @@ const Line = z.object({
   id: z.optional(Id), method: z.optional(z.string()), error: z.optional(z.object({ message: z.string() })),
   result: z.optional(z.object({ thread: z.optional(z.object({ id: z.string() })), turn: z.optional(z.object({ id: z.string() })), model: z.optional(z.string()), approvalPolicy: z.optional(z.unknown()), sandbox: z.optional(z.object({ type: z.string(), networkAccess: z.optional(z.boolean()) })), activePermissionProfile: z.nullish(z.object({ id: z.string() })), config: z.optional(z.object({ mcp_servers: z.nullish(z.record(z.string(), z.unknown())) })) })),
   params: z.optional(z.object({
-    threadId: z.optional(z.string()), itemId: z.optional(z.string()), delta: z.optional(z.unknown()), turn: z.optional(z.object({ id: z.string() })), item: z.optional(z.object({ type: z.string(), id: z.string() })),
+    threadId: z.optional(z.string()), turnId: z.optional(z.string()), itemId: z.optional(z.string()), delta: z.optional(z.unknown()), turn: z.optional(z.object({ id: z.string() })), item: z.optional(z.object({ type: z.string(), id: z.string() })),
     callId: z.optional(z.string()), tool: z.optional(z.string()), arguments: z.optional(z.unknown()), error: z.optional(z.object({ codexErrorInfo: z.optional(z.unknown()) })),
   })),
 });
@@ -74,7 +81,7 @@ class CodexVoice implements Voice {
     this.#stops = undefined;
     return this.stops(id).map((line) => ({ is: "wants", line }));
   }
-  // it has nothing of its own to ask for, and no tool of Ovis's yet
+  // it has nothing of its own to ask for, and what Ovis gives it so far asks for nothing
   answers(id: string): object { return no(JSON.parse(id) as string | number); }
   tells({ call }: { call: string | number }, text: string, isError: boolean): object { return { id: call, result: { success: !isError, contentItems: [{ type: "inputText", text }] } }; }
 
@@ -83,6 +90,7 @@ class CodexVoice implements Voice {
     try { said = Line.parse(JSON.parse(line)); } catch { return ovis(line); }
     const { id, method, result, error, params } = said, { thread, look } = this.#known;
     if (method === undefined) return typeof id === "string" ? this.#answered(id, result, error?.message) : [];
+    if (id !== undefined && method === "item/tool/call" && params?.threadId === thread && params.turnId === this.#known.turn && params.callId && params.tool) return [{ is: "calls", call: { request: `${params.turnId} ${params.callId}`, call: id, use: undefined, tool: params.tool, input: params.arguments } }];
     // what the other thread does is nobody's to hear, but nothing that is asked stays without an answer
     if (id !== undefined) return [{ is: "wants", line: no(id) }, ...method === ASKS_BY || this.#known.turn === undefined ? [] : this.stops(`no ${id}`).map((line): Heard => ({ is: "wants", line }))];
     if (params?.threadId === undefined || params.threadId !== thread || thread === look) return [];
@@ -108,7 +116,7 @@ class CodexVoice implements Voice {
       const { session, home, told } = this.#starts, mcp_servers = Object.fromEntries(Object.keys(result?.config?.mcp_servers ?? {}).map((name) => [name, { enabled: false }]));
       this.#starts.told = { ...told, mcp_servers };
       const its = { cwd: home, config: this.#starts.told, approvalPolicy: "untrusted", permissions: PROFILE };
-      return [{ is: "wants", line: session === null ? ask(`thread ${of}`, "thread/start", its) : ask(`thread ${of}`, "thread/resume", { ...its, threadId: session, excludeTurns: true }) }];
+      return [{ is: "wants", line: session === null ? ask(`thread ${of}`, "thread/start", { ...its, dynamicTools: TOOLS }) : ask(`thread ${of}`, "thread/resume", { ...its, threadId: session, excludeTurns: true }) }];
     }
     if (what === "thread") {
       const its = result?.thread?.id, { approvalPolicy, sandbox, activePermissionProfile, model } = result ?? {};
@@ -116,7 +124,7 @@ class CodexVoice implements Voice {
       if (!its || !model || approvalPolicy !== "untrusted" || sandbox?.type !== "readOnly" || sandbox.networkAccess !== false || activePermissionProfile?.id !== PROFILE) return [{ is: "why", why: "other_rules" }];
       this.#known = { ...this.#known, hello: of, thread: its };
       if (!this.#starts) return [];
-      return [{ is: "wants", line: ask(`look ${of}`, "thread/start", { ephemeral: true, model, modelProvider: LOOKS, config: this.#starts.told, approvalPolicy: "untrusted", permissions: PROFILE, baseInstructions: LOOK, developerInstructions: LOOK }) }];
+      return [{ is: "wants", line: ask(`look ${of}`, "thread/start", { ephemeral: true, model, modelProvider: COUNTS, dynamicTools: TOOLS, config: this.#starts.told, approvalPolicy: "untrusted", permissions: PROFILE, baseInstructions: LOOK, developerInstructions: LOOK }) }];
     }
     if (what === "look" && result?.thread) {
       this.#known = { ...this.#known, look: result.thread.id };
@@ -147,13 +155,13 @@ function counts(may: readonly string[]): { port: number; found: Promise<string[]
 
 /** Codex, by its `app-server` with lines of JSON both ways. */
 export const CODEX_SPEAKS: Speaks = {
-  id: "codex", places: ["$HOME/.local/bin"], signedIn: "codex login status", reads: ["AGENTS.md", "AGENTS.override.md", "ABOUT.md", "MEMORY.md", ".codex", ".agents"], readsIn: ".", isCounted: true,
+  id: "codex", places: ["$HOME/.local/bin"], signedIn: "codex login status", reads: ["AGENTS.md", "AGENTS.override.md", "ABOUT.md", "MEMORY.md", ".codex", ".agents"], readsIn: ".", isCounted: true, looks: TOOLS.map(({ name }) => name),
   start(_closed, _session, folder) {
-    const look = counts([ASKS]), told = {
+    const look = counts([ASKS, ...TOOLS.map(({ name }) => name)]), told = {
       features: Object.fromEntries(OFF.map((name) => [name, false])), web_search: "disabled", default_permissions: PROFILE, model_catalog_json: join(folder, "models.json"),
       // a second wall: had it a tool all the same, that could read nothing and run nothing. Without `:root` what is not named would be open
       permissions: { [PROFILE]: { filesystem: { ":root": "deny", ":minimal": "read" } } },
-      model_providers: { [LOOKS]: { name: LOOKS, base_url: `http://127.0.0.1:${look.port}/v1`, wire_api: "responses", request_max_retries: 0, stream_max_retries: 0 } },
+      model_providers: { [COUNTS]: { name: COUNTS, base_url: `http://127.0.0.1:${look.port}/v1`, wire_api: "responses", request_max_retries: 0, stream_max_retries: 0 } },
     };
     return {
       files: {}, before: `codex debug models 2> /dev/null | sed ${BARE.map(([from, to]) => `-e ${quoted(`s/${from}/${to}/g`)}`).join(" ")} > "$D/models.json"`,
