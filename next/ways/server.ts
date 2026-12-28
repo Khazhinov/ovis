@@ -1,13 +1,14 @@
 import { join, normalize } from "node:path";
 import { FIRST } from "../protocol/first.ts";
 import { pickSharedSettings, preferencesConflict, projectNextSettings, UPDATE_HEADER } from "../protocol/preferences.ts";
+import type { MovePlanResponse } from "../protocol/runtime-move.ts";
 import { statuslineRefusal, type AgentCatalogResponse, type AgentModelsResponse, type AgentSkillsChange, type AgentSkillsResponse, type AgentTabStarted, type IntegrationsResponse, type RuntimeHealth, type RuntimeName, type StatuslineState } from "../protocol/settings-agents.ts";
 import type { Counts, Updates } from "../protocol/updates.ts";
 import type { Hub, UsageAccount, UsageReport } from "../protocol/usage.ts";
 import { panesIn } from "../protocol/shape.ts";
 import { NO_CONNECTION, PAGE_HOST, PAGE_POLICY } from "../protocol/page.ts";
 import { Find, type Found, type Lined, Lines } from "../protocol/old-lines.ts";
-import { Again, type Agents, type AgentUpdate, type AgentUpdates, type AlertKey, Answer, type AsideAnswer, type AsideQuestion, type Begun, Change, type Cuts, type Changed, type Changes, type Chat, type Commands, type Conversations, type Counting, type Detail, type Entity, type Entry, type Event, type Failure, type Finds, type Folder, type HeldPages, isSaid, keyOf, Late, Later, limitIn, type Load, Look, Message, type ModelChange, type Models, Mute, type NamedFiles, type Notices, type Pane, type Pc, type Pin, type Piece, PinChange, type Question, type Receipt, RunAgentUpdate, type Runs, type Shape, type Tab, type Task, Told, type Work, type Workspace, type Worktrees, type Writing, type Viewing as OfView } from "../protocol/v1.ts";
+import { Again, type Agents, type AgentUpdate, type AgentUpdates, type AlertKey, Answer, type AsideAnswer, type AsideQuestion, type Begun, Change, type Cuts, type Changed, type Changes, type Chat, type Commands, type Conversations, type Counting, type Detail, type Entity, type Entry, type Event, type Failure, type Finds, type Folder, type HeldPages, isSaid, keyOf, Late, LockChange, Later, limitIn, type Load, Look, Message, type ModelChange, type Models, Mute, type NamedFiles, type Notices, type Pane, type Pc, type Pin, type Piece, PinChange, type Question, type Receipt, RunAgentUpdate, type Runs, type Shape, type Tab, type Task, Told, type Work, type Workspace, type Worktrees, type Writing, type Viewing as OfView } from "../protocol/v1.ts";
 import { type Browsing, ScriptedBrowser } from "./browser.ts";
 import { ScriptedTerminal, type Viewing } from "./terminal.ts";
 import { accessOf, createDevicesState, handleDevicesApi } from "./server-devices.ts";
@@ -117,7 +118,9 @@ export class ScriptedPc {
   /** Panes that it knows to be locked, though its list has not told of it. */
   readonly guards = new Set<string>();
   /** Its list tells of a new lock only once the way puts it there. */
-  pinsLate = false;
+  locksLate = false;
+  /** What it was asked to lock, and to let go of. */
+  readonly lockings: LockChange[] = [];
   preferences403 = false;
   readonly preferencesPut: Record<string, unknown>[] = [];
   readonly preferencesPuts: { settings: Record<string, unknown>; expected_revision?: number | undefined }[] = [];
@@ -181,8 +184,13 @@ export class ScriptedPc {
   statuslineFail = false;
   runtimeHealth: RuntimeHealth | null = null;
   /** Whether it can go to herdr-core with its terminals. Until it knows it answers 503, and null is a PC that knows of no such thing. */
-  runtimeMove: { available: boolean } | "fails" | null = null;
+  runtimeMove: MovePlanResponse | "fails" | null = null;
+  /** What was asked of the move to herdr-core, and what comes of it: an answer, or the reason why not. */
+  readonly moveAsked: [what: string, body: unknown][] = [];
+  onMove: (what: string, body: unknown) => object | string | undefined = () => undefined;
   moveAsks = 0;
+  /** What it says of the move comes only after this. */
+  moveWaits: Promise<void> | null = null;
   runtimeSwitchRefusal: { status: number; code: string; message: string } | null = null;
   readonly runtimeSwitches: RuntimeName[] = [];
   readonly dev = createDevicesState();
@@ -215,6 +223,8 @@ export class ScriptedPc {
   watch = false;
   /** Off: every request ends without an answer. */
   off = false;
+  /** It cannot read a chat now: how often it has said so, and null where it can. */
+  chatsLost: number | null = null;
   /** The files of its page that it has no more, as after an update. */
   lacks: RegExp | null = null;
   /** The fonts somebody put on it for its devices, each by its family, and what was asked of them. */
@@ -468,6 +478,13 @@ export class ScriptedPc {
       this.put({ ...now, pins: on ? others.toSpliced(at, 0, pin) : others });
       return before === undefined ? new Response(null, { status: 204 }) : Response.json({ placed: true });
     }
+    if (path === "/v1/lock") {
+      const { pane, on } = LockChange.parse(await request.json());
+      this.lockings.push({ pane, on });
+      if (on) this.guards.add(pane); else this.guards.delete(pane);
+      if (!this.locksLate) this.change(pane, { locked: on || undefined });
+      return new Response(null, { status: 204 });
+    }
     if (path === "/v1/mute") {
       const { pane, pc = "", on } = Mute.parse(await request.json());
       behind.get(pc)!.change(pane, { quiet: on || undefined });
@@ -505,6 +522,7 @@ export class ScriptedPc {
     if (!what) return new Response(null, { status: 404 });
     const pane = decodeURIComponent(id!);
     if (this.delayMs) await Bun.sleep(this.delayMs);
+    if (what === "chat" && this.chatsLost !== null) { this.chatsLost += 1; return new Response(null, { status: 503 }); }
     const picture = entry && /^.+\/(\d+)$/.exec(entry) && this.pictures.get(entry);
     if (picture) return new Response(Uint8Array.from(atob(picture), (c) => c.charCodeAt(0)), { headers: { "content-type": "image/png" } });
     if (what === "chat" && entry === "search") {
@@ -622,6 +640,7 @@ export class ScriptedPc {
     }
     if (pathname === "/api/usage") return pcs().get("")!.accountsUnread ? new Response(null, { status: 503 }) : Response.json(pcs().get("")!.usage);
     if (pathname === "/api/usage/accounts") return await pcs().get("")!.accounts(request);
+    if (pathname.startsWith("/api/cliproxy/")) return await pcs().get("")!.signInThere(request, pathname.slice("/api/cliproxy/".length), searchParams.get("state"));
     if (pathname === "/api/cliproxy") return await pcs().get("")!.throughHub(request);
     if (pathname.startsWith("/api/usage/login")) return await pcs().get("")!.login(request, pathname.slice("/api/usage/login".length));
     const [installs, onPc = ""] = /^\/api\/(?:machines\/([^/]+)\/)?agent-catalog\/install$/.exec(pathname) ?? [];
@@ -659,7 +678,7 @@ export class ScriptedPc {
       }
       return target.integrationsFail ? Response.json({ error: { code: "failed", message: "integrations failed" } }, { status: target.integrationsFail === 404 ? 404 : 503 }) : Response.json(target.integrations satisfies IntegrationsResponse);
     }
-    const [, apiPc, apiPath] = /^(?:\/pc\/([^/]+))?(\/api\/(?:preferences|telemetry|updates(?:\/(?:check|install))?|herdr\/update|access(?:\/tailscale\/(?:serve|open))?|agent-catalog|integrations|agent-skills|agents\/models|usage\/statusline|health|runtime\/move|runtime))$/.exec(pathname) ?? [];
+    const [, apiPc, apiPath] = /^(?:\/pc\/([^/]+))?(\/api\/(?:preferences|telemetry|updates(?:\/(?:check|install))?|herdr\/update|access(?:\/tailscale\/(?:serve|open))?|agent-catalog|integrations|agent-skills|agents\/models|usage\/statusline|health|runtime\/move(?:\/(?:stop|stop-all|end-previous|reopen|install))?|runtime))$/.exec(pathname) ?? [];
     if (apiPath) {
       const target = pcs().get(apiPc ?? "");
       if (!target || (target.off && !target.old)) return new Response(null, { status: 502 });
@@ -726,8 +745,16 @@ export class ScriptedPc {
         target.statusline = { ...target.statusline, installed: (body as { enabled: boolean }).enabled };
         return Response.json(target.statusline satisfies StatuslineState);
       }
+      if (apiPath.startsWith("/api/runtime/move") && target.runtimeMove && request.method !== "GET") {
+        if (request.headers.get(UPDATE_HEADER) !== "1") return Response.json({ error: { code: "forbidden", message: "not from this app's own page" } }, { status: 403 });
+        const what = `${request.method} ${apiPath.slice("/api/runtime/move".length)}`.trim(), body: unknown = await request.json().catch(() => null);
+        target.moveAsked.push([what, body]);
+        const came = target.onMove(what, body);
+        return typeof came === "string" ? Response.json({ error: { code: "refused", message: came } }, { status: 409 }) : Response.json(came ?? {}, { status: 202 });
+      }
       if (apiPath === "/api/runtime/move" && target.runtimeMove) {
         target.moveAsks++;
+        await target.moveWaits;
         return target.runtimeMove === "fails" ? Response.json({ error: { code: "failed", message: "the PC did not look" } }, { status: 503 }) : Response.json(target.runtimeMove);
       }
       if (apiPath === "/api/health") {
@@ -773,7 +800,10 @@ export class ScriptedPc {
         const entity = target.entities.get("pc") as Pc | undefined;
         if (entity) {
           const showUsage = target.preferences["showUsage"];
-          target.put({ ...entity, settings: projectNextSettings(target.preferences), ...typeof showUsage === "boolean" && { usage: showUsage } });
+          // as an older PC tells them, which keeps the locks with its settings
+          const { agentLocks, lockedAgents } = target.preferences, locks = agentLocks === true && Array.isArray(lockedAgents) ? lockedAgents : [];
+          const pins = entity.locks ? undefined : entity.pins?.map(({ pc, kind, id }) => ({ ...pc !== undefined && { pc }, kind, id, ...pc === undefined && kind === "pane" && locks.includes(`local:${id}`) && { locked: true } }));
+          target.put({ ...entity, ...pins && { pins }, settings: projectNextSettings(target.preferences), ...typeof showUsage === "boolean" && { usage: showUsage } });
         }
         return Response.json({ revision: target.preferencesRev, settings: target.preferences });
       }
@@ -941,7 +971,9 @@ export class ScriptedPc {
       this.onAnswer(open, answer);
     } else if (what === "message") {
       if (open) return { request, result: "refused", why: "question" };
-      const message = Message.parse(body), into = message.conversation === null && !this.unread.has(pane) ? this.chats.get(pane) : undefined;
+      const message = Message.parse(body), { run } = this.entities.get("pc") as Pc;
+      if (message.run !== undefined && run !== undefined && message.run !== run) return { request, result: "refused", why: "conversation" };
+      const into = message.conversation === null && !this.unread.has(pane) ? this.chats.get(pane) : undefined;
       if (message.conversation && message.conversation !== this.#conversationOf(pane)) return { request, result: "refused", why: "conversation" };
       const place = into && { conversation: this.#conversationOf(pane), after: into.at(-1)?.id ?? null };
       if (this.viewing.has(pane)) return { request, result: "refused", why: "no_input" };
@@ -1068,10 +1100,10 @@ export function serve(pcs: () => ReadonlyMap<string, ScriptedPc>, dist: string, 
     async fetch(request, server) {
       const { pathname, search, searchParams } = new URL(request.url);
       pcs().get("")!.came.push(pathname + search);
-      const [, other, path] = /^(?:\/pc\/([^/]+))?(\/v1\/.*)$/.exec(pathname) ?? [];
+      const { other, path, looksAt, what } = destination(pathname);
       // whoever is out gets in to none of the PCs behind this one either, by no way
       if (path && pcs().get("")!.dev.signedOut && !pcs().get("")!.off) return Response.json({ error: { code: "token_required", message: "Sign in to use this PC" } }, { status: 401 });
-      const [, looksAt, what] = /^\/v1\/panes\/([^/]+)\/(terminal|browser)$/.exec(path ?? "") ?? [], pc = looksAt && pcs().get(other ?? ""), pane = decodeURIComponent(looksAt ?? "");
+      const pc = looksAt && pcs().get(other ?? ""), pane = decodeURIComponent(looksAt ?? "");
       if (pc) return !pc.off && server.upgrade(request, { data: { ...what === "browser" ? { browser: pc.browser(pane) } : { terminal: pc.terminal(pane) }, query: searchParams } }) ? undefined : new Response(null, { status: 502 });
       // an Ovis from before these screens answers with its page whatever it does not know
       if (pathname === "/" && pcs().get("")!.old) return new Response("<!doctype html><title>Ovis</title>The earlier screens", { headers: { "content-type": "text/html" } });
@@ -1083,197 +1115,6 @@ export function serve(pcs: () => ReadonlyMap<string, ScriptedPc>, dist: string, 
       if (pcs().get("")!.off && !pcs().get("")!.old) return new Response(null, { status: 502 });
       const api = await ScriptedPc.api(request, pcs);
       if (api) return api;
-      if (pathname === "/api/devices/joins/seen") {
-        const own = pcs().get("")!, { event_id: seen } = await request.json() as { event_id: string };
-        own.notices = { ...own.notices, devices: own.notices.devices.filter(({ id }) => id !== seen) };
-        return Response.json({ seen: true });
-      }
-      const [, updated] = /^\/api\/machines\/([^/]+)\/update$/.exec(pathname) ?? [], asked = ["x-herdr-machine", "x-herdr-update"].every((name) => request.headers.get(name) === "1");
-      if (updated) { pcs().get(updated)!.updates += asked ? 1 : 0; return new Response(null, { status: asked ? 202 : 403 }); }
-      const [, kept] = /^\/api\/machines\/([^/]+)$/.exec(pathname) ?? [];
-      if (pathname.startsWith("/api/machines/") && request.method !== "GET" && request.headers.get("x-herdr-machine") !== "1") return Response.json({ error: { code: "invalid_machine_request", message: "Use PC controls from this app" } }, { status: 403 });
-      if (kept && kept !== "address") {
-        const own = pcs().get("")!;
-        if (request.headers.get("x-herdr-machine") !== "1") return Response.json({ error: { code: "invalid_machine_request", message: "Use PC controls from this app" } }, { status: 403 });
-        if (request.headers.get(UPDATE_HEADER) !== "1") return Response.json({ error: { code: "forbidden", message: "Only the owner's own signed-in or paired devices can change this PC's PCs, from this app's own page." } }, { status: 403 });
-        if (own.watch) return Response.json({ error: { code: "read_only", message: "this device can only watch" } }, { status: 403 });
-        await own.part(pathname);
-        if (own.dev.machineFail) return Response.json({ error: { code: "machine_request_failed", message: own.dev.machineFail } }, { status: 500 });
-        own.keeps.push([kept, request.method, await request.json().catch(() => null)]);
-        return Response.json({ ok: true });
-      }
-      if (/^\/api\/(?:machines\/address$|devices(?:\/|$)|relay\/|auth$|account\/status$)/.test(pathname)) await pcs().get("")!.part(pathname);
-      const devicesAnswer = await handleDevicesApi(request, pathname, searchParams, pcs());
-      if (devicesAnswer) return devicesAnswer;
-      if (pathname.startsWith("/api/fonts")) {
-        const { fonts, fontsAsked } = pcs().get("")!, family = decodeURIComponent(pathname.slice("/api/fonts/".length)).replace(/\.woff2$/, "");
-        fontsAsked.push(family);
-        await pcs().get("")!.part(pathname);
-        if (family === "") return Response.json({ fonts: [...fonts].map(([family, { size }]) => ({ file: `${family}.woff2`, family, weight: 400, style: "normal", bytes: size, version: String(size) })) });
-        return fonts.has(family) ? new Response(fonts.get(family)) : new Response(null, { status: 404 });
-      }
-      if (pathname === "/api/usage") return pcs().get("")!.accountsUnread ? new Response(null, { status: 503 }) : Response.json(pcs().get("")!.usage);
-      if (pathname === "/api/usage/accounts") return await pcs().get("")!.accounts(request);
-      if (pathname.startsWith("/api/cliproxy/")) return await pcs().get("")!.signInThere(request, pathname.slice("/api/cliproxy/".length), searchParams.get("state"));
-      if (pathname === "/api/cliproxy") return await pcs().get("")!.throughHub(request);
-      if (pathname.startsWith("/api/usage/login")) return await pcs().get("")!.login(request, pathname.slice("/api/usage/login".length));
-      const [installs, onPc = ""] = /^\/api\/(?:machines\/([^/]+)\/)?agent-catalog\/install$/.exec(pathname) ?? [];
-      if (installs !== undefined) return await pcs().get(onPc)!.install(request);
-      if (pathname === "/api/push/test") {
-        const own = pcs().get("")!, fails = own.alertTryFails;
-        own.alertsTried.push((await request.json() as { endpoint: string }).endpoint);
-        await own.part("push/test");
-        return fails ? Response.json({ error: { code: fails.code, message: fails.code } }, { status: fails.status }) : new Response(null, { status: 204 });
-      }
-      const [, gitPc = "local", gitSub] = /^\/api\/(?:machines\/([^/]+)\/)?workspace\/(git-resolve|clone)$/.exec(pathname) ?? [], ofGit = gitSub && pcs().get(gitPc === "local" ? "" : gitPc);
-      if (ofGit) {
-        const asked = await request.json() as { input: string; target_dir: string }, no = (code: string, status: number): Response => Response.json({ error: { code, message: code } }, { status });
-        if (ofGit.noGit) return no("git_unavailable", 409);
-        if (gitSub === "git-resolve") { ofGit.gitsAsked.push(asked.input); const found = ofGit.gits.get(asked.input); return found ? Response.json(found) : no("invalid_git_target", 400); }
-        ofGit.cloned.push(asked);
-        await ofGit.cloning;
-        return ofGit.noClone ? no(ofGit.noClone, 422) : Response.json({ path: asked.target_dir.replace("~", "/home/me"), cloned_via: "https" });
-      }
-      const [, pullPc = "local", pullSub] = /^\/api\/(?:machines\/([^/]+)\/)?workspace\/(prs?|pr\/log)$/.exec(pathname) ?? [], ofPulls = pullSub && pcs().get(pullPc === "local" ? "" : pullPc);
-      if (ofPulls) {
-        ofPulls.pullsAsked.push(pullSub + search);
-        const told = ofPulls.pulls.get([pullSub, searchParams.get("pr_number") ?? searchParams.get("job_id")].filter(Boolean).join(" "));
-        return told ? Response.json(told) : Response.json({ error: { code: "gh_signed_out", message: "gh on this PC is not signed in to GitHub" } }, { status: 409 });
-      }
-      const [, machId, machSub] = /^\/api\/machines\/([^/]+)\/(agent-catalog|integrations)$/.exec(pathname) ?? [];
-      if (machId && machSub) {
-        const target = pcs().get(machId === "local" ? "" : machId);
-        if (!target || target.off) return new Response(null, { status: 502 });
-        if (machSub === "agent-catalog") {
-          if (searchParams.get("recheck") === "1" && !target.watch) target.catalogRechecks++;
-          await target.part("agent-catalog");
-          if (target.catalogFail) return Response.json({ error: { code: "failed", message: "catalog failed" } }, { status: 503 });
-          return Response.json(target.catalog ?? { platform: "linux", agents: target.agents.map((a) => ({ id: a.id, name: a.name, detect: { binaries: [a.id] }, sign_in: null, install: null, no_install: null, min_version: null, state: { installed: true, binary: `/usr/local/bin/${a.id}`, on_path: true, version: "1.0.0", version_error: null, meets_min_version: true } })) } satisfies AgentCatalogResponse);
-        }
-        return target.integrationsFail ? Response.json({ error: { code: "failed", message: "integrations failed" } }, { status: target.integrationsFail === 404 ? 404 : 503 }) : Response.json(target.integrations satisfies IntegrationsResponse);
-      }
-      const [, apiPc, apiPath] = /^(?:\/pc\/([^/]+))?(\/api\/(?:preferences|telemetry|updates(?:\/(?:check|install))?|herdr\/update|access(?:\/tailscale\/(?:serve|open))?|agent-catalog|integrations|agent-skills|agents\/models|usage\/statusline|health|runtime\/move|runtime))$/.exec(pathname) ?? [];
-      if (apiPath) {
-        const target = pcs().get(apiPc ?? "");
-        if (!target || (target.off && !target.old)) return new Response(null, { status: 502 });
-        if (apiPath === "/api/updates") return Response.json({ managed: false, phase: "idle", current_version: target.unmanaged ? null : target.appVersion, latest_revision: null, latest_version: null, available: false, checked_at: null, blocked_reason: target.unmanaged ? "Start with bun run start or the herdr plugin to enable updates." : null, error: null, ...target.releases } satisfies Updates);
-        if (apiPath === "/api/updates/check" || apiPath === "/api/updates/install") {
-          // as apps/host/services/updates/update-api.ts
-          if (request.headers.get(UPDATE_HEADER) !== "1") return Response.json({ error: { code: "invalid_update_request", message: "Use the update controls from this app." } }, { status: 403 });
-          target.updateAsks.push({ path: apiPath, body: await request.json().catch(() => null) });
-          return target.updateRefusal ? Response.json({ error: target.updateRefusal }, { status: 409 }) : Response.json({ accepted: true }, { status: 202 });
-        }
-        const access = (): object => ({ port: 7317, platform: target.platform, tailscale: { state: target.tailscale, dns_name: null, serving_url: target.servingUrl, serve_command: target.servingUrl ? null : target.serveCommand, serve_url: null } });
-        if (apiPath === "/api/access") return Response.json(access());
-        if (apiPath.startsWith("/api/access/tailscale/")) {
-          if (request.headers.get("x-herdr-machine") !== "1") return Response.json({ error: { code: "invalid_origin", message: "Use controls from this app" } }, { status: 403 });
-          const what = apiPath.slice("/api/access/tailscale/".length);
-          target.tailscaleAsks.push(what);
-          if (what === "open") return target.platform === "linux" ? Response.json({ error: { code: "tailscale_app_unavailable", message: "This PC has no Tailscale app to open." } }, { status: 409 }) : new Response(null, { status: 204 });
-          if (target.serveRefusal) return Response.json({ error: { ...target.serveRefusal, message: "Tailscale did not serve Ovis here." } }, { status: 409 });
-          target.servingUrl = "https://workstation.tail1234.ts.net";
-          return Response.json(access());
-        }
-        if (apiPath === "/api/herdr/update") {
-          if (request.method === "POST") {
-            if (request.headers.get(UPDATE_HEADER) !== "1") return Response.json({ error: { code: "invalid_update_request", message: "Use the update controls from this app." } }, { status: 403 });
-            target.herdrUpdate = { phase: "updating", output: null };
-            return Response.json({ accepted: true }, { status: 202 });
-          }
-          return Response.json({ supported: target.herdrUpdate !== null, server_version: "0.9.5", binary_version: "0.9.5", stale: false, finished_at: null, ...target.herdrUpdate ?? { phase: "idle", output: null } });
-        }
-        if (apiPath === "/api/agent-catalog") {
-          if (searchParams.get("recheck") === "1" && !target.watch) target.catalogRechecks++;
-          await target.part("agent-catalog");
-          if (target.catalogFail) return Response.json({ error: { code: "failed", message: "catalog failed" } }, { status: 503 });
-          return Response.json(target.catalog ?? { platform: "linux", agents: target.agents.map((a) => ({ id: a.id, name: a.name, detect: { binaries: [a.id] }, sign_in: null, install: null, no_install: null, min_version: null, state: { installed: true, binary: `/usr/local/bin/${a.id}`, on_path: true, version: "1.0.0", version_error: null, meets_min_version: true } })) } satisfies AgentCatalogResponse);
-        }
-        if (apiPath === "/api/integrations") return target.integrationsFail ? Response.json({ error: { code: "failed", message: "integrations failed" } }, { status: target.integrationsFail === 404 ? 404 : 503 }) : Response.json(target.integrations satisfies IntegrationsResponse);
-        if (apiPath === "/api/agent-skills") {
-          if (request.method === "GET") return Response.json(target.skills satisfies AgentSkillsResponse);
-          if (target.watch) { target.forbidden += 1; return Response.json({ error: { code: "read_only", message: "this device can only watch" } }, { status: 403 }); }
-          if (target.skillsFail) return Response.json({ error: { code: "agent_skills_unwritable", message: "skills unwritable" } }, { status: 500 });
-          const body = await request.json().catch(() => null) as Partial<AgentSkillsChange> | null;
-          if (body?.action !== "install" && body?.action !== "remove") return Response.json({ error: { code: "invalid_action", message: "action is install or remove" } }, { status: 400 });
-          target.skillsActions.push(body.action);
-          target.skills = { ...target.skills, removed: body.action === "remove", outdated: false, skills: target.skills.skills.map((s) => ({ ...s, copies: s.copies.map((c) => c.state === "customized" ? c : body.action === "install" ? { ...c, state: "installed" as const, version: target.skills.app_version } : { ...c, state: "missing" as const, version: null }) })) };
-          return Response.json(target.skills satisfies AgentSkillsResponse);
-        }
-        if (apiPath === "/api/agents/models") {
-          if (target.watch) { target.forbidden += 1; return Response.json({ error: { code: "read_only", message: "this device can only watch" } }, { status: 403 }); }
-          const agent = searchParams.get("agent");
-          if (!agent) return Response.json({ error: { code: "missing_agent", message: "agent query parameter is required" } }, { status: 400 });
-          const found = target.agentModels.get(agent);
-          if (!found) return Response.json({ error: { code: "no_model_list", message: "This agent has no model list available." } }, { status: 404 });
-          if (found === "not_installed") return Response.json({ error: { code: "agent_not_installed", message: "This agent is not installed on this PC." } }, { status: 404 });
-          if (found === "fails") return Response.json({ error: { code: "failed", message: "the agent did not answer" } }, { status: 503 });
-          if (found === "signed_out") return Response.json({ error: { code: "agent_signed_out", message: "This agent asks for a sign-in before it lists its models." } }, { status: 404 });
-          return Response.json(found satisfies AgentModelsResponse);
-        }
-        if (apiPath === "/api/usage/statusline") {
-          if (request.method === "GET") return Response.json(target.statusline satisfies StatuslineState);
-          if (target.watch) { target.forbidden += 1; return Response.json({ error: { code: "read_only", message: "this device can only watch" } }, { status: 403 }); }
-          const body: unknown = await request.json().catch(() => null), refusal = statuslineRefusal(request.method, body);
-          if (refusal) return Response.json({ error: { code: refusal.code, message: refusal.message } }, { status: refusal.status });
-          if (target.statuslineFail) return Response.json({ error: { code: "statusline_failed", message: "Could not change Claude's status line" } }, { status: 409 });
-          target.statusline = { ...target.statusline, installed: (body as { enabled: boolean }).enabled };
-          return Response.json(target.statusline satisfies StatuslineState);
-        }
-        if (apiPath === "/api/runtime/move" && target.runtimeMove) {
-          target.moveAsks++;
-          return target.runtimeMove === "fails" ? Response.json({ error: { code: "failed", message: "the PC did not look" } }, { status: 503 }) : Response.json(target.runtimeMove);
-        }
-        if (apiPath === "/api/health") {
-          const pcEntity = target.entities.get("pc") as Pc | undefined, rt = (pcEntity?.runtime === "herdr-core" ? "herdr-core" : "herdr") as RuntimeName;
-          const health: RuntimeHealth = target.runtimeHealth ?? { runtime: rt, herdr: { version: pcEntity?.version ?? "0.9.3", ...(rt === "herdr-core" ? { runtime: "herdr-core" as const } : {}) } };
-          // as apps/host/routes/health-routes.ts: only an owner who drives the PC is told herdr_runtime and herdr_core, and nobody who asks for less
-          const { owner, told } = accessOf(target), bridge = searchParams.get("scope") === "bridge";
-          return Response.json({ ...told, version: target.appVersion, runtime: health.runtime, ...!bridge && { herdr: health.herdr }, ...!bridge && owner && { herdr_core: health.herdr_core, herdr_runtime: health.herdr_runtime } }, { headers: { "cache-control": "no-store" } });
-        }
-        if (apiPath === "/api/runtime") {
-          if (request.headers.get(UPDATE_HEADER) !== "1") return Response.json({ error: { code: "forbidden", message: "a runtime switch must come from this app's own page" } }, { status: 403 });
-          if (target.watch) { target.forbidden += 1; return Response.json({ error: { code: "forbidden", message: "only a device that drives this PC can switch its runtime" } }, { status: 403 }); }
-          if (target.runtimeSwitchRefusal) return Response.json({ error: { code: target.runtimeSwitchRefusal.code, message: target.runtimeSwitchRefusal.message } }, { status: target.runtimeSwitchRefusal.status });
-          const body = await request.json().catch(() => null) as { runtime?: unknown } | null;
-          if (body?.runtime !== "herdr" && body?.runtime !== "herdr-core") return Response.json({ error: { code: "invalid_runtime", message: "send herdr or herdr-core" } }, { status: 400 });
-          target.runtimeSwitches.push(body.runtime);
-          return Response.json({ accepted: true }, { status: 202 });
-        }
-        if (apiPath === "/api/telemetry") {
-          if (request.method === "POST") {
-            if (request.headers.get(UPDATE_HEADER) !== "1") return Response.json({ error: { code: "invalid_telemetry_request", message: "Use the controls from this app." } }, { status: 403 });
-            const change = await request.json().catch(() => null) as { enabled?: unknown } | null;
-            target.telemetryReadings.push(change);
-            if (typeof change?.enabled === "boolean") target.telemetryEnabled = change.enabled;
-          } else if (target.countsUnread) return new Response(null, { status: 503 });
-          const runtime = (target.entities.get("pc") as Pc | undefined)?.runtime ?? "herdr";
-          return Response.json({ enabled: target.telemetryEnabled, blocked_by_env: target.countsBlocked, notice_seen: true, next: null, settings_list: target.telemetryList, counts_generation: 1, active: { runtime }, counts: target.countsSent } satisfies Counts & Record<string, unknown>);
-        }
-        if (request.method === "GET") return Response.json({ revision: target.preferencesRev, settings: target.preferences });
-        if (request.method === "PUT") {
-          await target.part(apiPath);
-          if (target.watch || target.preferences403) return Response.json({ error: { code: "read_only", message: "this device can only watch" } }, { status: 403 });
-          if (target.preferencesFail) return Response.json({ error: { code: "preferences_unwritable", message: "save failed" } }, { status: 500 });
-          const body = await request.json() as { settings?: Record<string, unknown>; expected_revision?: number };
-          const filtered = pickSharedSettings(body.settings ?? {});
-          if (body.expected_revision !== undefined && body.expected_revision !== target.preferencesRev) {
-            return Response.json(preferencesConflict({ revision: target.preferencesRev, settings: target.preferences }), { status: 409 });
-          }
-          target.preferencesRev++;
-          target.preferences = { ...target.preferences, ...filtered };
-          target.preferencesPut.push(filtered);
-          target.preferencesPuts.push({ settings: filtered, expected_revision: body.expected_revision });
-          const entity = target.entities.get("pc") as Pc | undefined;
-          if (entity) {
-            const showUsage = target.preferences["showUsage"];
-            // as apps/host/services/next-pins.ts tells them
-            const { agentLocks, lockedAgents } = target.preferences, locks = agentLocks === true && Array.isArray(lockedAgents) ? lockedAgents : [];
-            const pins = target.pinsLate ? undefined : entity.pins?.map(({ pc, kind, id }) => ({ ...pc !== undefined && { pc }, kind, id, ...pc === undefined && kind === "pane" && locks.includes(`local:${id}`) && { locked: true } }));
-            target.put({ ...entity, ...pins && { pins }, settings: projectNextSettings(target.preferences), ...typeof showUsage === "boolean" && { usage: showUsage } });
-          }
-          return Response.json({ revision: target.preferencesRev, settings: target.preferences });
-        }
-      }
       const file = Bun.file(join(dist, normalize(pathname)));
       if (pathname.startsWith("/next/assets/")) {
         const pc = pcs().get("")!;
