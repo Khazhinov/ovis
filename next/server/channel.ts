@@ -10,7 +10,7 @@ import { writes } from "./collie-writes.ts";
 import { HAND_ON, Handed, TOOL } from "./hands.ts";
 import { writePrivate } from "./private.ts";
 import type { Runtime } from "./runtime.ts";
-import { isAllowed, same, suchOf } from "./such.ts";
+import { inItsFolder, isAllowed, same, suchOf } from "./such.ts";
 import { type Ask, Asked, type Call, type Missing, quoted, type Reply, type Speaks, USUAL_PLACES, type Voice } from "./speaks.ts";
 import { speaksOf } from "./speaks-all.ts";
 import { CLAUDE_SPEAKS } from "./speaks-claude.ts";
@@ -276,7 +276,7 @@ export class Channel {
   #goes(ask: Ask): Record<string, unknown> | null {
     const memory = join(this.home, "MEMORY.md"), isOwn = (): boolean => { try { return this.#homeNow() === this.#found && !this.#linked(); } catch { return false; } };
     // news of one agent begins no other without the person
-    return this.#isStopped || !this.#asks.includes(ask) || (ask.tool === HAND_ON && this.#known.news) ? null : goesAlone(this.allows, ask, isOwn() ? memory : null, this.#closed) ?? (this.such.length > 0 && isAllowed(this.#suchIn(ask), this.such) ? ask.input : null);
+    return this.#isStopped || !this.#asks.includes(ask) || (ask.tool === HAND_ON && this.#known.news) ? null : goesAlone(this.allows, ask, isOwn() ? memory : null, this.#closed) ?? (this.such.length > 0 && isAllowed(this.#suchIn(ask), this.such) ? typeof ask.input["command"] === "string" ? { ...ask.input, command: inItsFolder(ask.input["command"]) } : ask.input : null);
   }
   /** Says yes to it in the person's place, where they have chosen so. Where that does not reach the program they are asked after all. */
   #let(ask: Ask): void {

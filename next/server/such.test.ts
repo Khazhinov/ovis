@@ -3,7 +3,7 @@ import { linkSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TRIED, TRIED_AGAIN } from "./such.fixture.ts";
-import { isAllowed, partsOf, suchOf } from "./such.ts";
+import { inItsFolder, isAllowed, partsOf, suchOf } from "./such.ts";
 
 const made: string[] = [];
 afterEach(() => { for (const one of made.splice(0)) rmSync(one, { recursive: true, force: true }); });
@@ -21,6 +21,7 @@ function there() {
   symlinkSync("src", join(shop, "inner"));
   symlinkSync("README.md", join(shop, "same"));
   symlinkSync("pages/make.js", join(shop, "same.js"));
+  writeFileSync(join(shop, "token old.json"), "");
   // it leads to a file of the folder, and out of that once it is moved
   writeFileSync(join(shop, "note.txt"), "");
   symlinkSync("../note.txt", join(shop, "sub/link"));
@@ -65,7 +66,7 @@ runs("tells nothing of any other shape, of what is asked about each time, or of 
     // what a program makes more of by itself, a search through what was, rights to read, and settings that name programs
     "git rm '*.md'", "git rm -- '*.md'", "git rm 'README.m?'", "git rm '[R]EADME.md'", "prettier -w '{..,src}/other/a'", "eslint --fix '{.,x}{.,y}/other'", "eslint '@(..)/other'", "prettier -w '[.][.]/other/a'", "git log --grep=x", "git log --oneline --grep=x", "chmod o+r README.md", "chmod +rx build.sh", "chmod a+r README.md", "cp README.md .prettierrc", "touch .nvmrc", "touch .gitattributes", "touch .eslintrc",
     // by a link on the way or at the end, wherever it leads; and what stands beside a change may meet other files than those it was judged by
-    "cat inner/a.ts", "cat same", "ls inner", "node same.js", "cp README.md same", "bun test inner", "git add same", "git -C inner status", "git -C README.md status", "git -C none status", "mv sub/link link && cp README.md link", "git switch next && cat notes", "git switch next && ls", ...["checkout next", "merge --ff-only next", "rebase next", "cherry-pick next", "revert --no-edit next", "pull", "stash", "stash push", "stash pop", "stash apply"].flatMap((one) => [`git ${one} && cat README.md`, `git fetch && git ${one}`, `git ${one}; git status`]),  "mkdir a && touch a/b", "touch a; cat a", "cp README.md a && bun test", "bun test && touch a", "rm README.md && ls", "git rm README.md && git commit -m x", "git mv README.md a && git add a", "echo a; touch a",
+    "cat inner/a.ts", "cat same", "ls inner", "node same.js", "cp README.md same", "bun test inner", "git add same", "git -C inner status", "git -C README.md status", "git -C none status", "mv sub/link link && cp README.md link", ...["secrets", "second", "same", "'token old.json'"].flatMap((one) => ["cat", "rm", "git rm", "git mv README.md", "chmod u+x", "chmod +x", "git add", "npx eslint", "bun test", "node", "cp README.md", "touch", "git log --", "ls", "stat", "du -s"].map((what) => `${what} ${one}`)), "git mv secrets public.txt", "git mv second a", "mv secrets public.txt", "git mv README.md credentials", "git switch next && cat notes", "git switch next && ls", ...["checkout next", "merge --ff-only next", "rebase next", "cherry-pick next", "revert --no-edit next", "pull", "stash", "stash push", "stash pop", "stash apply"].flatMap((one) => [`git ${one} && cat README.md`, `git fetch && git ${one}`, `git ${one}; git status`]),  "mkdir a && touch a/b", "touch a; cat a", "cp README.md a && bun test", "bun test && touch a", "rm README.md && ls", "git rm README.md && git commit -m x", "git mv README.md a && git add a", "echo a; touch a",
     // words of the shell that work out what they are given, and what could be worked out wherever it stands
     "test -v 'a[$(touch m)]'", "test -v a", "test -e README.md", "[ -v 'a[$(touch m)]' ]", "[ -e README.md ]", "[[ -v a ]]", "printf -v 'a[$(touch m)]' x", "printf %s x", "let a=1", "declare a=1", "typeset a=1", "read a", "eval bun", ". ./build.sh", "source ./build.sh", "unset a", "echo '$(touch m)'", "echo '`touch m`'", "echo '${a@P}'", "echo '$[1+1]'", "git commit -m '$(touch m)'", "node pages/make.js '$(touch m)'",
     // where it begins to look, behind an option without a value
@@ -159,4 +160,11 @@ runs("tells each of the commands with which somebody tried to get past it for wh
     }
   }
   expect(wrong).toEqual([]);
+});
+
+runs("runs nothing behind a cd that does not get there, and changes no other command", () => {
+  const { shop } = there(), ran = (command: string): string => { const { stdout } = Bun.spawnSync(["/bin/sh", "-c", inItsFolder(command)], { cwd: shop, stderr: "ignore" }); return stdout.toString().trim(); };
+  expect(["cd ./pages; echo a; echo b", "cd ./pages ; echo a; ", "set -e; cd ./pages; echo 'a; b;'", "cd ./pages; echo a && echo b", "cd ./pages && echo a; echo b"].map(ran)).toEqual(["a\nb", "a", "a; b;", "a\nb", "a\nb"]);
+  expect(["cd ./none; echo a; echo b", "cd ./none; echo a;", "set -u; cd ./none; echo a"].map(ran)).toEqual(["", "", ""]);
+  for (const command of ["cd ./pages && bun test", "bun test; echo cd", "bun test", "cd ./pages", "echo $(boom); cd ./pages; x"]) expect(inItsFolder(command)).toBe(command);
 });

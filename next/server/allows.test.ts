@@ -74,7 +74,7 @@ it("does all without a question where the person wants it so, but what names a p
 });
 
 /** One list for both who judge a name: Ovis for a command, and the patterns that Claude's own tools go by. */
-const KEYS = [".secret", ".token", ".tokens", ".my_token", ".myToken", ".db-password", ".db_password_old", ".token-old", ".oauth2", "secrets.json", "credentials.yml", "creds.json", "token.txt", "tokens.json", "oauth.json", "auth.toml", "vault.yml", "my-api-key.txt", "my api key.txt", "apiKey.json", "api_keys.yml", "privateKey.txt", "access-key.csv", "GITHUB_TOKEN.env", "GITHUB_TOKEN.txt", "TOKEN.json", "db_password.txt", "dbPassword.json", "passphrase.txt", "client_secret_123.json", "secret-old.txt", "accessToken.json", "accessToken.dev.json", "tokenCache.json", "access_token_cache.json", "authStore.json", "auth.config.json", "token.json.bak"];
+const KEYS = [".secret", ".token", ".tokens", ".my_token", ".myToken", ".db-password", ".db_password_old", ".token-old", ".oauth2", "secrets.json", "credentials.yml", "creds.json", "token.txt", "tokens.json", "oauth.json", "auth.toml", "vault.yml", "my-api-key.txt", "my api key.txt", "apiKey.json", "api_keys.yml", "privateKey.txt", "access-key.csv", "GITHUB_TOKEN.env", "GITHUB_TOKEN.txt", "TOKEN.json", "db_password.txt", "dbPassword.json", "passphrase.txt", "client_secret_123.json", "secret-old.txt", "accessToken.json", "accessToken.dev.json", "tokenCache.json", "access_token_cache.json", "authStore.json", "auth.config.json", "token.json.bak", "token old.json", "api key old.json", "my own token of last year.json"];
 const WORKS = ["token.ts", "auth.py", "secrets.test.ts", "oauth.md", "AuthToken.tsx", "tokenizer.json", "tokenizer_config.json", "author.json", "authors.txt", "secretary.txt", "monkey.txt", "keyboard.json", "api-keyboard.json", "known_hosts", "package.json", "passenger.csv", "README.md", "auth.example.com", "broken.json"];
 it("knows a file of keys by its name, for a command and for Claude's own tools alike, and work on a sign-in for work", () => {
   // it takes capitals and small letters for one, as tried with 2.1.358
@@ -84,12 +84,14 @@ it("knows a file of keys by its name, for a command and for Claude's own tools a
   for (const name of WORKS) expect([name, byOvis(name), byClaude(name), alone("Bash", { command: `cat /shop/${name}` }, "all")]).toEqual([name, false, false, true]);
   // one without an ending may be a folder of work, or a word in a sentence
   expect([isKeyName("/shop/secrets", true), isKeyName("secrets"), byClaude("secrets")]).toEqual([true, false, false]);
+  for (const command of ["cat 'token old.json'", 'cat "token old.json"', "cat token\\ old.json", "cat 'to'ken\\ old.json", "cat a/'token old.json'"]) expect([command, alone("Bash", { command }, "all")]).toEqual([command, false]);
+  expect([alone("Write", { file_path: "/shop/token old.json", content: "" }, "all"), alone("Write", { file_path: "/shop/notes old.json", content: "" }, "all")]).toEqual([false, true]);
   expect(["git commit -m 'mend the auth token'", "echo secrets", "node -e 'console.log(process.env.API_TOKEN, config.auth.enabled)'"].map((command) => runs(command, "all"))).toEqual([true, true, true]);
 });
 
 it("judges what is long in no time", () => {
   // each begins or goes on with what one of the patterns looks for, and ends otherwise
-  for (const text of ["service-account-", "service-account", ".env.", "secret-", "/a/..", "_history.", ".", "..", "a.", "-", "_", " ", "aA", "Token", "api key ", "a b "]) for (const end of ["", "x"]) for (const allows of ["small", "all"] as const) {
+  for (const text of ["service-account-", "service-account", ".env.", "secret-", "/a/..", "_history.", ".", "..", "a.", "-", "_", " ", "aA", "Token", "api key ", "a b ", "'\"", "\\\"", "\"\\\""]) for (const end of ["", "x"]) for (const allows of ["small", "all"] as const) {
     const command = `echo ${text.repeat(Math.ceil(16_384 / text.length))}${end}`, began = performance.now();
     alone("Bash", { command }, allows);
     alone("Write", { file_path: `/shop/${command}`, content: "" }, allows);

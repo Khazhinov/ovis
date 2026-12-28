@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, realpathSync } from "node:fs";
+import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { normalize } from "node:path";
 import type { Allows } from "../protocol/v1.ts";
@@ -46,10 +46,10 @@ export const KEY_NAMES = [
   ...[...[...ANYWHERE, ...BEHIND].map((word) => `*${word}*`), ...[...LAST, ...KINDS.flatMap((kind) => [`${kind}[._ -]key`, `${kind}[._ -]keys`])].flatMap((word) => [`*${word}`, `*${word}[._ -]*`])].flatMap((name) => KEPT.map((end) => `${name}.${end}`)),
   ...[...[...ANYWHERE, ...BEHIND].flatMap((word) => [word, `${word}s`]), ...LAST, ...KINDS.flatMap((kind) => [`${kind}[_ -]key`, `${kind}[_ -]keys`])].flatMap((word) => [`.*${word}`, `.*${word}[_ -]*`]),
 ].map((name) => `//**/${name}`);
-/** `api key.txt`: the only such words with a blank between them. */
-const APART = new RegExp(`(?:${KINDS.join("|")}) keys?\\.(?:${KEPT.join("|")})(?!\\w)`, "i");
+/** The words of a text as a shell takes them, without their quotes: a name may have a blank in it. */
+const wordsOf = (text: string): string[] => (text.match(/(?:[^\s'"\\]|\\[^]|'[^']*'|"(?:[^"\\]|\\[^])*")+/g) ?? []).map((word) => word.replace(/'([^']*)'|"((?:[^"\\]|\\[^])*)"|\\([^])/g, (_, plain?: string, quoted?: string, one = "") => plain ?? quoted?.replace(/\\([^])/g, "$1") ?? one));
 /** Whether it names one of them. */
-const isSecret = (text: string): boolean => SECRET.test(text) || APART.test(text) || text.split(/[\s'"=:;|&<>(),]+/).some((one) => isKeyName(one)) || text.split(/[/'"\n]/).some((one) => NAMES.test(one)) || text.split(/[\s/'"=:;|&<>(),]+/).some((one) => NAMES.test(one)) || (/_history/i.test(text) && text.split("/").some(isHistory));
+const isSecret = (text: string): boolean => SECRET.test(text) || (/^[~/]/.test(text) && isKeyName(text)) || wordsOf(text).some((one) => isKeyName(one)) || text.split(/[\s'"=:;|&<>(),]+/).some((one) => isKeyName(one)) || text.split(/[/'"\n]/).some((one) => NAMES.test(one)) || text.split(/[\s/'"=:;|&<>(),]+/).some((one) => NAMES.test(one)) || (/_history/i.test(text) && text.split("/").some(isHistory));
 
 /** Where the person's folders for keys lead to, as some may be links or have one on the way. */
 function elsewhere(): string[] {
@@ -137,7 +137,9 @@ export const shut = (closed: readonly string[]) => (text: string): boolean => re
 export function opens(path: string, closed: readonly string[]): string | null {
   const isClosed = shut(closed), place = placeOf(path.replace(/^~(?=\/|$)/, homedir()));
   if (place === null || isClosed(path) || isClosed(place)) return null;
-  try { return elsewhere().some((link) => place === link || place.startsWith(`${link}/`)) ? null : place; } catch { return null; }
+  try {
+    if (isKeyName(place, true) && !statSync(place).isDirectory()) return null;
+    return elsewhere().some((link) => place === link || place.startsWith(`${link}/`)) ? null : place; } catch { return null; }
 }
 
 /**
