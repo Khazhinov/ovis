@@ -646,7 +646,7 @@ sh -c 'echo $$ > "$D/pid"; exec ${id} "$@"' ${id} ${args} <> "$D/in" 2> "$D/err"
     // on a full disk the record may lack also what is whole, or the end of its line
     const line = known.lastIndexOf(10) + 1, has = (lines: Buffer): boolean => hasSaid(lines.toString(), this.#message.words, text);
     const half = { run, at: Date.now(), place: known.length, text: has(known.subarray(0, line)) ? "" : text, line: has(known.subarray(line)) ? line : undefined, stopped: this.#isStopped };
-    this.#keep({ from: { ...this.#whole, works: false, asks: [], words: this.words }, answered: [], ...session !== null && { halves: [...this.halves.slice(-4), { ...half, session }] } });
+    this.#keep({ from: { ...this.#whole, works: false, asks: [], voice: this.#voice.kept, words: this.words }, answered: [], ...session !== null && { halves: [...this.halves.slice(-4), { ...half, session }] } });
     this.#tell("words");
     this.#tell("state");
   }
