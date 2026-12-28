@@ -29,6 +29,7 @@ import { HANGS, isLeft, isNear, stopRoll, useReading } from "./scroll.ts";
 import { useSteps } from "./steps.ts";
 import { useShown } from "./task.tsx";
 import { isIn, type Line, type TurnRow } from "./turns.ts";
+import { paneStands } from "../timings.ts";
 import "../written.css";
 
 const useSearch = later(() => import("./search.tsx"));
@@ -115,7 +116,7 @@ function Late({ reader }: { reader: ChatReader }) {
 }
 
 /** The conversation of a pane. `carded` is the question that stands below on its card, whose answer the card shows. */
-export const ChatBox = memo(function ChatBox({ ref, reader, pc, pane, sent, carded, act, drafts, draftKey, front, inSight, offer }: Pick<FaceProps, "front" | "offer"> & { ref?: Ref<Shown>; reader: ChatReader; pc: OfPc; pane: Pane; /** Nothing on this page covers it. */ inSight: boolean; sent: readonly Sent[]; carded: string | undefined; act: Acts; /** null where nobody can write. */ drafts: Drafts | null; draftKey: string }) {
+export const ChatBox = memo(function ChatBox({ ref, reader, pc, pane, sent, carded, act, drafts, draftKey, front, inSight, offer, ends }: Pick<FaceProps, "front" | "offer" | "ends"> & { ref?: Ref<Shown>; reader: ChatReader; pc: OfPc; pane: Pane; /** Nothing on this page covers it. */ inSight: boolean; sent: readonly Sent[]; carded: string | undefined; act: Acts; /** null where nobody can write. */ drafts: Drafts | null; draftKey: string }) {
   useSyncExternalStore(subscribeSettings, settingsVersion);
   // what the PC said of the pane still holds for a moment after a cut
   const connected = pc.connection === "live", known = isOn(pc);
@@ -128,12 +129,19 @@ export const ChatBox = memo(function ChatBox({ ref, reader, pc, pane, sent, card
   const settled = useRef((): unknown => null), subscribe = useCallback((changed: () => void) => reader.subscribe(() => { settled.current(); changed(); }), [reader]);
   const view = useSyncExternalStore(subscribe, reader.view), has = useMemo(() => view && found(sent, view), [sent, view]);
   const conversation = view?.conversation, key = view && `${draftKey}|${conversation}`, sees = useRef(() => {}), { atEnd, onScroll, toEnd, settle, halt, onPress, toRow, isAbove: isPast, seeks, returns, under, held } = useReading(scroller, content, key, view?.round, sees), passage = usePassage();
+  useEffect(() => view ? paneStands(draftKey) : undefined, [view !== null, draftKey]);
   const wasAtEnd = useRef<{ key: string | null; atEnd: boolean }>({ key: null, atEnd: true });
   useEffect(() => {
     const moved = key !== null && wasAtEnd.current.key === key && wasAtEnd.current.atEnd !== atEnd;
     wasAtEnd.current = { key, atEnd };
     if (moved) reader.keep();
   }, [reader, key, atEnd]);
+  // not where it could not be read, nor while something of it is still on its way or being written. Where nobody knows whether more comes, it is all there is
+  useEffect(() => {
+    if (!ends || !view) return;
+    ends(() => atEnd && !returns() && reader.heard() && !reader.failed() && reader.owed() === null && (!view.writing || !!view.unsure));
+    return () => ends(null);
+  }, [ends, reader, view, atEnd, returns, failed, heard, reads]);
   useLayoutEffect(() => { settled.current = settle; }, [settle]);
   const toNewest = useCallback((): void => {
     const wasLeft = key !== null && isLeft(key) !== undefined;
