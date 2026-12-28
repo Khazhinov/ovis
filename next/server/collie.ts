@@ -217,7 +217,7 @@ export class Collies {
     // one that was made is finished, and one that was put away is ended, where an Ovis ended in the middle of that
     for (const { id, state } of list?.others ?? []) if (state !== "gone") try {
       const one = this.#make(id, others!.make(id));
-      if (state === "away") { this.#leaves(one); continue; }
+      if (state === "away") { void this.#leaves(one); continue; }
       this.#all.set(id, one);
       if (state === "made") list!.turn(id, "there");
     } catch (error) { console.error(`Ovis runs without the Collie ${id}`, error); }
