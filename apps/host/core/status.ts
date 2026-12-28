@@ -12,7 +12,7 @@ import { AgentTaskStatus } from "../panes/agent-tasks.ts";
 import { resolveAgentTasks } from "../panes/agent-task-session.ts";
 import { BackgroundWait } from "../panes/background-wait.ts";
 import { CardWaits, type Roster } from "../panes/card-waits.ts";
-import { codexOpenRollout, paneCodexHome } from "../agents/codex/codex.ts";
+import { chainComplete, codexOpenRollout, paneCodexHome } from "../agents/codex/codex.ts";
 import { ClaudeTurnEnds } from "../agents/claude/claude-turn-ends.ts";
 import { CodexTurnEnds } from "../agents/codex/codex-turn-ends.ts";
 import { onServedStatus, servedSelection, servedStatus, servedTurnEnd } from "../approvals/codex.ts";
@@ -1164,13 +1164,17 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
     /**
      * The file the conversation of what runs in the pane is in now, asked as whoever reads the conversation asks. The one that
      * the plans follow may be that of the conversation before for a while after /new or a resume. For a Codex only what it
-     * holds open: to weigh the rollouts of its folder costs as much as to read the conversation, which is done then.
+     * holds open: to weigh the rollouts of its folder costs as much as to read the conversation, which is done then. And none
+     * where a rollout that it continues is missing: that one may come while the open one stays as it is.
      */
     recordOf: async (paneId: string): Promise<string | null> => {
       const pane = roster.pane(paneId);
       if (!pane || roster.change(pane) !== null) return null;
       const inFile = async (): Promise<string | null> => (await paneTranscript(paneId, options.codexHome)).path;
-      const held = async (): Promise<string | null> => codexOpenRollout(paneId, pane.cwd, await paneCodexHome(paneId, options.codexHome));
+      const held = async (): Promise<string | null> => {
+        const home = await paneCodexHome(paneId, options.codexHome), path = await codexOpenRollout(paneId, pane.cwd, home);
+        return path !== null && chainComplete(path, home) ? path : null;
+      };
       return await new Map([["claude", inFile], ["omo", inFile], ["codex", held]]).get(pane.agent ?? "")?.() ?? null;
     },
     get cards() { return cards; },

@@ -37,6 +37,8 @@ export interface SessionPullRequestRef {
 
 const MAX_SESSION_PRS_PER_WORKSPACE = 8;
 const PANE_READ_TIMEOUT_MS = 2_500;
+/** No pane is begun later than this: the request ends after 60 s (routes/dispatch.ts), and GitHub is still to be asked then. */
+const ALL_PANES_MS = 30_000;
 /**
  * A look at a file within this long of its last change is not kept by its state: written over in that moment, a file can
  * keep its length and its times. As next/ keeps what it read of a record (next/agents/jsonl.ts).
@@ -83,6 +85,8 @@ const BARE_SHELL_PROCESSES = new Set([
   "-fish",
 ]);
 
+/** The pane at which the last ask ran out of time. */
+let notReached: string | undefined;
 const paneRefCache = new Map<string, { version: string; refs: SessionPullRequestRef[]; record?: { state: string; lookedAt: number } | undefined }>();
 
 function extractRefsFromTextNewestFirst(text: string): SessionPullRequestRef[] {
@@ -161,20 +165,21 @@ function cachePaneRefs(paneId: string, version: string, refs: SessionPullRequest
   }
 }
 
+/** What comes of it, or null where that takes too long. */
+async function inTime<T>(work: Promise<T>): Promise<T | null> {
+  const late = Promise.withResolvers<null>(), timer = setTimeout(late.resolve, PANE_READ_TIMEOUT_MS, null);
+  try { return await Promise.race([work, late.promise]); } finally { clearTimeout(timer); }
+}
+
 async function readPanePrRefs(paneId: string, readConversation: SessionConversationReader, stateOf?: SessionRecordState): Promise<SessionPullRequestRef[]> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  // one time for all that is asked of a pane
-  const late = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), PANE_READ_TIMEOUT_MS);
-  });
   try {
     // The state is taken before the read: a file that changes under the read is another one at the next look.
     const lookedAt = Date.now();
-    const now = stateOf ? await Promise.race([stateOf(paneId).catch(() => null), late]) : null;
+    const now = stateOf ? await inTime(stateOf(paneId).catch(() => null)) : null;
     const kept = paneRefCache.get(paneId);
     // What it is read from stands as it was read: none of it is read again. Every agent's page was read anew at each ask.
     if (now !== null && kept?.record?.state === now.state && kept.record.lookedAt - now.changedAt >= SETTLED_MS) return kept.refs;
-    const conversation = await Promise.race([readConversation(paneId), late]);
+    const conversation = await inTime(readConversation(paneId));
     if (!conversation) return [];
     const cached = paneRefCache.get(paneId);
     const refs = cached && cached.version === conversation.version ? cached.refs : extractPullRequestRefsFromTurns(conversation.turns, MAX_SESSION_PRS_PER_WORKSPACE);
@@ -184,8 +189,6 @@ async function readPanePrRefs(paneId: string, readConversation: SessionConversat
     return refs;
   } catch {
     return [];
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
   }
 }
 
@@ -206,18 +209,21 @@ export async function readWorkspaceSessionPrRefs(
   // A page is read in one go on the one thread. Four panes at a time put page after page with nothing between them:
   // so one pane after the other, and after each the thread is free for as long as that pane took (platform/pieces.ts
   // does so after a piece of a long file), at most PANE_REST_MS: a pane that only waited kept nobody from anything.
-  const results: SessionPullRequestRef[][] = [];
-  for (const pane of candidates) {
+  // Where the time is too short for all of them the next ask begins with the first that was not reached.
+  const results = new Map<string, SessionPullRequestRef[]>(), since = performance.now();
+  const first = Math.max(0, candidates.findIndex(({ pane_id }) => pane_id === notReached));
+  notReached = undefined;
+  for (const pane of [...candidates.slice(first), ...candidates.slice(0, first)]) {
     const began = performance.now();
-    results.push(await readPanePrRefs(pane.pane_id, readConversation, stateOf));
+    if (began - since >= ALL_PANES_MS) { notReached = pane.pane_id; break; }
+    results.set(pane.pane_id, await readPanePrRefs(pane.pane_id, readConversation, stateOf));
     const took = performance.now() - began, rested = Promise.withResolvers<void>();
     setTimeout(rested.resolve, Math.min(took, PANE_REST_MS));
     await rested.promise;
   }
 
-  for (let i = 0; i < candidates.length; i += 1) {
-    const workspaceId = candidates[i]!.workspace_id;
-    const refs = results[i] ?? [];
+  for (const { pane_id, workspace_id: workspaceId } of candidates) {
+    const refs = results.get(pane_id) ?? [];
     if (refs.length === 0) continue;
     const list = byWorkspace.get(workspaceId) ?? [];
     const seen = new Set(list.map((r) => `${r.repo.toLowerCase()}#${r.number}`));

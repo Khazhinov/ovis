@@ -73,6 +73,8 @@ describe("a status belongs to the selected conversation", () => {
     let now = "/before.jsonl";
     using _held = spyOn(codex, "codexOpenRollout").mockImplementation(async () => now);
     using _found = spyOn(transcriptPaths, "paneTranscript").mockImplementation(async () => ({ source: "claude-transcript", path: now }));
+    let isWhole = true;
+    using _whole = spyOn(codex, "chainComplete").mockImplementation(() => isWhole);
     const h = hub();
     for (const agent of ["codex", "claude", "omo"]) {
       now = "/before.jsonl";
@@ -82,6 +84,11 @@ describe("a status belongs to the selected conversation", () => {
       now = "/after-new.jsonl";
       expect([agent, await h.status.recordOf("p")]).toEqual([agent, "/after-new.jsonl"]);
     }
+    // a rollout that a Codex continues is missing yet, and may come while the open one stays as it is
+    h.herdrSays(pane("idle", "first", "codex"));
+    await h.snapshot();
+    isWhole = false;
+    expect(await h.status.recordOf("p")).toBeNull();
     h.herdrSays(pane("idle", "first", "aider"));
     await h.snapshot();
     expect(await h.status.recordOf("p")).toBeNull();

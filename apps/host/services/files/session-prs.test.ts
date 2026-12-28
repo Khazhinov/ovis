@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from "bun:test";
+import { afterAll, describe, expect, it, spyOn } from "bun:test";
 import { appendFileSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -189,6 +189,28 @@ describe("readWorkspaceSessionPrRefs", () => {
       await readWorkspaceSessionPrRefs(snapshot, read, long("one"));
     }
     expect(reads).toBe(6);
+  });
+
+  it("still reads a conversation whose record is not named in time, with the time of its own that this has", async () => {
+    const { snapshot } = panes(1);
+    // it reads a file first, as a reader does: one whose time was over before would come too late
+    const read = async () => { await Bun.file(import.meta.path).text(); return says(8); };
+    const found = await readWorkspaceSessionPrRefs(snapshot, read, () => new Promise(() => {}));
+    expect(found.get("w1")).toEqual([{ repo: "ovis-sh/ovis", number: 8 }]);
+  });
+
+  it("begins no pane once half a minute is over, tells what it has, and goes on from there at the next ask", async () => {
+    const { ids, snapshot } = panes(20), real = performance.now.bind(performance);
+    let ahead = 0;
+    using _clock = spyOn(performance, "now").mockImplementation(() => real() + ahead);
+    const begun: string[] = [];
+    const read = async (id: string) => { begun.push(id); ahead += 2_500; return says(5); };
+    const found = await readWorkspaceSessionPrRefs(snapshot, read);
+    expect(begun.splice(0)).toEqual(ids.slice(0, 12));
+    // those behind slow ones have their turn
+    await readWorkspaceSessionPrRefs(snapshot, read);
+    expect(begun).toEqual([...ids.slice(12), ...ids.slice(0, 4)]);
+    expect(found.get("w1")).toEqual([{ repo: "ovis-sh/ovis", number: 5 }]);
   });
 
   it("reads at every ask a conversation that is followed in no file", async () => {

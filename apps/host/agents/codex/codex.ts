@@ -218,7 +218,8 @@ function liveChain(path: string, home: string): HistorySegment[] {
   return historyChain(path, home);
 }
 
-function chainComplete(path: string, home: string): boolean {
+/** Whether every rollout that this one continues was found. One that is missing may come later, though this file stays as it is. */
+export function chainComplete(path: string, home: string): boolean {
   liveChain(path, home);
   return historyChains.get(path)?.complete === true;
 }
