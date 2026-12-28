@@ -303,7 +303,7 @@ export class Channel {
     if (to !== null && !(next && this.earlier.some(({ conversation }) => conversation === to))) return "conversation";
     if (to === null && !this.session) return "all";
     await this.#clear();
-    if (!this.#surely({ session: next?.conversation, record: next?.record, title: next?.title ?? undefined, back: next && true, ...this.#left(next?.conversation) })) return "failed";
+    if (!this.#surely({ session: next?.conversation, record: next?.record, title: next?.title ?? undefined, back: next && true, news: undefined, ...this.#left(next?.conversation) })) return "failed";
     this.words = null;
     this.#tell("state");
     return "all";

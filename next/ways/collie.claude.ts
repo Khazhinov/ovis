@@ -2,7 +2,6 @@ import { appendFileSync, existsSync, mkdirSync, read, readFileSync, writeSync } 
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
-import { ask as herdr } from "../server/ask.ts";
 
 /**
  * A stand-in for Claude Code as Collie starts it: `claude -p` with stream-json in and out (next/ways/collie.ts). What it says and in
@@ -54,7 +53,12 @@ const keep = (type: "user" | "assistant", message: object, more: object = {}): v
 if (isHired) {
   const work = args.at(-1) ?? "", pane_id = process.env["HERDR_PANE_ID"], socket = process.env["HERDR_SOCKET_PATH"];
   const report = async (state: "working" | "idle", more: object = {}): Promise<void> => {
-    if (socket && pane_id) await herdr(socket, "pane.report_agent", { pane_id, source: "way", agent: "claude", state, ...more });
+    if (socket && pane_id) {
+      const { promise, resolve, reject } = Promise.withResolvers<void>(), line = JSON.stringify({ id: "1", method: "pane.report_agent", params: { pane_id, source: "way", agent: "claude", state, ...more } });
+      const connection = await Bun.connect({ unix: socket, socket: { open: (it) => { it.write(`${line}\n`); }, data: () => resolve(), error: (_, error) => reject(error), close: () => reject(new Error("herdr closed without an answer")) } });
+      await promise;
+      connection.end();
+    }
     else process.stdout.write(`\x1b]7501;state=${state}:app=claude-code\x1b\\`);
   };
   note({ hired: work, folder });
