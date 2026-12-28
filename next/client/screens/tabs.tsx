@@ -176,7 +176,7 @@ export function useLayout(own: PcView, pc: PcView | undefined, workspace: Worksp
   };
   return { may: pc?.watch === false, change, place: move, close, ends: (tab) => asked?.tab.id === tab || going.includes(`${pc?.address}|${tab}`), pin: pc && !own.watch ? (tab, on) => void pin(tab, on) : undefined, lock: own.watch ? undefined : (pin, on) => { setFailed(null); void lock(own, pin, on).then(setFailed); }, unsent, naming, name, said: <>
     {failed !== null && <Failed why={failed} onClose={() => setFailed(null)} />}
-    {asked && sureOf && !stale && <Ask title={sureOf.title} text={/* one that came to rest meanwhile leaves the question to whoever reads it */ sureOf.told ? sureOf.text! : asked.text} yes={asked.pane === undefined ? t.closeTab : t.closePane} act={() => void end(asked.tab.id, asked.pane, !asked.told && !sureOf.told)} onClose={() => setAsked(null)} />}
+    {/* before it is taken away the other PC is drawn, whose tab may have the same number */ asked?.on === at && asked && sureOf && !stale && <Ask title={sureOf.title} text={/* one that came to rest meanwhile leaves the question to whoever reads it */ sureOf.told ? sureOf.text! : asked.text} yes={asked.pane === undefined ? t.closeTab : t.closePane} act={() => void end(asked.tab.id, asked.pane, !asked.told && !sureOf.told)} onClose={() => setAsked(null)} />}
   </> };
 }
 
