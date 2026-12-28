@@ -14,11 +14,11 @@ import { Turns } from "./turns.ts";
 /** A pane whose agent shows and is, after so many keys and pastes, what these say; `typed` keeps them. */
 /** No process has it: what one was given would tell where its records are. */
 const NOBODY = 2 ** 30;
-function pane(agent: string, screen: (typed: number) => string, state: (typed: number) => Partial<State> = () => ({}), history?: (typed: number) => string, takes: { key: number; look: number; /** A runtime that has other calls before this one. */ waits?: () => void } = { key: 0, look: 0 }) {
+function pane(agent: string, screen: (typed: number) => string, state: (typed: number) => Partial<State> = () => ({}), history?: (typed: number) => string, takes: { key: number; look: number; /** A runtime that has other calls before this one. */ waits?: () => void; /** The terminal in the pane at each reading, null where nobody can see it. */ term?: () => string | null } = { key: 0, look: 0 }) {
   const typed: Input[] = [], written: string[] = [];
   const none = (): never => { throw new Error("Nobody asks for this"); };
   const runtime: Runtime = {
-    kind: "herdr", read: none, history: history ? async () => history(typed.length) : none, running: history ? async () => ({ folder: "/none", processes: [{ pid: NOBODY, argv: [agent] }], session: null }) : none, open: none, change: none, watched: none, seen: none, screen: async () => { const shown = screen(typed.length); await Bun.sleep(takes.look); return shown; },
+    kind: "herdr", read: takes.term ? async () => { const term = takes.term!(); if (term === null) throw new Error("herdr is not there"); return { panes: [{ id: "p", term }] } as unknown as Awaited<ReturnType<Runtime["read"]>>; } : none, history: history ? async () => history(typed.length) : none, running: history ? async () => ({ folder: "/none", processes: [{ pid: NOBODY, argv: [agent] }], session: null }) : none, open: none, change: none, watched: none, seen: none, screen: async () => { const shown = screen(typed.length); await Bun.sleep(takes.look); return shown; },
     state: async () => ({ agent, status: "idle", mark: "1", since: null, ...state(typed.length) }), type: async (_, input, access) => { takes.waits?.(); await Bun.sleep(takes.key); access?.throwIfAborted(); typed.push(input); },
   };
   const chats = new Chats(runtime), questions = new Questions(runtime, chats), talk = new Talk(runtime, questions, chats, new Receipts(null), new Turns(), (pane) => { written.push(pane); });
@@ -446,6 +446,15 @@ it("gives a new agent its first message once, when its line has stood for a mome
     clock = 61_000;
     expect((await sent).result).toBe("delivered");
   } finally { time.mockRestore(); }
+}, 10_000);
+
+it("gives work that is meant for one terminal to no other one that has its pane by now, and waits where nobody can see which it is", async () => {
+  const draft = await recorded("claude/recordings/2.1.354-input-draft.ansi"), line = (words: string): string => draft.replace("leftover 글", words), terms = async (...seen: (string | null)[]) => {
+    const { talk, typed } = pane("claude", (after) => line(after === 1 ? "Go on" : ""), (after) => ({ status: after > 1 ? "working" : "idle", mark: `${after}` }), () => "", { key: 0, look: 0, term: () => seen.length > 1 ? seen.shift()! : seen[0]! });
+    const { result } = await talk.first("p", { request: crypto.randomUUID(), text: "Go on", files: [], agent: "claude", term: "one" }, new AbortController().signal);
+    return [result, typed.length];
+  };
+  expect(await Promise.all([terms("one", "one", "two"), terms("one", null, "one")])).toEqual([["refused", 0], ["delivered", 2]]);
 }, 10_000);
 
 it("takes a command to one that is to be signed in, which the runtime calls blocked before the dialog of that comes up and while it is there", async () => {

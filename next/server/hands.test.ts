@@ -21,7 +21,7 @@ function there() {
       home, closed: [state], session: () => session, record: async () => now.knows ? record : undefined, isFree: () => isFree, handed: () => handed, keep: (next) => { if (now.writes) handed = next; return now.writes; }, note: (next) => { handed = next; },
       number: () => crypto.randomUUID().replaceAll("-", "").slice(0, 16), say: async (text) => { if (!now.hears) return false; said.push(text); if (now.reads) appendFileSync(record, `${JSON.stringify({ content: text })}\n`); return true; },
     });
-    hands.starts = async ({ name, folder, text }) => { begun.push({ name, folder, text }); const id = `w${begun.length}`; panes.set(id, { id, term: `t${id}`, status: "working", agent: { id: "claude" } }); return { pane: id, told: now.told }; };
+    hands.starts = async ({ name, folder, text }) => { begun.push({ name, folder, text }); const id = `w${begun.length}`; panes.set(id, { id, term: `t${id}`, status: "working", agent: { id: "claude" } }); return { pane: id, ...now.looks && { term: `t${id}` }, told: now.told }; };
     return hands;
   };
   return { all, home, state, shop, record, panes, begun, said, now, anew, hands: anew(), handed: () => handed, free: (is: boolean) => { isFree = is; }, goes: (to: string | null) => { session = to; } };

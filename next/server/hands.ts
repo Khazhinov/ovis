@@ -33,8 +33,8 @@ export function newsIn(line: string): { id: string; name: string; text: string; 
   try { return did === undefined ? null : { id, name: JSON.parse(name) as string, text, isDone: did.startsWith("is done") }; } catch { return null; }
 }
 
-/** Opens a workspace with the agent in it that is told the work, as the page for a new one does. `told`: whether that reached it, which comes late where it asks something first. */
-export type Starts = (work: { name: string; agent: Work["agent"]; folder: string; text: string }) => Promise<{ pane: string; told: true | Promise<boolean> }>;
+/** Opens a workspace with the agent in it that is told the work, as the page for a new one does. `term`: the terminal in it, where that could be seen. `told`: whether the work reached it, which comes late where it asks something first. */
+export type Starts = (work: { name: string; agent: Work["agent"]; folder: string; text: string }) => Promise<{ pane: string; term?: string; told: true | Promise<boolean> }>;
 /** Collie's side of it: what is written down, and its conversation. `keep`: whether it is written down, and nothing is changed where not; `note` holds it in any case. `say`: whether the words went in. */
 interface Own { home: string; closed: readonly string[]; session(): string | null; record(): Promise<string | undefined>; isFree(): boolean; handed(): readonly Handed[]; keep(handed: readonly Handed[]): boolean; note(handed: readonly Handed[]): void; number(): string; say(text: string, conversation: string): Promise<boolean> }
 
@@ -76,10 +76,9 @@ export class Hands {
     if (!this.own.keep([{ id, name, agent, pane: null, folder, at: Date.now(), ...conversation !== null && { conversation }, works: true }, ...handed.filter(isKept)])) throw new Error("This cannot be written down now, so nothing was begun.");
     this.#opens.add(id);
     try {
-      const { pane, told } = await this.starts({ name, agent, folder, text: work });
-      // it is there by now: where nobody can look at it yet, the next look finds its terminal
-      const found = await this.runtime.read().then(({ panes }) => panes.find(({ id }) => id === pane), () => undefined);
-      this.#change(id, (one) => ({ ...one, pane, ...found?.term && { term: found.term }, ...told !== true && { untold: true } }));
+      const { pane, term, told } = await this.starts({ name, agent, folder, text: work });
+      // without its terminal the next look finds that
+      this.#change(id, (one) => ({ ...one, pane, ...term && { term }, ...told !== true && { untold: true } }));
       if (told !== true) {
         this.#telling.add(id);
         void told.catch(() => false).then((went) => { this.#telling.delete(id); if (went) this.#change(id, (one) => ({ ...one, untold: false, at: Date.now() })); });

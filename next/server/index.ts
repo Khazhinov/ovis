@@ -314,25 +314,30 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
     const pane = await begin(inOrder, { do: "new_workspace", folder: place, name, start: { agent, first } }, turns, never, asking(folder, (one) => host?.asks?.(one) ?? true), { place: firstsIn, went: (_, how) => void went.push(how) });
     void list.news();
     if (!pane) throw new Error("No terminal was opened for it.");
-    if (went.includes("told")) { talk.begun(first.request, true); return { pane, told: true }; }
+    /** The terminal in the pane, null where that is gone and undefined where it cannot be seen now. */
+    const termNow = (): Promise<string | null | undefined> => runtime.read().then(({ panes }) => panes.find(({ id }) => id === pane)?.term ?? null, () => undefined);
+    let term = await termNow();
+    for (let look = 0; look < 5 && term === undefined && !isOver; look += 1) { await Bun.sleep(ASKED_MS); term = await termNow(); }
+    const opened = { pane, ...term && { term } };
+    if (went.includes("told")) { talk.begun(first.request, true); return { ...opened, told: true }; }
     /** What it asks first, as whether to trust the folder, is the person's to answer: it is told once that is gone. */
-    let term: string | undefined;
     const tell = async (request: string): Promise<boolean> => {
-      const receipt = await talk.first(pane, { request, text, files: [], agent }, never);
+      if (!term) return false;
+      const receipt = await talk.first(pane, { request, text, files: [], agent, term }, never);
       if (receipt.result !== "refused") return true;
       if (receipt.why !== "question") return false;
-      for (let look: Awaited<ReturnType<Questions["look"]>> | undefined; !isOver; await Bun.sleep(ASKED_MS)) {
-        const all = await runtime.read().catch(() => null), there = all?.panes.find(({ id }) => id === pane);
-        if (!all) continue;
+      for (; !isOver; await Bun.sleep(ASKED_MS)) {
+        const now = await termNow();
+        if (now === undefined) continue;
         // the id of a pane can be given to another one, which is not to be told this
-        if (!there || there.term !== (term ??= there.term)) return false;
-        look = await questions.look(pane).catch(() => undefined);
+        if (now !== term) return false;
+        const look = await questions.look(pane).catch(() => undefined);
         if (look === null) return false;
         if (look && !look.question) return tell(crypto.randomUUID());
       }
       return false;
     };
-    return { pane, told: tell(first.request) };
+    return { ...opened, told: tell(first.request) };
   });
   async function change(request: Request, until: Until | undefined): Promise<Response> {
     const access = new AbortController(), over = until?.(() => access.abort());
