@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, readdirSync, statSync } from "node:fs";
+import { existsSync, lstatSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, resolve, sep } from "node:path";
 import type { Such } from "../protocol/v1.ts";
@@ -73,10 +73,10 @@ function whole(folder: string): string {
 const GUIDES = /(?:^|\/)(?:\.[^/]+|(?:AGENTS|CLAUDE|ABOUT|GEMINI)\.md)(?:\/|$)/i;
 const isGuide = (path: string): boolean => GUIDES.test(path.replace(/(?:^|\/)\.{1,2}(?=\/|$)/g, "").replace(/^\/+/, "")) && !/(?:^|\/)\.(?:gitignore|gitattributes|editorconfig|prettierrc|nvmrc)$/.test(path);
 
-/** They tell what is in files and change nothing, by these options alone. */
+/** They tell what is in the files that are named to them, or how those in a folder are called, and change nothing, by these options alone. None that goes through a folder and tells what it found in there. */
 const LOOKS: Readonly<Record<string, RegExp>> = {
   cat: /^-[nbsAETetuv]+$/, nl: /^-(?:ba|w\d+)$/, head: /^-(?:[ncq]?\d*|c)$/, tail: /^-(?:[ncq]?\+?\d*)$/, wc: /^-[lwcmL]+$/, cut: /^-(?:[dfcs].*)$/, sort: /^-(?:[nrufhVbg]+|k[\d.,nrh]*|t.?)$/, uniq: /^-[cdiu]+$/, tr: /^-[cdsC]+$/,
-  grep: /^(?:-[niEFGvlLcowhHsqxaPrABCme]+\d*|--(?:include|exclude|exclude-dir)=[^/]+|--color=never|--)$/, rg: /^(?:-[niNlcwFSsvoHIxPABCmetgT]+\d*|--(?:files|no-heading|line-number|type=\w+|glob=[^/]+|color=never|files-with-matches|count|stats|sort=path)|--)$/, sed: /^-(?:[nEr]+|e)$/,
+  grep: /^(?:-[niEFGvlLcowhHsqxaPABCme]+\d*|--color=never|--)$/, rg: /^(?:-[niNlcwFSsvoHIxPABCmetT]+\d*|--(?:files|no-heading|line-number|type=\w+|color=never|count|sort=path)|--)$/, sed: /^-(?:[nEr]+|e)$/,
   ls: /^-[1aAlhtrSRdFinpG]+$/, stat: /^(?:-[cf].*|-L)$/, du: /^-(?:[hskcm]+|d\d+)$/, diff: /^(?:-[uqNwbBiy]+\d*|--(?:brief|color=never))$/, cmp: /^-[ls]$/, jq: /^-[rcsenjSM]+$/, md5sum: /^$/, sha256sum: /^$/, shasum: /^-a$/, strings: /^-n?\d*$/, file: /^-b$/,
   echo: /^/, printf: /^(?!-)/, basename: /^$/, dirname: /^$/, realpath: /^$/, readlink: /^-f$/, pwd: /^$/, date: /^-u$/, true: /^$/, false: /^$/, test: /^-[a-zA-Z]$|^-(?:eq|ne|lt|gt|le|ge)$/, which: /^$/, seq: /^$/, sleep: /^$/,
 };
@@ -93,18 +93,6 @@ function scripts(args: readonly Word[]): Set<number> | null {
 const FINDS = /^(?:-(?:name|iname|path|ipath|type|maxdepth|mindepth|newer|size|mtime|mmin|empty|not|prune|print|o|or|a|and|H|P)|!)$/;
 /** Of the system what no program but its own is to read. */
 const SHADOW = /^\/(?:private\/)?etc\/(?:g?shadow|gpasswd|security|sudoers|ssh|ssl\/private|NetworkManager|wpa_supplicant|krb5\.keytab|master\.passwd)|^\/(?:private\/)?(?:root|var\/(?:root|lib|db))(?:\/|$)/;
-/** So many names are looked through at the most for one of keys, below a folder that is to be read whole. */
-const MOST_NAMES = 5_000;
-/** `isHidden`: what begins with a dot is read as well. `end`: of files those alone that end so. */
-function hasKeys(folder: string, isClosed: (path: string) => boolean, isHidden: boolean, end = ""): boolean {
-  let left = MOST_NAMES;
-  const has = (at: string): boolean => readdirSync(at, { withFileTypes: true }).some((entry) => {
-    if ((!isHidden && entry.name.startsWith(".")) || entry.name === "node_modules" && !isHidden) return false;
-    const path = resolve(at, entry.name);
-    return (left -= 1) < 0 || (isClosed(path) && (!entry.isFile() || entry.name.toLowerCase().endsWith(end))) || (entry.isDirectory() && has(path));
-  });
-  try { return has(folder); } catch (error) { return (error as NodeJS.ErrnoException).code !== "ENOTDIR"; }
-}
 type Closed = (path: string) => boolean;
 /** Whether a file has a second name, which may be that of a key, or lie outside. */
 const isShared = (place: string): boolean => { try { const is = statSync(place); return is.isFile() && is.nlink > 1; } catch { return false; } };
@@ -123,11 +111,10 @@ function isLook(program: string, args: readonly Word[], folder: string, isClosed
   if ((name === "uniq" && names.length > 1) || (name === "date" && names.some(({ text }) => !text.startsWith("+")))) return false;
   if (name === "jq" && args.some(({ text }) => /\benv\b|\$ENV|\$__|\b(?:include|import|input_filename|get_search_list|debug|halt_error)\b/.test(text))) return false;
   if (!names.every((word) => mayRead(word, folder, isClosed))) return false;
-  // of two folders it tells what is in the files of both
-  if (name === "diff" && names.some(({ text }) => isFolder(resolve(folder, text)))) return false;
-  const flags = args.filter(isOption).map(({ text }) => text), below = (isHidden: boolean, end?: string): boolean => [...names, ...names.length < 2 ? [{ text: "." }] : []].every(({ text }) => { const place = placeIn(text, folder); return place !== null && (!isThere(place) || !hasKeys(place, isClosed, isHidden, end)); });
-  if (name === "rg") return !flags.some((flag) => /^--glob|^-[^-]*g/.test(flag)) && below(false);
-  if (name === "grep" && flags.some((flag) => /^-[^-]*r/.test(flag))) { const only = flags.filter((flag) => flag.startsWith("--include=")), end = only.length === 1 ? /^--include=\*(\.[a-z0-9]+)$/i.exec(only[0]!)?.[1] : undefined; return below(true, end?.toLowerCase()); }
+  // a folder is named only to those that tell how things are called and how large they are
+  if (!["ls", "stat", "du", "test", "file", "basename", "dirname", "realpath", "readlink", "rg"].includes(name) && names.slice(name === "jq" ? 1 : 0).some(({ text }) => isFolder(resolve(folder, text)))) return false;
+  // of what is in a file only those tell that are given its name: whoever searches a folder reaches files that nobody has named, and which of them has a word tells of a key as well
+  if (name === "rg") return args.some(({ text }) => text === "--files") || (names.length > 1 && names.slice(1).every(({ text }) => isThere(resolve(folder, text)) && !isFolder(resolve(folder, text))));
   return true;
 }
 /** They make, move and change files, by these options alone. */
@@ -148,8 +135,8 @@ const PROGRAMS: Readonly<Record<string, Table>> = {
   tsc: { "-": "--pretty|--build|-b|--incremental|--listFiles|-p|--project|--outDir|--rootDir|--strict|--skipLibCheck:--noEmit" }, tsgo: { "-": "--pretty|--build|-b|--incremental|-p|--project:--noEmit" },
   eslint: { "-": "--max-warnings(?:=\\d+)?|--ext|--quiet|--cache:--fix" }, prettier: { "-": "--log-level:--check|-c|--write|-w|--list-different|-l" }, biome: { check: ":--write", lint: ":--write", format: ":--write" }, oxlint: { "-": "--quiet:--fix" }, oxfmt: { "-": ":--check" },
   vitest: { "-": "--run|--coverage|-t", run: "--coverage|-t" }, jest: { "-": "--runInBand|-i|--coverage|-t" }, vite: { build: "" },
-  pytest: { "-": "-q|-qq|-x|-v|-vv|-s|-k|-m|--lf|--ff|--maxfail=\\d+|--tb=\\w+|--durations=\\d+" }, ruff: { check: ":--fix", format: ":--check|--diff" }, mypy: { "-": "--strict" }, pyright: { "-": "" }, black: { "-": "-q:--check|--diff" }, isort: { "-": "-q:--check|--check-only|--diff" },
-  gofmt: { "-": "-s:-l|-d|-w" }, rustfmt: { "-": ":--check" }, shellcheck: { "-": "-x" }, shfmt: { "-": "-i:-l|-d|-w" },
+  pytest: { "-": "-q|-qq|-x|-v|-vv|-s|-k|-m|--lf|--ff|--maxfail=\\d+|--tb=\\w+|--durations=\\d+" }, ruff: { check: ":--fix", format: ":--check" }, mypy: { "-": "--strict" }, pyright: { "-": "" }, black: { "-": "-q:--check" }, isort: { "-": "-q:--check|--check-only" },
+  gofmt: { "-": "-s:-l|-w" }, rustfmt: { "-": ":--check" }, shellcheck: { "-": "-x" }, shfmt: { "-": "-i:-l|-w" },
 };
 /** Of these each word is one more thing to do. */
 const TASKS = words("make gmake gradle gradlew mvn turbo nx just task mix");
@@ -177,8 +164,10 @@ function gitDoes([, first, ...rest]: readonly Word[], folder: string, isClosed: 
   // a link may lead to another repository
   if (isLink(resolve(folder, ".git")) || !Object.hasOwn(GIT, verb) || !options.every((option) => isOf(GIT[verb]!, option))) return null;
   const isSaid = (i: number): boolean => ["commit", "tag", "stash"].includes(verb) && /^(?:-a?m|--message)$/.test(args[i - 1] ?? ""), named = rest.filter(({ text }, i) => !text.startsWith("-") && !isSaid(i));
-  // a name with a colon is a file of a commit, or on another PC
-  if (named.some((word) => isClosed(word.text) || isClosed(resolve(folder, word.text)) || !(/^[\w@{}^~./-]+:[^:]*$/.test(word.text) && GIT_LOOKS.has(verb) ? !/^[^:]*:\/\//.test(word.text) : !word.text.includes(":") && staysIn(word, folder)))) return null;
+  // a name with a colon is a file as it was in a commit, or on another PC
+  if (named.some((word) => word.text.includes(":") || isClosed(word.text) || isClosed(resolve(folder, word.text)) || !staysIn(word, folder))) return null;
+  // by its number it may be a file as well, which is printed whatever the options are
+  if (verb === "show" && !named.every(({ text }) => /^HEAD(?:[~^]\d*)*$/.test(text))) return null;
   if (GIT_LOOKS.has(verb)) return (verb === "diff" || verb === "show") && !options.some((option) => /^--(?:\w*stat|name-only|name-status)$/.test(option)) ? null : "looks";
   const names = named.map(({ text }) => text), isPlace = names.some((name) => isThere(resolve(folder, name)) || name === ".");
   switch (verb) {
@@ -223,6 +212,8 @@ function doesOf([first, ...rest]: readonly Word[], folder: string, root: string,
   if (key === null || isSent(verb)) return null;
   const [same = "", other = ""] = table[key]!.split(/:(?=-|$)/), marks = options.filter((option) => isOf(other, option)).toSorted();
   if (!options.every((option) => isOf(same, option) || isOf(other, option))) return null;
+  // without one of these they print all that they are given
+  if (["prettier", "gofmt", "shfmt"].includes(program) && marks.length === 0) return null;
   if (table !== NODE) return [program, ...key === "-" ? [] : [key], ...marks].join(" ");
   // what is brought by its name is another thing each time
   if (/^(?:install|i|ci)$/.test(key) && plain.length > 1) return null;
