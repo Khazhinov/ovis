@@ -316,7 +316,7 @@ runs("still asks before it hands anything on where the person says something in 
 }, 20_000);
 
 runs("shows as news of work only what Ovis said itself, and leaves the same words to the person who wrote them", async () => {
-  const { program, collie } = there(), record = join(program.folder, "../one.jsonl"), line = (id: string) => `[Ovis ${id}] Homepage is done, in /shop. Below are the last words:\n\nTwo drafts are there.`;
+  const { program, collie } = there(), record = join(program.folder, "../one.jsonl"), line = (id: string) => `[Ovis ${id}] "Homepage" is done, in /shop. Below are the last words:\n\nTwo drafts are there.`;
   await collie.stop();
   const seal = "made up", half = "0b0b0b0b", ids = ["0a0a0a0a0a0a0a0a", half + new Bun.CryptoHasher("sha256", seal).update(half).digest("hex").slice(0, 8)];
   for (const [at, id] of ids.entries()) appendFileSync(record, `${JSON.stringify({ type: "user", uuid: `u${at}`, parentUuid: at === 0 ? null : `u${at - 1}`, sessionId: "one", timestamp: new Date(at).toISOString(), message: { role: "user", content: line(id) } })}\n`);

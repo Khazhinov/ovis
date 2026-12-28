@@ -501,7 +501,7 @@ const WAYS: Way[] = [
     step("Ovis was started again, and the work is done"); file("work-done");
     await until(() => news().length > 0, "the news comes to Collie", 30_000);
     await openCollie(walk);
-    await see(words(page, /들은 말은 이것입니다: \[Ovis [0-9a-f]{16}\] 홈페이지 is done/), "what Collie says to the news");
+    await see(words(page, /들은 말은 이것입니다: \[Ovis [0-9a-f]{16}\] .홈페이지. is done/), "what Collie says to the news");
     await gone(hands, "the work that is done");
     await see(main(page).locator("details.told").filter({ hasText: "홈페이지" }).filter({ hasText: "초안 두 개를 만들었습니다." }), "what came of it, as a card and not as words of the person");
     if (!news()[0]!.heard!.includes("초안 두 개를 만들었습니다.")) throw new Error(`The last words of the other agent are not in the news: ${news()[0]!.heard}`);

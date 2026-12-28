@@ -64,7 +64,7 @@ it("tells once that one is done, when Collie is free, and only in the conversati
   await Promise.all([hands.look(), hands.look()]);
   await hands.look();
   expect(said).toHaveLength(1);
-  expect(said[0]).toMatch(/^\[Ovis [0-9a-f]{16}\] Homepage is done, in .*not the person's.*\n\nTwo drafts are there\.$/s);
+  expect(said[0]).toMatch(/^\[Ovis [0-9a-f]{16}\] "Homepage" is done, in .*not the person's.*\n\nTwo drafts are there\.$/s);
   // it goes on, as somebody spoke to it, and they see it to its end
   panes.get("w1")!.status = "working";
   await hands.look();
@@ -95,7 +95,7 @@ it("takes another terminal in the same place for none of its own, and four at on
   panes.set("w1", { id: "w1", term: "another", status: "done", agent: { id: "claude" } });
   await hands.look();
   expect([said.length, handed().at(-1)!.gone]).toEqual([1, true]);
-  expect(said[0]).toContain("Work 0 is gone");
+  expect(said[0]).toContain('"Work 0" is gone');
   await hands.take(work());
 });
 
@@ -129,7 +129,8 @@ it("says so where Ovis ended while it opened one", async () => {
   await hands.look();
   expect(said).toEqual([]);
   await anew().look();
-  expect(said).toEqual([expect.stringContaining("may have begun or not")]);
+  expect(said.map(newsIn)).toMatchObject([{ name: "Homepage", isDone: false }]);
+  expect(said[0]).toContain("may have begun or not");
   expect(handed()[0]).toMatchObject({ gone: true, works: false });
 });
 
@@ -196,13 +197,13 @@ it("knows its own news again in a record, and takes nothing that somebody wrote 
   const { hands, panes, said, now } = there();
   now.says = "Two drafts\n\nare there.";
   await hands.take(work());
-  await hands.take(work({ name: "가게 is done" }));
+  await hands.take(work({ name: 'The "gone" is gone: is done, in' }));
   panes.get("w1")!.status = "done";
   for (let look = 0; look < 2; look += 1) await hands.look();
   panes.delete("w2");
   for (let look = 0; look < 2; look += 1) await hands.look();
-  expect(said.map(newsIn)).toMatchObject([{ name: "Homepage", text: "Two drafts\n\nare there.", isDone: true }, { name: "가게 is done", text: "", isDone: false }]);
-  expect(["[Ovis] is done, in time", "Homepage is done, in /shop.", "[Ovis 0a0a0a0a0a0a0a0a] hello"].map(newsIn)).toEqual([null, null, null]);
+  expect(said.map(newsIn)).toMatchObject([{ name: "Homepage", text: "Two drafts\n\nare there.", isDone: true }, { name: 'The "gone" is gone: is done, in', text: "", isDone: false }]);
+  expect(["[Ovis] is done, in time", '"Homepage" is done, in /shop.', "[Ovis 0a0a0a0a0a0a0a0a] hello"].map(newsIn)).toEqual([null, null, null]);
 });
 
 it("does not say news at once again where Ovis ended right after it, before the record had it, and does so where it never comes there", async () => {
