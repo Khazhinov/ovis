@@ -644,3 +644,10 @@ runs("makes one no other agent where that cannot be written down", async () => {
   await expect(collies.change(id, { name: "Blog", about: "", face: "grey", agent: "codex" })).rejects.toThrow();
   expect([before, await agent()]).toEqual(["claude", "claude"]);
 });
+
+runs("is what the last of two says that change it at once, whole", async () => {
+  const { id, kept, anew } = two(), { collies } = anew();
+  expect(await Promise.all([collies.change(id, { name: "Blog", about: "", face: "grey", agent: "codex" }), collies.change(id, { name: "Shop", about: "", face: "tan", agent: "claude" })])).toEqual([null, null]);
+  expect((await collies.runtime.read()).panes.find((one) => one.id === id)).toMatchObject({ given: "Shop", collie: { face: "tan", agent: "claude" } });
+  expect(kept().find((one: { id: string }) => one.id === id)).toMatchObject({ name: "Shop", agent: "claude" });
+});

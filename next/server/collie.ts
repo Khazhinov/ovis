@@ -263,7 +263,14 @@ export class Collies {
     return { pane: id };
   }
   /** Another name, purpose or face, which the program hears of with its next conversation or start; and another agent, with which a new conversation begins. */
-  async change(id: string, { agent, ...about }: CollieAbout): Promise<"working" | "question" | null> {
+  async change(id: string, about: CollieAbout): Promise<"working" | "question" | null> {
+    // one after the other: two windows may want another thing each, and the last one holds whole
+    const before = this.#changes.get(id), now = (async () => { await before?.catch(() => {}); return this.#changeNow(id, about); })();
+    this.#changes.set(id, now);
+    try { return await now; } finally { if (this.#changes.get(id) === now) this.#changes.delete(id); }
+  }
+  readonly #changes = new Map<string, Promise<unknown>>();
+  async #changeNow(id: string, { agent, ...about }: CollieAbout): Promise<"working" | "question" | null> {
     const list = this.#whole(), { channel } = this.#all.get(id)!;
     if (agent !== undefined && speaksOf(agent) === undefined) throw new Error(`No Collie can be ${agent}`);
     // written down first: where that fails nothing has changed, and where it does not become the other one all is as it was
