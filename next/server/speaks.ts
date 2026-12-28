@@ -46,6 +46,8 @@ export interface Speaks {
   readonly looks?: readonly string[];
   /** Ovis runs commands for it: ./collie-runs.ts. */
   readonly runs?: true;
+  /** Whether this file is the record of that conversation. */
+  isRecord(path: string, session: string): boolean;
   /** Whether its tools are counted as it starts: one that began while Ovis ended is begun anew then. */
   readonly isCounted: boolean;
   /** Whether one was started with all of these closed. `read`: what is in a file of its start. */

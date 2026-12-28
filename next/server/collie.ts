@@ -1,5 +1,5 @@
 import { existsSync, readdirSync } from "node:fs";
-import { basename, dirname } from "node:path";
+import { dirname } from "node:path";
 import * as z from "zod/mini";
 import type { Agent, Records } from "../agents/agent.ts";
 import { agentOf } from "../agents/index.ts";
@@ -55,7 +55,7 @@ const withHalves = (records: Records, channel: Channel): Records => ({
       return news && channel.isNews(news.id) ? { type: "note", id: entry.id, at: entry.at, of: "task", title: news.name, text: news.text, ...!news.isDone && { ended: "failed" } } : entry;
     }), since = "after" in from ? Number(from.after) - 1 : Number(stretch.before ?? -1), until = "before" in from && from.before !== undefined ? Number(from.before) : Infinity;
     for (const { run, session, at, place, text, line, stopped } of channel.halves) {
-      if (session !== basename(record, ".jsonl") || place <= since || place > until) continue;
+      if (!channel.program.isRecord(record, session) || place <= since || place > until) continue;
       // called as its line in the record will be, whose words take its place once that has an end
       const next = entries.findIndex((entry) => entry.at !== null && entry.at > at), id = line === undefined ? `half.${run}` : `${line}.0`;
       entries.splice(next < 0 ? entries.length : next, 0, ...text.trim() && !entries.some((entry) => entry.id === id) ? [{ type: "text" as const, id, at, text: settled(text) }] : [], { type: "note", id: `cut.${run}`, at, ...stopped ? { text: "Stopped", of: "stop" } : { text: "The answer was cut off here", of: "cut", failed: true } });
@@ -105,7 +105,7 @@ class Collie {
     const { session, home: folder } = this.channel, { processes } = this, records = this.agent.records!, found = { terminal: "", folder, processes, agent: this.agent, program: undefined };
     let record = this.channel.record;
     if (session !== null && !(record && existsSync(record))) {
-      record = (await records.of({ folder, processes, session })).find((path) => basename(path, ".jsonl") === session);
+      record = (await records.of({ folder, processes, session })).find((path) => this.channel.program.isRecord(path, session));
       if (record && this.channel.session === session) this.channel.keep(session, record);
     }
     return record ? { ...found, chat: { conversation: nameOf(record), records, record, agrees: true, sure: true } } : { ...found, unsaid: true, chat: null };

@@ -17,6 +17,11 @@ it("counts every tool that a model is offered, wherever Codex writes it", () => 
   expect(toolsIn({ tools: [{ name: "read" }], input: [{ tools: [{ name: "functions", tools: [{ name: "read" }] }] }] })).toEqual(["read", "read", "read twice"]);
 });
 
+it("knows the record of its conversation by the id behind the time", () => {
+  const id = "01a2bba8-d990-7001-bd07-c608f869039f", at = "/h/.codex/sessions/2026/12/28/rollout-2026-12-28T16-58-54-";
+  expect([`${at}${id}.jsonl`, `${at}${id}_01a2bba8-d990-7001-bd07-c608f869aaaa.jsonl`, `${at}01a2bba8-d990-7001-bd07-c608f869aaaa.jsonl`, `/h/${id}/rollout-x.jsonl`].map((path) => CODEX_SPEAKS.isRecord(path, id))).toEqual([true, true, false, false]);
+});
+
 it("finds what may not be there by what a request to the model says, and takes one that nobody can read for no empty list", async () => {
   for (const [body, found] of [['{"tools":[{"type":"namespace","name":"message_user","tools":[{"name":"request_user_input"}]}],"input":[]}', []], ['{"tools":[],"input":[{"tools":[{"name":"exec"}]}]}', ["exec"]], ["no JSON", ["?"]]] as const) {
     const { counts, told } = CODEX_SPEAKS.start([], null, "/none"), { base_url } = (told as { model_providers: { ovis_looks: { base_url: string } } }).model_providers.ovis_looks;

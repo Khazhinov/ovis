@@ -1,3 +1,4 @@
+import { basename } from "node:path";
 import * as z from "zod/mini";
 import { SECRETS } from "./allows.ts";
 import { HAND_ON, TOOL } from "./hands.ts";
@@ -94,6 +95,7 @@ const VOICE: Voice = {
 /** Claude Code, by `claude -p` with lines of JSON both ways. */
 export const CLAUDE_SPEAKS: Speaks = {
   id: "claude", places: ["$HOME/.local/bin", "$HOME/.claude/local"], signedIn: "claude auth status", reads: FIRST, readsIn: ".claude", isCounted: false,
+  isRecord: (path, session) => basename(path) === `${session}.jsonl`,
   start: (closed, session) => ({
     files: { "settings.json": JSON.stringify(settings(closed)) },
     with: `-p --input-format stream-json --output-format stream-json --include-partial-messages --verbose --permission-prompt-tool stdio --permission-mode default --tools ${TOOLS.join()} --strict-mcp-config --settings "$D/settings.json"${session ? ` --resume ${quoted(session)}` : ""}`,
