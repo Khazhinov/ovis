@@ -48,7 +48,7 @@ const LOOKS: Readonly<Record<string, (args: readonly string[]) => boolean>> = {
 /** Those that look at places, which stand behind the options: without one that would be the folder they are run in, which nobody knows here. */
 const PLACES = ["ls", "stat", "du"];
 /** The one place that a path leads to now, whatever links are on the way. Null where that is not sure. */
-function placeOf(path: string): string | null {
+export function placeOf(path: string): string | null {
   try { return path.startsWith("/") ? realpathSync.native(path) : null; } catch { return null; }
 }
 const lines = (args: readonly string[]): boolean => /^-(?:n ?)?\d+$/.test(args.join(" ")) && (args.length === 1 || args[0] === "-n");
