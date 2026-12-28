@@ -945,6 +945,7 @@ export const SETTINGS_DEVICES_WAYS: Ways = {
     await see(add);
     await page.getByRole("button", { name: "Close settings" }).click();
     await gone(add);
+    await see(link);
     pc.off = true;
     pc.cut();
     await link.click();

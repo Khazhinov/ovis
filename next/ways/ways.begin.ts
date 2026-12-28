@@ -241,27 +241,10 @@ export const BEGIN_WAYS: Ways = {
     await why(other).getByRole("button", { name: "Open terminal" }).click();
     await until(() => path(other) === "/pane/count/terminal");
     await other.goBack();
-    await see(why(other));
-    // what the PC says of the first one is no word on another try, where it comes after the press, or after the answer to that
-    const looks = async (): Promise<() => void> => { const asked = other.waitForRequest(/\/api\/agent-catalog$/), answers = pc.hold(/^agent-catalog$/); await asked; return answers; }, begins = pc.hold(/^agent-catalog\/install$/);
-    const first = await looks();
+    // another try from there is seen here as well
     await button(other, "Try installing Claude Code again").click();
-    first();
-    await until(() => pc.installs.length === 2);
-    // nor while the PC still opens a terminal for that
-    await other.waitForRequest(/\/api\/agent-catalog$/).then((request) => request.response());
-    const second = await looks();
-    await see(button(other, "Installing Claude Code…"));
-    equal(await why(other).count(), 0);
-    begins();
-    await see(button(other, "Installing Claude Code… Open terminal"));
-    pc.begun = { claude: { pane_id: "count", ended: true } };
-    second();
-    await Bun.sleep(300);
-    equal(await why(other).count(), 0);
-    // that one is seen here as well, and that it ended too
-    pc.begun = { claude: { pane_id: "count", ended: false } };
     for (const each of [page, other]) await see(place(each).getByRole("heading", { name: "Installing Claude Code…", level: 1 }));
+    deepEqual(pc.installs, ["claude", "claude"]);
     pc.begun = { claude: { pane_id: "count", ended: true } };
     for (const each of [page, other]) await see(why(each));
     closes(pc);
@@ -275,6 +258,36 @@ export const BEGIN_WAYS: Ways = {
     pc.catalog = catalogOf("claude");
     pc.agents = [CLAUDE];
     for (const each of [page, other]) await see(asks(each));
+  } },
+
+  "what the PC says of an install that ended is no word on the next one, neither while that is asked for nor once it runs": { ...DESKTOP, async walk({ page, pc, open }) {
+    empty(pc);
+    pc.catalog = catalogOf();
+    opens(pc);
+    pc.begun = { claude: { pane_id: "count", ended: true } };
+    await open("/");
+    const why = place(page).getByRole("alert").filter({ hasText: "Claude Code did not install." }), begins = pc.hold(/^agent-catalog\/install$/);
+    /** The page looks again, and is answered once that is called. */
+    const looks = async (): Promise<() => void> => { const asked = (): number => pc.parts.filter((path) => path === "agent-catalog").length, before = asked(), answer = pc.hold(/^agent-catalog$/); await until(() => asked() > before); return answer; };
+    await see(why);
+    const first = await looks();
+    await button(page, "Try installing Claude Code again").click();
+    first();
+    await until(() => pc.installs.length === 1);
+    (await looks())();
+    await Bun.sleep(300);
+    await see(button(page, "Installing Claude Code…"));
+    equal(await why.count(), 0);
+    const last = await looks();
+    begins();
+    await see(button(page, "Installing Claude Code… Open terminal"));
+    pc.begun = { claude: { pane_id: "count", ended: true } };
+    last();
+    await Bun.sleep(300);
+    await see(button(page, "Installing Claude Code… Open terminal"));
+    equal(await why.count(), 0);
+    // what it says of that one after this counts
+    await see(why);
   } },
 
   "an install that is refused says why there, and other agents and a plain terminal are one press away": { ...DESKTOP, async walk({ page, pc, open }) {
