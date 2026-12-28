@@ -12,7 +12,7 @@ async function there() {
   const all = realpathSync(mkdtempSync(join(tmpdir(), "runs-"))), run = join(all, "run"), home = join(all, "ho'me");
   open.push(() => { rmSync(all, { recursive: true, force: true }); });
   for (const folder of [run, home]) mkdirSync(folder);
-  const shell = Bun.spawn(["sh", "-c", `${RUNNER}\nwait $R`], { env: { ...process.env, D: run }, stdin: "ignore", stdout: "ignore", stderr: "inherit", detached: true });
+  const shell = Bun.spawn(["sh", "-c", `${RUNNER}\nwait $R`], { env: { ...process.env, D: run, LC_ALL: "xx_XX.UTF-8" }, stdin: "ignore", stdout: "ignore", stderr: "inherit", detached: true });
   const ends = async (): Promise<void> => { try { process.kill(-shell.pid, "SIGKILL"); } catch { /* it has ended */ } await shell.exited; };
   open.push(ends);
   await until(() => existsSync(join(run, "runs/next")));
@@ -24,7 +24,8 @@ runs("runs a command in the home as it is written, and tells what it said and ho
   const { home, at } = await there();
   expect(at.begin("a", `pwd; echo "it's \\"$((1 + 1))\\""; echo lost >&2; exit 3`, home)).toBe(true);
   expect(await at.over("a", { stops: never })).toEqual({ text: `${home}\nit's "2"\nlost\n\nIt ended with 3.`, isError: true });
-  expect(at.begin("b", "true", home)).toBe(true);
+  // and finds the surroundings as they were
+  expect(at.begin("b", 'test -z "${PERL_BADLANG+x}"', home)).toBe(true);
   expect(await at.over("b", { stops: never })).toEqual({ text: "It said nothing.", isError: false });
 }, 20_000);
 

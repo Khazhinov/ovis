@@ -12,11 +12,12 @@ const LOOK_MS = 50, BEGINS_MS = 5_000, ENDS_MS = 2_000;
  * What the shell in the terminal of an agent does beside it: it waits at a pipe for the name of a command that Ovis wrote down, and
  * runs that as the person would, in a group of processes of its own, so that all of it can be ended. It outlives Ovis with that
  * terminal. By the shells and the `perl` that every Linux and Mac has. The pipe is there once somebody reads from it.
+ * `PERL_BADLANG`: where a language is set that the PC has not, `perl` would say so in what the command says.
  */
 export const RUNNER = `(mkdir -m 700 "$D/runs" && mkfifo -m 600 "$D/runs/new" && exec 3<>"$D/runs/new" && mv "$D/runs/new" "$D/runs/next" || exit
 while read -r n <&3; do
   c="$D/runs/$n"; [ -f "$c/command" ] && [ ! -e "$c/group" ] || continue
-  perl -e 'setpgrp(0, 0); open(my $g, ">", "$ARGV[0]/group.new") or exit 126; print $g $$; close $g; rename("$ARGV[0]/group.new", "$ARGV[0]/group") or exit 126; my $c = do { local $/; open(my $f, "<", "$ARGV[0]/command") or exit 126; <$f> }; exec("/bin/sh", "-c", $c); exit 127' "$c" < /dev/null > "$c/out" 2>&1 3<&- &
+  PERL_BADLANG=0 perl -e 'delete $ENV{PERL_BADLANG}; setpgrp(0, 0); open(my $g, ">", "$ARGV[0]/group.new") or exit 126; print $g $$; close $g; rename("$ARGV[0]/group.new", "$ARGV[0]/group") or exit 126; my $c = do { local $/; open(my $f, "<", "$ARGV[0]/command") or exit 126; <$f> }; exec("/bin/sh", "-c", $c); exit 127' "$c" < /dev/null > "$c/out" 2>&1 3<&- &
   p=$!; { wait "$p"; echo $? > "$c/code.new"; mv "$c/code.new" "$c/code"; }
 done) & R=$!`;
 
