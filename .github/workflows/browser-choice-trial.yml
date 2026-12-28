@@ -1,0 +1,60 @@
+name: Browser choice trial (temporary)
+# Which browsers does Ovis find on a real Windows, macOS and Ubuntu, and do pages open in each as it is chosen. No account, a made-up site alone. Not for main.
+on:
+  push:
+    branches: [trial/browser-choice]
+permissions:
+  contents: read
+concurrency:
+  group: browser-choice-trial
+  cancel-in-progress: true
+jobs:
+  choose:
+    name: The choice of the browser on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      LIMIT_S: 170
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+          no-cache: true
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - name: The tests of the two files on this system
+        run: bun test apps/host/services/browser/agent-browsers.test.ts apps/host/services/browser/installed-browsers.test.ts
+      - name: Each that is there from the beginning
+        if: always()
+        run: mkdir -p "$HOME/.config" && STATE_IN="$HOME/.config" bun trial/browser-choice/choose.ts
+      - name: One more, as its maker installs it
+        if: always()
+        run: |
+          case "$RUNNER_OS" in
+            Windows) choco install brave -y --no-progress | tail -4 ;;
+            macOS) brew install --cask brave-browser 2>&1 | tail -4 ;;
+            *) sudo snap install chromium && ls -la /snap/bin ;;
+          esac
+      - name: Each of them again
+        if: always()
+        run: STATE_IN="$HOME/.config" bun trial/browser-choice/choose.ts
+      - name: The same in one program, as Ovis is given out
+        if: always() && runner.os == 'Windows'
+        run: |
+          bun build --compile trial/browser-choice/choose.ts --outfile "$RUNNER_TEMP/one"
+          STATE_IN="$HOME/.config" "$RUNNER_TEMP/one"
+      - name: The Snap alone, on the state folder that Ovis has by itself
+        if: always() && runner.os == 'Linux'
+        run: BUN=$(command -v bun) && STATE_IN="$HOME/.config" PATH=/snap/bin "$BUN" trial/browser-choice/choose.ts
+      - name: The Snap alone, on a state folder that it may write to
+        if: always() && runner.os == 'Linux'
+        run: BUN=$(command -v bun) && mkdir -p "$HOME/ovis-state" && STATE_IN="$HOME/ovis-state" PATH=/snap/bin "$BUN" trial/browser-choice/choose.ts
