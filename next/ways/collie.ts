@@ -530,7 +530,7 @@ const WAYS: Way[] = [
   { name: "20d a Codex that goes by a provider of the person's own can be chosen without a sign-in, once the shell has what that asks for, and no key of it is written down", codex: true, async walk(walk) {
     const { page, ovis, heard, step } = walk, made = page.getByRole("dialog", { name: "새 콜리" }), agent = made.getByRole("radio", { name: "Codex" }), NAME = "MADE_UP_PROVIDER_KEY";
     writeFileSync(join(ovis.home, "codex-provider"), `${NAME}\n`);
-    const opens = async (): Promise<void> => { await page.getByRole("button", { name: "새 콜리", exact: true }).click(); await see(made.getByText("Codex", { exact: true }), "Codex to choose", 30_000); };
+    const opens = async (): Promise<void> => { await page.getByRole("button", { name: "새 콜리", exact: true }).click(); await see(made.locator("label").filter({ hasText: "Codex" }), "Codex to choose", 30_000); };
     step("the variable is nowhere"); await openCollie(walk); await opens(); await see(made.getByText(NAME, { exact: true }), "which variable is missing"); same("Whether it can be taken", await agent.isEnabled(), false);
     if (SHOTS) { await Bun.sleep(600); await page.screenshot({ path: join(SHOTS, "20d-pc.png") }); }
     await page.keyboard.press("Escape"); await gone(made, "the window");
