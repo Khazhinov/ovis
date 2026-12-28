@@ -46,6 +46,10 @@ function aboutOf({ tool, input, description }: Ask): Pick<Question, "about" | "c
 const withHalves = (records: Records, channel: Channel): Records => ({
   ...records,
   mark: async (record) => `${await records.mark(record)} ${channel.halves.at(-1)?.at ?? ""}`,
+  async detail(record, entry) {
+    const all = await records.detail(record, entry), now = all && all.answer === null ? channel.saysNow(all.given["command"]) : null;
+    return all && now !== null ? { ...all, answer: now, goesOn: true } : all;
+  },
   async read(record, from = {}) {
     const stretch = await records.read(record, from);
     if (!stretch) return null;

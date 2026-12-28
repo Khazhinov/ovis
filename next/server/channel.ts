@@ -401,6 +401,11 @@ export class Channel {
   /** Those that run, by the ask: what each is called, and when it has ended. `isOurs`: Ovis does it itself, and nobody can stop it halfway. */
   readonly #running = new Map<string, { name: string; ended: Promise<unknown>; isOurs: boolean }>();
   /** Tells what came of a command, once: also of one that an Ovis before this one began. */
+  /** What a command that runs now has said so far; null where none does, or two of the same words do. */
+  saysNow(command: unknown): string | null {
+    const now = [...this.#running.values()].filter(({ isOurs }) => !isOurs).map(({ name }) => new Runs(this.#run).now(name)).filter((one) => one.command === command);
+    return now.length === 1 ? now[0]!.text : null;
+  }
   async #awaits(id: string, { name, call }: NonNullable<z.infer<typeof Kept>["commands"]>[string], done?: Promise<void>): Promise<void> {
     if (this.#running.has(id)) return;
     const { run } = this.#known;

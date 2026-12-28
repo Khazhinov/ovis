@@ -159,17 +159,21 @@ runs("goes on with a command over a restart of Ovis and runs it no second time, 
   const { program, anew } = codex(), first = anew(), at = (name: string) => join(program.home, name);
   await first.say("Go");
   await program.hears(1);
-  program.says(begins, run(0, "echo once >> count; while [ ! -e go ]; do sleep 0.1; done; echo done"), run(1, "echo two >> count"));
+  const command = "echo once >> count; echo begun; while [ ! -e go ]; do sleep 0.1; done; echo done";
+  program.says(begins, run(0, command), run(1, "echo two >> count"));
   await until(() => first.asks.length === 2);
   await first.answer(first.asks[0]!, { behavior: "allow" });
   await until(() => existsSync(at("count")));
+  // what it has said so far, by its words alone
+  await until(() => first.saysNow(command) === "begun\n");
+  expect(first.saysNow("echo two >> count")).toBeNull();
   await first.close();
   const second = anew();
   await until(() => second.asks.length === 1);
   expect(second.asks[0]).toMatchObject({ input: { command: "echo two >> count" } });
   writeFileSync(at("go"), "");
-  expect(await program.hears(1)).toMatchObject([{ id: 0, result: { success: true, contentItems: [{ text: "done\n" }] } }]);
-  expect(readFileSync(at("count"), "utf8")).toBe("once\n");
+  expect(await program.hears(1)).toMatchObject([{ id: 0, result: { success: true, contentItems: [{ text: "begun\ndone\n" }] } }]);
+  expect([readFileSync(at("count"), "utf8"), second.saysNow(command)]).toEqual(["once\n", null]);
   program.says(run(2, "echo $$ > pid; sleep 60"));
   await until(() => second.asks.length === 2);
   await second.answer(second.asks[1]!, { behavior: "allow" });
