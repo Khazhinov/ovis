@@ -531,8 +531,11 @@ sh -c 'echo $$ > "$D/pid"; exec claude "$@"' claude -p --input-format stream-jso
     return "failed";
   }
 
-  /** Whether it has begun and ended already: it may do both between two looks. */
-  #wasThere(): boolean { const pid = Number(read(join(this.#run, "pid"))); return pid > 0 && this.#born(pid) === null; }
+  /** Whether it has begun and ended already, as it may between two looks. Only what is certain counts: when a process began cannot always be read. */
+  #wasThere(): boolean {
+    const pid = Number(read(join(this.#run, "pid")));
+    try { return pid > 0 && !process.kill(pid, 0); } catch (error) { return (error as NodeJS.ErrnoException).code === "ESRCH"; }
+  }
   /** Writes down which process it is: the number alone may be another one's later. */
   #note(): void {
     const pid = Number(read(join(this.#run, "pid"))), born = pid > 0 ? this.#born(pid) : null;
