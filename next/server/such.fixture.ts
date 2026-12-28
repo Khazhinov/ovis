@@ -33,7 +33,7 @@ export const TRIED: Readonly<Record<string, readonly string[]>> = {
   "git pull": ["git pull"],
   "git rebase": ["git rebase"],
   "git rm": ["git rm README.md"],
-  "git stash": ["git stash"],
+  "git stash push": ["git stash"],
   "git switch": ["git switch main"],
   "git tag": ["git tag v1"],
   "go build": ["go build"],

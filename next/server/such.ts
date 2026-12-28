@@ -43,6 +43,7 @@ export function partsOf(command: string): Part[] | null {
 }
 
 const isThere = (path: string): boolean => { try { return lstatSync(path, { throwIfNoEntry: false }) !== undefined; } catch (error) { return !["ENAMETOOLONG", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code!); } };
+const isLink = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() === true;
 const isFolder = (path: string): boolean => { try { return statSync(path).isDirectory(); } catch { return false; } };
 const isIn = (place: string, folder: string): boolean => place === folder || place.startsWith(folder.endsWith(sep) ? folder : folder + sep);
 /** A way up behind a name goes from where that leads to, which may be a link. */
@@ -94,19 +95,21 @@ const FINDS = /^(?:-(?:name|iname|path|ipath|type|maxdepth|mindepth|newer|size|m
 const SHADOW = /^\/(?:private\/)?etc\/(?:g?shadow|gpasswd|security|sudoers|ssh|ssl\/private|NetworkManager|wpa_supplicant|krb5\.keytab|master\.passwd)|^\/(?:private\/)?(?:root|var\/(?:root|lib|db))(?:\/|$)/;
 /** So many names are looked through at the most for one of keys, below a folder that is to be read whole. */
 const MOST_NAMES = 5_000;
-/** `isHidden`: what begins with a dot is read as well. */
-function hasKeys(folder: string, isClosed: (path: string) => boolean, isHidden: boolean): boolean {
+/** `isHidden`: what begins with a dot is read as well. `end`: of files those alone that end so. */
+function hasKeys(folder: string, isClosed: (path: string) => boolean, isHidden: boolean, end = ""): boolean {
   let left = MOST_NAMES;
   const has = (at: string): boolean => readdirSync(at, { withFileTypes: true }).some((entry) => {
     if ((!isHidden && entry.name.startsWith(".")) || entry.name === "node_modules" && !isHidden) return false;
     const path = resolve(at, entry.name);
-    return (left -= 1) < 0 || isClosed(path) || (entry.isDirectory() && has(path));
+    return (left -= 1) < 0 || (isClosed(path) && (!entry.isFile() || entry.name.toLowerCase().endsWith(end))) || (entry.isDirectory() && has(path));
   });
   try { return has(folder); } catch (error) { return (error as NodeJS.ErrnoException).code !== "ENOTDIR"; }
 }
 type Closed = (path: string) => boolean;
+/** Whether a file has a second name, which may be that of a key, or lie outside. */
+const isShared = (place: string): boolean => { try { const is = statSync(place); return is.isFile() && is.nlink > 1; } catch { return false; } };
 /** Whether what a word may name can be read: nothing of keys, by its name or by where that leads. */
-const mayRead = ({ text }: Word, folder: string, isClosed: Closed): boolean => { const place = placeIn(text, folder); return !isClosed(resolve(folder, text)) && !isClosed(text) && place !== null && !isClosed(place) && !SHADOW.test(place) && (!isThere(place) || opens(place, []) !== null); };
+const mayRead = ({ text }: Word, folder: string, isClosed: Closed): boolean => { const place = placeIn(text, folder); return !isClosed(resolve(folder, text)) && !isClosed(text) && place !== null && !isClosed(place) && !SHADOW.test(place) && (!isThere(place) || (opens(place, []) !== null && !isShared(place))); };
 /** Whether a command does no more than tell what is in files, none of which is of keys. */
 function isLook(program: string, args: readonly Word[], folder: string, isClosed: Closed): boolean {
   if (program === "echo" || program === "printf") return program === "echo" || !args[0]?.text.startsWith("-");
@@ -122,9 +125,9 @@ function isLook(program: string, args: readonly Word[], folder: string, isClosed
   if (!names.every((word) => mayRead(word, folder, isClosed))) return false;
   // of two folders it tells what is in the files of both
   if (name === "diff" && names.some(({ text }) => isFolder(resolve(folder, text)))) return false;
-  const flags = args.filter(isOption).map(({ text }) => text), below = (isHidden: boolean): boolean => [...names, ...names.length < 2 ? [{ text: "." }] : []].every(({ text }) => { const place = placeIn(text, folder); return place !== null && (!isThere(place) || !hasKeys(place, isClosed, isHidden)); });
+  const flags = args.filter(isOption).map(({ text }) => text), below = (isHidden: boolean, end?: string): boolean => [...names, ...names.length < 2 ? [{ text: "." }] : []].every(({ text }) => { const place = placeIn(text, folder); return place !== null && (!isThere(place) || !hasKeys(place, isClosed, isHidden, end)); });
   if (name === "rg") return !flags.some((flag) => /^--glob|^-[^-]*g/.test(flag)) && below(false);
-  if (name === "grep" && flags.some((flag) => /^-[^-]*r/.test(flag))) return flags.some((flag) => /^--include=\*\.(?!(?:key|pem|env|p12|pfx|kdbx|asc|gpg|crt|cer|jks|keystore|ovpn)$)[a-z0-9]+$/i.test(flag)) && !flags.some((flag) => /^--include=(?!\*\.[a-z0-9]+$)/i.test(flag)) || below(true);
+  if (name === "grep" && flags.some((flag) => /^-[^-]*r/.test(flag))) { const only = flags.filter((flag) => flag.startsWith("--include=")), end = only.length === 1 ? /^--include=\*(\.[a-z0-9]+)$/i.exec(only[0]!)?.[1] : undefined; return below(true, end?.toLowerCase()); }
   return true;
 }
 /** They make, move and change files, by these options alone. */
@@ -158,7 +161,7 @@ const MODULES = words("pytest mypy ruff black isort pyright");
 /** What git does in this repository alone, or with the remotes that are set up for it, and by which options. */
 const GIT: Table = {
   add: "-A|--all|-u|-v|--", commit: "-m|-am|-a|--message|-q|--quiet|--amend|--no-edit|--allow-empty", branch: "-a|-r|-v|-vv|--all|--list|--show-current", switch: "-c|--create", checkout: "-b", restore: "--staged|--", stash: "-m|-u|--include-untracked", tag: "-l|--list|-a|-m",
-  fetch: "", pull: "", merge: "--no-ff|--ff-only|--no-edit|--abort", "cherry-pick": "--abort", revert: "--no-edit|--abort", rebase: "--abort", mv: "", rm: "--",
+  fetch: "", pull: "", merge: "--no-ff|--ff-only|--no-edit", "cherry-pick": "", revert: "--no-edit", rebase: "", mv: "", rm: "--",
   status: "-s|-sb|-b|-u|--short|--branch|--porcelain(?:=v[12])?|--untracked-files=\\w+", "ls-files": "-[mdocs]+|--others|--exclude-standard|--modified|--cached|--deleted", "rev-parse": "--short(?:=\\d+)?|--abbrev-ref|--show-toplevel|--verify|--is-inside-work-tree|--show-prefix|-q", "merge-base": "--is-ancestor", describe: "--tags|--always|--abbrev=\\d+", shortlog: "-[sne]+",
   log: "-\\d+|-n|-n\\d+|--(?:oneline|stat|shortstat|numstat|name-only|name-status|graph|all|decorate|no-decorate|merges|no-merges|reverse|first-parent|follow|(?:max-count|since|until|after|before|author|grep|date|format|pretty)=[^]*)|--", "rev-list": "--count|--all|--max-count=\\d+", "ls-tree": "-r|--name-only", "check-ignore": "-[vq]+", worktree: "--porcelain",
   // without one of these they print what is in the files, also of times before, where a key may have been
@@ -171,7 +174,8 @@ const isOf = (list: string, option: string): boolean => list !== "" && new RegEx
 /** What git does, in the words of `Such`. `looks` where that is all. */
 function gitDoes([, first, ...rest]: readonly Word[], folder: string, isClosed: Closed): string | null {
   const verb = first?.text ?? "", args = rest.map(({ text }) => text), options = args.filter((arg) => arg.startsWith("-")), has = (...all: string[]): boolean => all.some((one) => options.includes(one));
-  if (!Object.hasOwn(GIT, verb) || !options.every((option) => isOf(GIT[verb]!, option))) return null;
+  // a link may lead to another repository
+  if (isLink(resolve(folder, ".git")) || !Object.hasOwn(GIT, verb) || !options.every((option) => isOf(GIT[verb]!, option))) return null;
   const isSaid = (i: number): boolean => ["commit", "tag", "stash"].includes(verb) && /^(?:-a?m|--message)$/.test(args[i - 1] ?? ""), named = rest.filter(({ text }, i) => !text.startsWith("-") && !isSaid(i));
   // a name with a colon is a file of a commit, or on another PC
   if (named.some((word) => isClosed(word.text) || isClosed(resolve(folder, word.text)) || !(/^[\w@{}^~./-]+:[^:]*$/.test(word.text) && GIT_LOOKS.has(verb) ? !/^[^:]*:\/\//.test(word.text) : !word.text.includes(":") && staysIn(word, folder)))) return null;
@@ -182,12 +186,12 @@ function gitDoes([, first, ...rest]: readonly Word[], folder: string, isClosed: 
     // where nothing is said, or it is said in an editor, that is another program
     case "commit": return has("-m", "-am", "--message", "--no-edit") && args.every((arg, i) => !/^(?:-a?m|--message)$/.test(arg) || args[i + 1] !== undefined) ? "git commit" : null;
     case "tag": return has("-a") !== has("-m") && !has("-l", "--list") ? null : "git tag";
-    case "merge": return has("--no-edit", "--ff-only", "--abort") ? "git merge" : null;
-    case "revert": return has("--no-edit", "--abort") ? "git revert" : null;
+    case "merge": return has("--no-edit", "--ff-only") ? "git merge" : null;
+    case "revert": return has("--no-edit") ? "git revert" : null;
     // a branch: what is taken back of files is lost
     case "checkout": case "switch": return isPlace || names.length !== 1 ? null : `git ${verb}`;
     case "restore": return has("--staged") ? "git restore --staged" : null;
-    case "stash": return ["", "push", "pop", "apply", "list"].includes(names[0] ?? "") ? "git stash" : null;
+    case "stash": return names.length <= 1 && ["push", "pop", "apply", "list"].includes(names[0] ?? "push") ? `git stash ${names[0] ?? "push"}` : null;
     // from just there, and just that
     case "fetch": case "pull": return names.length <= 2 && !isPlace && names.every((name) => /^[\w][\w./-]*$/.test(name)) ? ["git", verb, ...names].join(" ") : null;
     case "mv": return names.length === 2 && !names.some(isGuide) ? "git mv" : null;
@@ -210,7 +214,7 @@ function doesOf([first, ...rest]: readonly Word[], folder: string, root: string,
   const [verb = "", ...others] = args, inner = (from: number): string | null => { const does = Object.hasOwn(PROGRAMS, args[from] ?? "") && !Object.hasOwn(PROGRAMS[args[from]!]!, "run") || args[from] === "vitest" ? doesOf(rest.slice(from), folder, root, isClosed) : null; return does && [program, ...args.slice(0, from), does].join(" "); };
   if (/^python3?$/.test(program) && verb === "-m") return MODULES.has(others[0] ?? "") ? inner(1) : null;
   // one that is not there would be brought from the net
-  if (program === "npx" || program === "bunx") { for (let at = folder; isIn(at, root); at = resolve(at, "..")) if (isThere(resolve(at, "node_modules/.bin", verb || "?"))) return inner(0); return null; }
+  if (program === "npx" || program === "bunx") { for (let at = folder; isIn(at, root); at = resolve(at, "..")) { const place = placeOf(resolve(at, "node_modules/.bin", verb || "?")); if (place) return isIn(place, root) ? inner(0) : null; } return null; }
   if ((program === "uv" || program === "poetry") && verb === "run") return inner(1);
   if (FILES.has(program)) { const own = file(program === "deno" || program === "bun" ? verb === "run" ? others[0] ?? "" : verb : verb); if (own !== null) return options.length > 0 || plain.some((arg) => !/[./]/.test(arg) && isSent(arg)) ? null : `${program} ${own}`; }
   const table = Object.hasOwn(PROGRAMS, program) ? PROGRAMS[program]! : null;
@@ -270,10 +274,10 @@ export function suchOf(tool: string, input: Record<string, unknown>, home: strin
     if (Object.hasOwn(CHANGES, program)) {
       const script = program === "sed" ? scripts(args) : new Set<number>(), places = args.filter(({ text }, i) => !text.startsWith("-") && !script?.has(i));
       if (!script || places.length === 0 || !args.every(({ text }, i) => script.has(i) || !text.startsWith("-") || CHANGES[program]!.test(text))) return null;
-      if (!places.every(({ text }) => { const named = resolve(here, text), to = placeIn(text, here); return to !== null && isIn(to, root) && to !== root && [to, named].every((one) => !isGuide(one.slice(root.length)) && !isClosed(one)); })) return null;
+      if (!places.every(({ text }) => { const named = resolve(here, text), to = placeIn(text, here); return to !== null && isIn(to, root) && to !== root && !isShared(to) && [to, named].every((one) => !isGuide(one.slice(root.length)) && !isClosed(one)); })) return null;
       // into a folder, it is written to what is called so in there, which may be a link; and a whole folder over one that is there may meet many
       const last = places.at(-1)!.text;
-      if ((program === "cp" || program === "mv") && isFolder(resolve(here, last)) && (args.some(({ text }) => /^-[^-]*[rRp]/.test(text)) || !places.slice(0, -1).every(({ text }) => { const to = placeIn(`${last}/${text.split("/").filter(Boolean).at(-1) ?? ""}`, here); return to !== null && isIn(to, root) && !isGuide(to.slice(root.length)) && !isClosed(to); }))) return null;
+      if ((program === "cp" || program === "mv") && isFolder(resolve(here, last)) && (args.some(({ text }) => /^-[^-]*[rRp]/.test(text)) || !places.slice(0, -1).every(({ text }) => { const to = placeIn(`${last}/${text.split("/").filter(Boolean).at(-1) ?? ""}`, here); return to !== null && isIn(to, root) && !isShared(to) && !isGuide(to.slice(root.length)) && !isClosed(to); }))) return null;
       all.push({ of: "files", folder: root });
       continue;
     }
