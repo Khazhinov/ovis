@@ -1,7 +1,7 @@
 /**
  * The new screens (next/client) in the hosted shell, in a real browser, over a real relay to a real PC: what the host of
  * the shell is asked for names nothing of the PC, all else goes through the relay, and the shell's policy is enforced and
- * clean. A shell without the new screens shows the earlier ones at the same address: so each step looks first which these are.
+ * clean. Of two PCs in one browser each alerts by its own subscription alone. A shell without the new screens shows the earlier ones at the same address: so each step looks first which these are.
  */
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -14,9 +14,15 @@ await runOnOwnHerdr("the new screens over a relay", async () => {
   await import("./test-herdr.ts");
   const { paneRead, workspaceClose, workspaceCreate } = await import("../apps/host/herdr/client.ts");
   const { chromePath } = await import("./chrome-path.ts"), { assertCspClean, watchCsp } = await import("./csp-violations.ts"), { closeMarked } = await import("./relay-qa-teardown.ts");
-  const { relayServerTree } = await import("./relay-browser-bridge.ts"), { relayShellHarness } = await import("./relay-shell-qa-harness.ts");
+  const { relayServerTree } = await import("./relay-browser-bridge.ts"), { bounded, deferred, relayShellHarness } = await import("./relay-shell-qa-harness.ts");
+  const { startFakePushService } = await import("../apps/host/services/notify/push.fake.ts"), { decodeOffer } = await import("../packages/mux/relay-offer.ts");
   const h = await relayShellHarness(await relayServerTree(), { next: true });
   const folder = mkdtempSync(join(tmpdir(), "ovis-relay-private-folder-"));
+  const isNew = async (page: Page, id: string): Promise<void> => {
+    await page.waitForURL((url) => url.pathname === `/s/${id}/next/`);
+    await page.getByRole("link", { name: "Settings", exact: true }).first().waitFor();
+    assert.equal(await page.locator(".app").count(), 0, "these are the earlier screens");
+  };
   try {
     assert.match(await (await fetch(`${h.origin}/`)).text(), /<meta name="ovis-next"/, "the shell was built without the new screens");
     await h.startPcRelay();
@@ -26,19 +32,14 @@ await runOnOwnHerdr("the new screens over a relay", async () => {
     const offer = await h.serverOffer(), id = offer.server_id, home = `${h.origin}/s/${id}/next/#`, at = `${home}/pc/${id}/pane/${encodeURIComponent(pane)}`;
     const { context, page } = await h.open({ width: 1440, height: 900 }), asked: string[] = [];
     context.on("request", (request) => { asked.push(request.url()); });
-    const isNew = async (page: Page): Promise<void> => {
-      await page.waitForURL((url) => url.pathname === `/s/${id}/next/`);
-      await page.getByRole("link", { name: "Settings", exact: true }).first().waitFor();
-      assert.equal(await page.locator(".app").count(), 0, "these are the earlier screens");
-    };
     const reads = (page: Page): Promise<void> => page.getByText("Nobody else reads this.").waitFor();
     const from = h.hostRequests.length;
     try {
       await h.pairFrom(page, offer);
-      await isNew(page);
+      await isNew(page, id);
       await page.goto(`${at}/terminal`);
       await page.reload();
-      await isNew(page);
+      await isNew(page, id);
       // what is typed reaches the PC, by the relay alone
       await page.locator(".xterm-screen, [data-terminal], canvas").first().click();
       await page.keyboard.type("echo by-relay-$((20+3))\n");
@@ -52,7 +53,7 @@ await runOnOwnHerdr("the new screens over a relay", async () => {
       h.csp.push(await watchCsp(other));
       await other.goto(`${at}/file/private-notes.md`);
       await reads(other);
-      await isNew(other);
+      await isNew(other, id);
       await page.goto(`${home}/settings/devices`);
       await page.getByRole("heading", { name: "PCs & devices", level: 1 }).waitFor();
 
@@ -76,6 +77,53 @@ await runOnOwnHerdr("the new screens over a relay", async () => {
       await closeMarked(context);
       await workspaceClose(made.workspace.workspace_id);
     }
+
+    // two PCs in one browser: each has the subscription that was made on its own page, and its alert goes there alone
+    h.synced2 = deferred<void>();
+    const ask = (what: string): Promise<Response> => fetch(`${h.base2}/api/relay/${what}`, { method: "POST", headers: { origin: h.base2, "x-herdr-update": "1" } });
+    assert.equal((await ask("start")).status, 200, "the relay of the second PC did not start");
+    await bounded(h.synced2.promise, "the second PC at the relay");
+    const second = decodeOffer((await (await ask("offer")).json() as { url: string }).url);
+    assert.ok(second, "the second PC gave no link");
+    const desk = { offer: await h.serverOffer(), app: h.app, fake: await startFakePushService() }, laptop = { offer: { ...second, name: "Laptop" }, app: h.app2, fake: await startFakePushService() };
+    h.fakes.push(desk.fake, laptop.fake);
+    const both = await h.open({ width: 1440, height: 900 }), ended: (() => void)[] = [];
+    try {
+      await both.context.grantPermissions(["notifications"], { origin: h.origin });
+      await h.fakePushManager(both.context, { [desk.offer.server_id]: desk.fake.subscription, [laptop.offer.server_id]: laptop.fake.subscription });
+      const holds = ({ app }: typeof desk, { fake }: typeof desk, device: string): boolean => app.context.services.core.push.status({ endpoint: fake.subscription.endpoint, keys: fake.subscription.keys }, device) !== null;
+      const pages: [typeof desk, typeof desk, string][] = [];
+      for (const [pc, other] of [[desk, laptop], [laptop, desk]] as const) {
+        const page = pages.length === 0 ? both.page : await both.context.newPage(), server = pc.offer.server_id;
+        if (page !== both.page) h.csp.push(await watchCsp(page));
+        await h.pairFrom(page, pc.offer);
+        await isNew(page, server);
+        const device = (await h.saved(page, server))?.device_id;
+        assert.ok(device, "the PC let no device in");
+        ended.push(() => { pc.app.context.services.devices.revoke(device); });
+        const end = Date.now() + 20_000;
+        while (!holds(pc, pc, device)) { assert.ok(Date.now() < end, `${pc.offer.name} was not told where this device's alerts go`); await Bun.sleep(100); }
+        pages.push([pc, other, device]);
+      }
+      for (const [pc, other, device] of pages) {
+        assert.equal(holds(pc, other, device), false, `${pc.offer.name} knows where the alerts of the other PC go`);
+        const before = other.fake.received.length;
+        const { push } = pc.app.context.services.core;
+        assert.equal(await push.sendTest(other.fake.subscription.endpoint), null, `${pc.offer.name} sends to the other PC's address`);
+        // the settings in the hosted shell have no button for it yet
+        await push.sendTest(pc.fake.subscription.endpoint);
+        const alert = await pc.fake.waitFor(() => true, `the alert of ${pc.offer.name}`, 20_000);
+        assert.ok(alert.vapidValid, "its signature is wrong");
+        assert.equal(alert.vapidKey, pc.app.context.services.core.push.publicKey(), "another PC signed it");
+        assert.equal(other.fake.received.length, before, `the alert of ${pc.offer.name} went to the other PC's address too`);
+      }
+      assert.notEqual(desk.app.context.services.core.push.publicKey(), laptop.app.context.services.core.push.publicKey(), "both PCs sign with one key");
+      assertCspClean(h.csp, "the new screens of two PCs under the shell's enforced policy");
+      console.log("The alerts of two PCs in one browser: each goes to its own subscription alone, signed by its own key.");
+    } finally {
+      for (const end of ended) end();
+      await closeMarked(both.context);
+    }
   } finally {
     if (h.browser) await closeMarked(h.browser);
     await h.site.stop(true);
@@ -83,6 +131,7 @@ await runOnOwnHerdr("the new screens over a relay", async () => {
     await h.service2.shutdown();
     await h.app.stop();
     await h.app2.stop();
+    for (const fake of h.fakes) await fake.stop();
     await h.relay?.stop();
     for (const dir of [h.stateDir, h.stateDir2, h.shellDir, folder]) rmSync(dir, { recursive: true, force: true });
   }
