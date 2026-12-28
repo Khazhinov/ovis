@@ -383,23 +383,26 @@ export class Channel {
     const { id } = ask;
     if (!this.#asks.some((one) => one.id === id)) return "gone";
     if (this.#over || this.#isStopped || access?.aborted || still?.() === false) return "none";
-    const input = response.behavior === "allow" ? response.updatedInput ?? ask.input : null, command = input?.["command"], ms = input?.["timeout"], name = crypto.randomUUID().slice(0, 8);
+    const input = response.behavior === "allow" ? response.updatedInput ?? ask.input : null;
+    // what runs is what stood on the card, or what was judged to go without one, and nothing else
+    if (input && !Bun.deepEquals(input, ask.input) && !Bun.deepEquals(input, this.#goes(ask))) return "none";
+    const command = input?.["command"], ms = input?.["timeout"], name = crypto.randomUUID().slice(0, 8);
     const answered = [...this.#known.answered ?? [], id], its = { call, name, ...typeof ms === "number" && { ms } };
     if (!this.#surely({ answered, ...input && { commands: { ...this.#known.commands, [id]: its } } })) return "none";
     this.#drop((one) => one.id === id);
     if (input === null) return await this.#put(this.#voice.tells({ call }, response.behavior === "deny" && response.message || "The person said no to this.", true), 0) as Went;
-    if (typeof command === "string") new Runs(this.#run).begin(name, command, this.home);
+    if (typeof command === "string") new Runs(this.#run).begin(name, command, this.home, its.ms);
     void this.#awaits(id, its);
     return "all";
   }
-  /** Those that run, each with what ends it. */
-  readonly #running = new Map<string, AbortController>();
+  /** Those that run, by the ask: what each is called. */
+  readonly #running = new Map<string, string>();
   /** Tells what came of a command, once: also of one that an Ovis before this one began. */
-  async #awaits(id: string, { name, call, ms }: NonNullable<z.infer<typeof Kept>["commands"]>[string]): Promise<void> {
+  async #awaits(id: string, { name, call }: NonNullable<z.infer<typeof Kept>["commands"]>[string]): Promise<void> {
     if (this.#running.has(id)) return;
-    const { run } = this.#known, ends = new AbortController();
-    this.#running.set(id, ends);
-    const ran = await new Runs(this.#run).over(name, { ms, stops: ends.signal, leaves: () => this.#over });
+    const { run } = this.#known;
+    this.#running.set(id, name);
+    const ran = await new Runs(this.#run).over(name, () => this.#over);
     this.#running.delete(id);
     if (ran === null || this.#known.run !== run) return;
     if (await this.#put(this.#voice.tells({ call }, ran.text, ran.isError), 0) !== "none") this.#keep({ commands: Object.fromEntries(Object.entries(this.#known.commands ?? {}).filter(([one]) => one !== id)) });
@@ -423,7 +426,7 @@ export class Channel {
     if (!this.#works && this.#asks.length === 0) return "all";
     const turn = this.#turns, end = Date.now() + STOP_MS;
     this.#isStopped = true;
-    for (const ends of this.#running.values()) ends.abort();
+    for (const name of this.#running.values()) new Runs(this.#run).stop(name);
     try {
       for (const line of this.#voice.stops(crypto.randomUUID())) void this.#put(line, 0, access);
       this.#wake();
@@ -671,7 +674,9 @@ sh -c 'echo $$ > "$D/pid"; exec ${id} "$@"' ${id} ${args} <> "$D/in" 2> "$D/err"
     }
     if (this.#lives()) throw new Error("What Collie ran in cannot be ended");
     // nothing goes on that nobody can stop any more
-    await Promise.all(Object.values(its.commands ?? {}).map(({ name }) => new Runs(join(this.#folder, its.run ?? "none")).over(name, { stops: AbortSignal.abort() })));
+    const runs = new Runs(join(this.#folder, its.run ?? "none")), names = Object.values(its.commands ?? {}).map(({ name }) => name);
+    for (const name of names) runs.stop(name);
+    await Promise.all(names.map((name) => runs.over(name)));
     // it finds its pipe closed, and what is still in it goes nowhere
     while (this.#writing) await Bun.sleep(WORKS_MS);
     if (this.#works) await this.#last();
@@ -857,7 +862,7 @@ sh -c 'echo $$ > "$D/pid"; exec ${id} "$@"' ${id} ${args} <> "$D/in" 2> "$D/err"
     };
     // what only looks needs no yes, and is no harm twice
     if (this.program.looks?.includes(tool ?? "")) {
-      const [text, isError] = await look(tool!, input, this.#shutNow()).then((text) => [text, false] as const, (error: unknown) => [error instanceof Error ? error.message : String(error), true] as const);
+      const [text, isError] = await look(tool!, input, () => this.#shutNow()).then((text) => [text, false] as const, (error: unknown) => [error instanceof Error ? error.message : String(error), true] as const);
       if (this.#known.run === run) await this.#put(this.#voice.tells(call, text, isError), 0);
       return;
     }

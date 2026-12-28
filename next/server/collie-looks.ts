@@ -24,13 +24,13 @@ export const LOOKS = [
 /** The same of all, so that nobody learns what is there. */
 const NO = "This is not there, it is no text or too large, or it is closed to you. Look for no way around that.";
 /** The file as it is, whatever comes in its place meanwhile: it is judged by where the opened one lies. */
-async function opened(place: string, closed: readonly string[]): Promise<{ file: FileHandle; text: string } | null> {
+async function opened(place: string, closed: () => readonly string[]): Promise<{ file: FileHandle; text: string } | null> {
   const file = await open(place, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(() => null);
   if (!file) return null;
   try {
     const is = await file.stat();
     // one with a second name may be a key by its first
-    if (is.isFile() && is.nlink === 1 && is.size <= MOST_FILE && opens(place, closed) === place) {
+    if (is.isFile() && is.nlink === 1 && is.size <= MOST_FILE && opens(place, closed()) === place) {
       const bytes = await file.readFile();
       if (!bytes.subarray(0, 8_000).includes(0)) return { file, text: bytes.toString() };
     }
@@ -38,17 +38,17 @@ async function opened(place: string, closed: readonly string[]): Promise<{ file:
   await file.close();
   return null;
 }
-async function textOf(place: string, closed: readonly string[]): Promise<string | null> {
+async function textOf(place: string, closed: () => readonly string[]): Promise<string | null> {
   const is = await opened(place, closed);
   await is?.file.close();
   return is?.text ?? null;
 }
 /** What is right in a folder that is still the one it was judged to be once all of it is read, without a name of what is closed. */
-async function* inside(place: string, closed: readonly string[]): AsyncGenerator<Dirent> {
+async function* inside(place: string, closed: () => readonly string[]): AsyncGenerator<Dirent> {
   const all: Dirent[] = [];
   for await (const one of await opendir(place)) if (all.push(one) >= MOST_NAMES) break;
-  if (opens(place, closed) !== place) return;
-  const isClosed = shut(closed);
+  if (opens(place, closed()) !== place) return;
+  const isClosed = shut(closed());
   for (const one of all) if (!isClosed(join(place, one.name))) yield one;
 }
 const short = (line: string): string => line.length > MOST_LINE ? `${line.slice(0, MOST_LINE)} …` : line;
@@ -60,10 +60,10 @@ function told(lines: readonly string[], more: string): string {
 }
 
 /** Does what one of `LOOKS` was called for. Throws what it did not do. */
-export async function look(tool: string, input: unknown, closed: readonly string[]): Promise<string> {
+export async function look(tool: string, input: unknown, closed: () => readonly string[]): Promise<string> {
   const given = Object.hasOwn(GIVEN, tool) ? GIVEN[tool as keyof typeof GIVEN].safeParse(input) : null;
   if (!given?.success) throw new Error("There is no such tool, or it was called with something else than it takes.");
-  const place = opens(given.data.path, closed);
+  const place = opens(given.data.path, closed());
   if (place === null) throw new Error(NO);
   if (tool === "list") {
     const names: string[] = [];
@@ -83,7 +83,7 @@ export async function look(tool: string, input: unknown, closed: readonly string
       if (found.length >= MOST_FOUND || Date.now() > end) { isAll = false; break; }
       const at = join(folder, one.name);
       // a link is not gone after: what it leads to is found where it lies
-      if (one.isDirectory()) { if (!PASSED.has(one.name) && opens(at, closed) === at) folders.push(at); } else if (one.isFile() && called.match(one.name)) {
+      if (one.isDirectory()) { if (!PASSED.has(one.name) && opens(at, closed()) === at) folders.push(at); } else if (one.isFile() && called.match(one.name)) {
         const text = await textOf(at, closed);
         if (text?.includes(words)) for (const [n, line] of text.split("\n").entries()) if (line.includes(words) && found.push(`${at}:${n + 1}: ${short(line)}`) >= MOST_FOUND) break;
       }

@@ -11,7 +11,7 @@ function there() {
   made.push(root);
   for (const folder of ["shop/pages", "shop/.ssh", "shop/node_modules/a", "other"]) mkdirSync(at(folder), { recursive: true });
   for (const [name, text] of [["shop/menu.md", "Soup\nHerbs of spring\nRice\n"], ["shop/pages/index.html", "<h1>Herbs of spring</h1>"], ["shop/.env", "KEY=Herbs of spring"], ["shop/.ssh/id_rsa", "Herbs of spring"], ["shop/node_modules/a/x.md", "Herbs of spring"], ["shop/bytes", "Herbs of spring\0"], ["other/MEMORY.md", "Herbs of spring"]] as const) writeFileSync(at(name), text);
-  return { at, does: (tool: string, input: object) => look(tool, input, [at("other")]) };
+  return { at, does: (tool: string, input: object) => look(tool, input, () => [at("other")]) };
 }
 
 it("reads a file, a part of it, and what is in a folder", async () => {

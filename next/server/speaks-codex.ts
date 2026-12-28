@@ -49,7 +49,7 @@ const Line = z.object({
     callId: z.optional(z.string()), tool: z.optional(z.string()), arguments: z.optional(z.unknown()), error: z.optional(z.object({ codexErrorInfo: z.optional(z.unknown()) })),
   })),
 });
-const Known = z.object({ hello: z.optional(z.string()), thread: z.optional(z.string()), turn: z.optional(z.string()), look: z.optional(z.string()) });
+const Known = z.object({ hello: z.optional(z.string()), thread: z.optional(z.string()), turn: z.optional(z.string()), last: z.optional(z.string()), look: z.optional(z.string()) });
 type Known = z.infer<typeof Known>;
 
 /** A message or an answer that `app-server` is given. The ids begin with a word that says what was asked. */
@@ -98,10 +98,10 @@ class CodexVoice implements Voice {
     // what the other thread does is nobody's to hear, but nothing that is asked stays without an answer
     if (id !== undefined) return [{ is: "wants", line: no(id) }, ...method === ASKS_BY || this.#known.turn === undefined ? [] : this.stops(`no ${id}`).map((line): Heard => ({ is: "wants", line }))];
     if (params?.threadId === undefined || params.threadId !== thread || thread === look) return [];
-    if (method === "turn/started") return [{ is: "begins", session: thread }, ...this.#in(params.turn?.id)];
+    if (method === "turn/started") return params.turn?.id === undefined || params.turn.id === this.#known.last ? [] : [{ is: "begins", session: thread }, ...this.#in(params.turn.id)];
     if (method === "turn/completed") {
       if (params.turn?.id !== this.#known.turn) return [];
-      this.#known = { ...this.#known, turn: undefined };
+      this.#known = { ...this.#known, turn: undefined, last: params.turn?.id };
       this.#stops = undefined;
       return [{ is: "over" }];
     }

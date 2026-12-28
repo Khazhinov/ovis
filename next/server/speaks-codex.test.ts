@@ -49,7 +49,7 @@ it("hears its own thread alone, ends a turn that asks for what it has not, and s
   expect([next.stops("s")[0], next.says("Go on")]).toMatchObject([{ method: "turn/interrupt", params: { threadId: "t1", turnId: "u1" } }, { method: "turn/start", params: { threadId: "t1", input: [{ type: "text", text: "Go on" }] } }]);
   const ends = (id: string) => next.hears(JSON.stringify(on("turn/completed", { turn: { id } })));
   // one before it is over long since, and so is this one the second time
-  expect([ends("u0"), ends("u1"), ends("u1")]).toEqual([[], [{ is: "over" }], []]);
+  expect([ends("u0"), ends("u1"), ends("u1"), next.hears(JSON.stringify(on("turn/started", { turn: { id: "u1" } })))]).toEqual([[], [{ is: "over" }], [], []]);
   expect(next.stops("early")).toEqual([]);
   expect(next.hears(JSON.stringify({ id: "turn a", result: { turn: { id: "u2" } } }))).toMatchObject([{ is: "wants", line: { method: "turn/interrupt", params: { turnId: "u2" } } }]);
 });
@@ -140,6 +140,8 @@ runs("runs a command once somebody has said yes to just that, tells what came of
   await until(() => channel.asks.length === 2);
   const [one, two] = channel.asks;
   expect(one).toMatchObject({ tool: "Bash", input: { command: "echo once >> count; echo done", description: "To count" } });
+  // a yes is to what stands on the card, and to nothing else
+  expect(await channel.answer(one!, { behavior: "allow", updatedInput: { ...one!.input, command: "echo other >> count" } })).toBe("none");
   // two at the same time to the same one: one of them counts
   expect((await Promise.all([channel.answer(one!, { behavior: "allow" }), channel.answer(one!, { behavior: "allow" })])).sort()).toEqual(["all", "gone"]);
   expect(await program.hears(1)).toEqual([{ id: 0, result: { success: true, contentItems: [{ type: "inputText", text: "done\n" }] } }]);
