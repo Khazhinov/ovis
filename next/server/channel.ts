@@ -110,7 +110,7 @@ const Kept = z.object({
   agreed: z.optional(z.record(z.string(), z.string())),
   /** The last that was said to it was news of an agent, and not the person's. */
   news: z.optional(z.boolean()),
-  /** It was gone back to, and nothing was said there since. */
+  /** It was gone back to: a message for one that had nothing in it yet is for another, however much was said here since. */
   back: z.optional(z.boolean()),
   /** What it does without a question. */
   allows: z.optional(Allows), turn: z.optional(z.number()),
@@ -309,11 +309,13 @@ export class Channel {
     return "all";
   }
 
+  /** Whether what was written for the conversation `of` is for another one than this. One that was gone back to has something in it, as long as its record is there; and one that has just begun may have its first words by now. */
+  isOther(of: string | null | undefined): boolean { return of === null ? this.#known.back === true && this.record !== undefined && existsSync(this.record) : of !== undefined && of !== this.session; }
+
   /** Says it, and starts the program first where none runs. `of`: the conversation it is meant for, null for one that had nothing in it yet, if whoever wrote it knew. */
   async say(text: string, access?: AbortSignal, of?: string | null, news = false): Promise<Went | Missing | "question" | "conversation" | "failed"> {
     while (this.#moves) await this.#moves.over.catch(() => {});
-    // one that was gone back to has something in it, as long as its record is there; and one that has just begun may have its first words by now
-    if (of === null ? this.#known.back && this.record && existsSync(this.record) : of !== undefined && of !== this.session) return "conversation";
+    if (this.isOther(of)) return "conversation";
     this.#says += 1;
     try {
       // what the person says while it is still at the news ends nothing of that: it goes on with both
@@ -336,7 +338,6 @@ export class Channel {
     const went = await this.#put({ type: "user", message: { role: "user", content: text }, parent_tool_use_id: null }, 3, access);
     const isIn = went === "all" || went === "part";
     if (isIn && !this.#known.title && !text.startsWith("/")) this.#keep({ title: text.split("\n", 1)[0]!.slice(0, 120) });
-    if (isIn && this.#known.back) this.#keep({ back: undefined });
     if (went === "all") { this.#works = true; this.#tell("state"); this.#wake(); }
     return went;
   }
@@ -487,7 +488,7 @@ export class Channel {
     try {
       came = await this.#come(this.session, ends);
       if (came === "lost") {
-        this.#keep({ session: undefined, record: undefined });
+        this.#keep({ session: undefined, record: undefined, title: undefined, back: undefined });
         came = await this.#come(null, ends);
       }
     } catch (error) { if (!cancel.signal.aborted) throw error; } finally {
@@ -556,7 +557,7 @@ sh -c 'echo $$ > "$D/pid"; exec claude "$@"' claude -p --input-format stream-jso
       this.#read();
       if (this.#why) return this.#why;
       if (this.#heard.has(hello)) return null;
-      if (!this.#lives()) { if (came) return /No conversation found/.test(read(join(this.#run, "err"))) ? "lost" : "failed"; } else if (!came) {
+      if (!this.#lives()) { if (came || this.#wasThere()) return /No conversation found/.test(read(join(this.#run, "err"))) ? "lost" : "failed"; } else if (!came) {
         came = true;
         void this.#put({ type: "control_request", request_id: hello, request: { subtype: "initialize", sdkMcpServers: ["ovis"] } }, 0);
       }
@@ -564,6 +565,11 @@ sh -c 'echo $$ > "$D/pid"; exec claude "$@"' claude -p --input-format stream-jso
     return "failed";
   }
 
+  /** Whether it has begun and ended already, as it may between two looks. Only what is certain counts: when a process began cannot always be read. */
+  #wasThere(): boolean {
+    const pid = Number(read(join(this.#run, "pid")));
+    try { return pid > 0 && !process.kill(pid, 0); } catch (error) { return (error as NodeJS.ErrnoException).code === "ESRCH"; }
+  }
   /** Writes down which process it is: the number alone may be another one's later. */
   #note(): void {
     const pid = Number(read(join(this.#run, "pid"))), born = pid > 0 ? this.#born(pid) : null;
@@ -735,7 +741,7 @@ sh -c 'echo $$ > "$D/pid"; exec claude "$@"' claude -p --input-format stream-jso
       this.#works = true;
       // those of the turn before are in its record, which may be another one now
       if (this.words) this.words = { ...this.words, text: "" };
-      if (said.session_id && said.session_id !== this.session) this.#keep({ session: said.session_id, record: undefined, ...this.session && { ...this.#left(), title: undefined } });
+      if (said.session_id && said.session_id !== this.session) this.#keep({ session: said.session_id, record: undefined, ...this.session && { ...this.#left(), title: undefined, back: undefined } });
     } else if (type === "stream_event" && own && event) {
       const { words } = this, { content_block: block, delta } = event;
       if (event.type === "message_start") this.#message = { ...this.#message, now: event.message?.id };
