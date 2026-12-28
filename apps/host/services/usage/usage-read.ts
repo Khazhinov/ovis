@@ -19,7 +19,7 @@ export interface UsageContext {
   keychain(service: string, account?: string): Promise<KeychainRead>;
   run(argv: string[], timeoutMs?: number, signal?: AbortSignal): Promise<string | null>;
   has(command: string): boolean;
-  /** An agent of the catalog that this server's own PATH may lack, and the PATH to run it with: an installer puts it where the person's next shell looks. */
+  /** An agent of the catalog, or Cursor's CLI, that this server's own PATH may lack, and the PATH to run it with: an installer puts it where the person's next shell looks. */
   find?(command: string): Promise<{ executable: string; path: string } | null>;
   now(): number;
 }

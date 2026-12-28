@@ -135,10 +135,10 @@ export function systemUsageContext(): UsageContext {
   const detector = new AgentDetector({ locate: catalogLocator({ probe: defaultLoginProbe() }) });
   const platform = catalogPlatform(process.platform);
   const find = async (command: string): Promise<{ executable: string; path: string } | null> => {
-    // no other name: several programs are called `agent`
+    // Cursor's CLI is not in the catalog, and of its two names only this one is its own: several programs are called `agent`
     const entry = AGENT_CATALOG.find(({ detect }) => detect.binaries.includes(command));
-    if (entry === undefined) return null;
-    const executable = await detector.executable(command, platform === null ? [] : entry.detect.install_dirs?.[platform] ?? [], platform);
+    if (entry === undefined && command !== "cursor-agent") return null;
+    const executable = await detector.executable(command, platform === null ? [] : entry?.detect.install_dirs?.[platform] ?? [], platform);
     return executable === null || !isAbsolute(executable) ? null : { executable, path: detector.commandPath(executable).split(delimiter).filter(isAbsolute).join(delimiter) };
   };
   return {
