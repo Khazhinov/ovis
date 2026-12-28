@@ -68,7 +68,7 @@ runs("says that nobody knows where the shell that ran it is gone, and begins not
 runs("tells the end of what is long, and ends one that says too much", async () => {
   const { home, at } = await there();
   at.begin("a", "seq 1 30000; echo last", home);
-  const { text, isError } = await at.over("a", { stops: never });
+  const { text, isError } = (await at.over("a", { stops: never }))!;
   expect([text.length < 61_000, text.startsWith("("), text.endsWith("30000\nlast\n"), isError]).toEqual([true, true, true, false]);
   at.begin("b", "yes", home);
   expect(await at.over("b", { stops: never })).toMatchObject({ isError: true, text: expect.stringContaining("it said too much") });
