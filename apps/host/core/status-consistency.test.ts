@@ -3,6 +3,8 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { HerdrPane, ServerMessage } from "../../../packages/protocol/protocol.ts";
 import { at, claude as planTranscript } from "../panes/session-plan.fixture.ts";
+import * as codex from "../agents/codex/codex.ts";
+import * as transcriptPaths from "../panes/transcript-paths.ts";
 import { collectorSnapshot, handlers, useStatusFixtures } from "./status.fake.ts";
 
 const { hub, root } = useStatusFixtures();
@@ -65,6 +67,25 @@ describe("a status belongs to the selected conversation", () => {
     handlers.onStatus("p", "working", "aider");
     expect(h.status.contextOf("p")).toBeNull();
     expect(h.status.planOf("p")).toBeNull();
+  });
+
+  it("names the file that the conversation in a pane is in now, though the pane is told as the same session", async () => {
+    let now = "/before.jsonl";
+    using _held = spyOn(codex, "codexOpenRollout").mockImplementation(async () => now);
+    using _found = spyOn(transcriptPaths, "paneTranscript").mockImplementation(async () => ({ source: "claude-transcript", path: now }));
+    const h = hub();
+    for (const agent of ["codex", "claude", "omo"]) {
+      now = "/before.jsonl";
+      h.herdrSays(pane("idle", "first", agent));
+      await h.snapshot();
+      expect([agent, await h.status.recordOf("p")]).toEqual([agent, "/before.jsonl"]);
+      now = "/after-new.jsonl";
+      expect([agent, await h.status.recordOf("p")]).toEqual([agent, "/after-new.jsonl"]);
+    }
+    h.herdrSays(pane("idle", "first", "aider"));
+    await h.snapshot();
+    expect(await h.status.recordOf("p")).toBeNull();
+    expect(await h.status.recordOf("gone")).toBeNull();
   });
 
   it.each(["selection", "terminal"])("drops events from the previous %s while preserving other panes in an overlapping read", async change => {

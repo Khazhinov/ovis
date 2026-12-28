@@ -211,9 +211,9 @@ export async function handleWorkspaceRequest(request: Request, url: URL, pathnam
     if (request.method !== "GET") return badRequest("method_not_allowed", "use GET");
     if (request.headers.get("sec-fetch-site") === "cross-site") return jsonResponse({ error: { code: "cross_site", message: "Pull requests are read from this app" } }, 403);
     try {
-      // the file each agent's conversation is followed in anyway (its plan and its context are read from it) tells whether it changed
+      // the file each agent's conversation is in now tells whether there is anything new to read
       const openWorkspaces = await readOpenWorkspaces((paneId) => agents.conversation(paneId, {}), recordOf && (async (paneId) => {
-        const path = recordOf(paneId);
+        const path = await recordOf(paneId);
         return path === null ? null : recordState(path);
       }));
       const overview = await listOpenPullRequests(openWorkspaces, url.searchParams.get("refresh") === "1");

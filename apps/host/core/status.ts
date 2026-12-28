@@ -1161,8 +1161,17 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
     /** Of what runs in the pane now, from what is kept: nothing is read for it. */
     contextOf: (paneId: string): PaneContext | null => { const pane = roster.pane(paneId); return pane && roster.change(pane) === null ? views.contextOf(pane) : null; },
     planOf: (paneId: string): PlanSummary | null => { const pane = roster.pane(paneId); return pane && roster.change(pane) === null && plans.known(pane) ? plans.summaryOf(paneId) : null; },
-    /** The file the conversation of what runs in the pane now is followed in, for its plan and its context. */
-    recordOf: (paneId: string): string | null => { const pane = roster.pane(paneId); return pane && roster.change(pane) === null ? plans.recordOf(pane) : null; },
+    /**
+     * The file the conversation of what runs in the pane is in now, asked as whoever reads the conversation asks. The one that
+     * the plans follow may be that of the conversation before for a while after /new or a resume. For a Codex only what it
+     * holds open: to weigh the rollouts of its folder costs as much as to read the conversation, which is done then.
+     */
+    recordOf: async (paneId: string): Promise<string | null> => {
+      const pane = roster.pane(paneId);
+      if (!pane || roster.change(pane) !== null) return null;
+      if (pane.agent === "codex") return await codexOpenRollout(paneId, pane.cwd, await paneCodexHome(paneId, options.codexHome));
+      return pane.agent === "claude" || pane.agent === "omo" ? (await paneTranscript(paneId, options.codexHome)).path : null;
+    },
     get cards() { return cards; },
     cardTick, clientSnapshot, passiveSnapshot, deliverySnapshot, currentHerdrLifetime, queueHeld, countVisit, machines, broadcastAll, logPushError, collector: tracked, hookTurn, contextChanged, codexLooks: () => codex.looks(),
     agyLooks: () => agy.settled() };

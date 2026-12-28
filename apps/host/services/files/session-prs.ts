@@ -210,8 +210,9 @@ export async function readWorkspaceSessionPrRefs(
   for (const pane of candidates) {
     const began = performance.now();
     results.push(await readPanePrRefs(pane.pane_id, readConversation, stateOf));
-    const took = performance.now() - began;
-    await new Promise<void>((rested) => setTimeout(rested, Math.min(took, PANE_REST_MS)));
+    const took = performance.now() - began, rested = Promise.withResolvers<void>();
+    setTimeout(rested.resolve, Math.min(took, PANE_REST_MS));
+    await rested.promise;
   }
 
   for (let i = 0; i < candidates.length; i += 1) {

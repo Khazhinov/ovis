@@ -82,11 +82,6 @@ export class SessionPlans {
     return where ? readPlan(where.source, where.path, { left: 0 }) : null;
   }
 
-  /** The file the conversation of what runs in the pane is followed in; null while that is not known. */
-  recordOf(pane: HerdrPane): string | null {
-    return this.known(pane) ? this.panes.get(pane.pane_id)!.where!.path : null;
-  }
-
   known(pane: HerdrPane): boolean {
     const tracked = this.panes.get(pane.pane_id);
     return tracked?.where != null && tracked.key === keyOf(pane);
