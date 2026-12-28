@@ -37,6 +37,8 @@ export const agentsWords: AgentsSettingsWords = {
     piDesc: (pc) => `开启后，pi 在这里和它的终端里都会不经询问直接运行 Shell 命令。从 ${pc} 上的下次启动开始生效。`,
     claude: { default: "Agent 默认", acceptEdits: "自动接受编辑", auto: "自动", plan: "计划", dontAsk: "不询问", bypassPermissions: "跳过权限检查" },
     codex: { default: "Agent 默认", readOnly: "只读", auto: "自动", fullAccess: "完全访问" },
+  },
+  browser: {
     pages: "网页", pressLast: "最后一个按钮由我来按", pressLastNote: "这是告诉 Agent 的规则，并不会强制阻止。",
     pressLastDesc: "在付款、提交申请、发布或删除的最后一步之前，Agent 会把页面交给你。关闭后，从它打开的下一个页面起，它可以自己按。登录和验证码仍由你来完成，除非你另有指示。",
   },
@@ -74,6 +76,8 @@ export const agentsWords: AgentsSettingsWords = {
     groupName: (group) => `分组名称：${group}`, newGroup: "新分组", addGroup: "添加分组", removeGroup: (group) => `删除分组“${group}”`, groupUp: (group) => `将分组“${group}”上移`, groupDown: (group) => `将分组“${group}”下移`,
     agentsHeading: "Agent", agentLocks: "锁定已固定的 Agent",
     agentLocksDesc: "在已固定 Agent 的菜单中添加“锁定 Agent”。之后在任何设备上，Ovis 都无法关闭已锁定 Agent 的窗格、标签页或工作区；通过 herdr 本身或使用 herdr 的脚本仍可关闭。herdr 或电脑重新启动后，锁定即解除。要锁定其他电脑上的 Agent，那台电脑上的 Ovis 也需要支持此功能。",
+    ompSides: "OMP 旁支对话标签",
+    ompSidesDesc: "在此设备上，为 OMP 窗格的消息输入框添加一个标签，列出该会话用 /btw 保存的旁支对话。",
     opencodeParentEnds: "OpenCode：由父会话判断子 Agent 是否结束",
     opencodeParentEndsDesc: "在所有设备上，OpenCode 的子 Agent 会一直算作运行中，直到启动它的会话得知它已结束，而不是一空闲就算结束。关闭时，由子 Agent 自身的状态决定。",
     ompHeldFiles: "OMP（macOS 上的 herdr-core）：从打开的会话读取聊天",
