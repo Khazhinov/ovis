@@ -15,7 +15,7 @@ import { Asides } from "./aside.ts";
 import { Browsers, type Pages } from "./browser.ts";
 import { Refusal } from "./ask.ts";
 import { Chats } from "./chats.ts";
-import type { Collie } from "./collie.ts";
+import type { Collies } from "./collie.ts";
 import { type Begins, BY_CHANGE, type Counts, delivered, isPressed } from "./counts.ts";
 import { Far } from "./far.ts";
 import { Files, MOST_EDITED, Refused, revoked } from "./files.ts";
@@ -159,7 +159,7 @@ const PANE = /^\/v1\/panes\/([^/]+)\/(?:(answer|message|allows|conversation|stop
  * The new Ovis on this PC. The old host serves it at its own port and decides who gets in (apps/host/routes/next-routes.ts).
  * `folder` is where it keeps what must outlive it; without one nothing does. Alerts need it and the `host`. `collie`: whose `runtime`, `chats` and `questions` those given are, where there is one.
  */
-export function createNext(runtime: Runtime, folder: string | null = null, host: Host | null = null, chats = new Chats(runtime), questions = new Questions(runtime, chats), list = new List(runtime, runtime.elsewhere ?? hostname(), 1_000, chats, questions, new Rests(runtime, chats, folder && join(folder, "next-seen.json")), folder && host ? new Limits(folder, () => host.usage() ?? list.wantsLimits ? host.hidden() : null, () => host.order()) : null, host ? (pane) => ({ ...host.muted(pane) && { quiet: true }, finish: host.finish(pane), parent: host.starter?.(pane), context: host.context?.(pane), plan: host.plan?.(pane), page: host.page?.(pane), handed: host.handed?.(pane) }) : undefined, host ? () => ({ run: host.run(), server: host.server(), others: host.others(), usage: host.usage(), stopped: host.stopped?.offers(), settings: host.settings?.(), only_marks: host.onlyMarks?.() || undefined, pins: host.pins?.all(), ...host.pages && { browses: true, pages: held(host.pages) } }) : undefined, () => host?.pulls?.() ?? true), collie: Collie | null = null): Next {
+export function createNext(runtime: Runtime, folder: string | null = null, host: Host | null = null, chats = new Chats(runtime), questions = new Questions(runtime, chats), list = new List(runtime, runtime.elsewhere ?? hostname(), 1_000, chats, questions, new Rests(runtime, chats, folder && join(folder, "next-seen.json")), folder && host ? new Limits(folder, () => host.usage() ?? list.wantsLimits ? host.hidden() : null, () => host.order()) : null, host ? (pane) => ({ ...host.muted(pane) && { quiet: true }, finish: host.finish(pane), parent: host.starter?.(pane), context: host.context?.(pane), plan: host.plan?.(pane), page: host.page?.(pane), handed: host.handed?.(pane) }) : undefined, host ? () => ({ run: host.run(), server: host.server(), others: host.others(), usage: host.usage(), stopped: host.stopped?.offers(), settings: host.settings?.(), only_marks: host.onlyMarks?.() || undefined, pins: host.pins?.all(), ...host.pages && { browses: true, pages: held(host.pages) } }) : undefined, () => host?.pulls?.() ?? true), collie: Collies | null = null): Next {
   const counts = host?.counts, files = new Files([...folder ? [folder] : [], ...host?.kept ?? []]);
   const lent = host?.pages && folder ? new Lent(join(folder, "next-page-files")) : null;
   const browsers = host?.pages && new Browsers(host.pages, async (pane, path) => {
