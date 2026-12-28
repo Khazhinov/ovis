@@ -61,6 +61,8 @@ const FIRST = ["AGENTS.md", "CLAUDE.md", "CLAUDE.local.md", "MEMORY.md", ".mcp.j
 
 /** So many calls are remembered with their answers: only the last can be read again. */
 const MOST_CALLED = 50;
+/** So many numbers of news are remembered. */
+const MOST_TOLD = 500;
 const without = (all: Record<string, string> = {}, key: string): Record<string, string> => Object.fromEntries(Object.entries(all).filter(([one]) => one !== key));
 
 /** Why nothing was begun: its program is not on this PC, nobody is signed in with it, or something that it reads at its start is no file of its own. */
@@ -103,7 +105,9 @@ const Kept = z.object({
   /** The first words said in its conversation; and those it was in before, the last first. */
   title: z.optional(z.string()), earlier: z.optional(z.array(z.object({ conversation: z.string(), record: z.optional(z.string()), title: z.nullable(z.string()), at: z.number() }))),
   /** What it handed to other agents; what it called for in this run, by the request, with the answer once there is one, which is empty once it went in: it is read again after a restart, and nothing is to be begun twice. */
-  handed: z.optional(z.array(Handed)), called: z.optional(z.record(z.string(), z.nullable(z.object({ text: z.string(), isError: z.optional(z.boolean()) })))),
+  handed: z.optional(z.array(Handed)), called: z.catch(z.optional(z.record(z.string(), z.nullable(z.object({ text: z.string(), isError: z.optional(z.boolean()) })))), undefined),
+  /** The numbers of the news that Ovis said in its conversations: words of a person that only look so stay theirs. */
+  told: z.optional(z.array(z.string())),
   /** The calls to hand work on that were said yes to and have not come yet, by the use of the tool, with what was said yes to. */
   agreed: z.optional(z.record(z.string(), z.string())),
   /** The last that was said to it was news of an agent, and not the person's. */
@@ -803,6 +807,13 @@ sh -c 'echo $$ > "$D/pid"; exec claude "$@"' claude -p --input-format stream-jso
   get handed(): readonly Handed[] { return this.#known.handed ?? []; }
   hands(handed: readonly Handed[]): boolean { return this.#surely({ handed: [...handed] }); }
   noteHands(handed: readonly Handed[]): void { this.#keep({ handed: [...handed] }); }
+  isNews(id: string): boolean { return this.#known.told?.includes(id) === true; }
+  /** Says news with this number, only in this conversation. */
+  async tell(id: string, text: string, conversation: string): Promise<boolean> {
+    if (!this.isNews(id) && !this.#surely({ told: [...(this.#known.told ?? []).slice(1 - MOST_TOLD), id] })) return false;
+    const went = await this.say(`[Ovis ${id}] ${text}`, undefined, conversation, true);
+    return went === "all" || went === "part";
+  }
   /** Whether something can be said to it now that nobody waits for: it is in a conversation and does nothing. */
   get isFree(): boolean { return !this.#over && !this.#works && this.#asks.length === 0 && !this.#begins && !this.#moves && !this.#cancel && !this.#clears && !this.#isStopped && this.#says === 0 && this.#due.length === 0; }
 

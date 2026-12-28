@@ -19,7 +19,7 @@ function there() {
   const anew = (): Hands => {
     const hands = new Hands({ read: async () => { if (!now.looks) throw new Error("herdr is not there"); return { panes: [...panes.values()] }; } } as unknown as Runtime, { last: async () => ({ entries: [{ type: "text", text: now.says }] }) } as unknown as Pick<Chats, "last">, {
       home, closed: [state], session: () => session, record: async () => now.knows ? record : undefined, isFree: () => isFree, handed: () => handed, keep: (next) => { if (now.writes) handed = next; return now.writes; }, note: (next) => { handed = next; },
-      say: async (text) => { if (!now.hears) return false; said.push(text); if (now.reads) appendFileSync(record, `${JSON.stringify({ content: text })}\n`); return true; },
+      say: async (id, words) => { if (!now.hears) return false; const text = `[Ovis ${id}] ${words}`; said.push(text); if (now.reads) appendFileSync(record, `${JSON.stringify({ content: text })}\n`); return true; },
     });
     hands.starts = async ({ name, folder, text }) => { begun.push({ name, folder, text }); const id = `w${begun.length}`; panes.set(id, { id, term: `t${id}`, status: "working", agent: { id: "claude" } }); return id; };
     return hands;
@@ -201,6 +201,6 @@ it("knows its own news again in a record, and takes nothing that somebody wrote 
   for (let look = 0; look < 2; look += 1) await hands.look();
   panes.delete("w2");
   for (let look = 0; look < 2; look += 1) await hands.look();
-  expect(said.map(newsIn)).toEqual([{ name: "Homepage", text: "Two drafts\n\nare there.", isDone: true }, { name: "가게 is done", text: "", isDone: false }]);
+  expect(said.map(newsIn)).toMatchObject([{ name: "Homepage", text: "Two drafts\n\nare there.", isDone: true }, { name: "가게 is done", text: "", isDone: false }]);
   expect(["[Ovis] is done, in time", "Homepage is done, in /shop.", "[Ovis 0a0a0a0a] hello"].map(newsIn)).toEqual([null, null, null]);
 });

@@ -26,15 +26,15 @@ export const Handed = z.object({
 export type Handed = z.infer<typeof Handed>;
 
 /** What a line of Collie's record says of work that was handed on, where it is news of that. */
-export function newsIn(line: string): { name: string; text: string; isDone: boolean } | null {
-  const [, name = "", did, text = ""] = /^\[Ovis [0-9a-f]{8}\] (.{1,60}?) (is done, in|is gone:|is not at work:) [^\n]*(?:\n\n([^]*))?$/.exec(line) ?? [];
-  return did === undefined ? null : { name, text, isDone: did.startsWith("is done") };
+export function newsIn(line: string): { id: string; name: string; text: string; isDone: boolean } | null {
+  const [, id = "", name = "", did, text = ""] = /^\[Ovis ([0-9a-f]{8})\] (.{1,60}?) (is done, in|is gone:|is not at work:) [^\n]*(?:\n\n([^]*))?$/.exec(line) ?? [];
+  return did === undefined ? null : { id, name, text, isDone: did.startsWith("is done") };
 }
 
 /** Opens a workspace with the agent in it that is told the work, as the page for a new one does. Answers its pane. */
 export type Starts = (work: { name: string; agent: Work["agent"]; folder: string; text: string }) => Promise<string>;
 /** Collie's side of it: what is written down, and its conversation. `keep`: whether it is written down, and nothing is changed where not; `note` holds it in any case. `say`: whether the words went in. */
-interface Own { home: string; closed: readonly string[]; session(): string | null; record(): Promise<string | undefined>; isFree(): boolean; handed(): readonly Handed[]; keep(handed: readonly Handed[]): boolean; note(handed: readonly Handed[]): void; say(text: string, conversation: string): Promise<boolean> }
+interface Own { home: string; closed: readonly string[]; session(): string | null; record(): Promise<string | undefined>; isFree(): boolean; handed(): readonly Handed[]; keep(handed: readonly Handed[]): boolean; note(handed: readonly Handed[]): void; say(id: string, text: string, conversation: string): Promise<boolean> }
 
 /** So many work at once, so many are remembered, so much of an answer is told, and so often it is looked how they are. */
 const MOST_AT_WORK = 4, MOST = 30, MOST_WORDS = 4_000, LOOK_MS = 2_000;
@@ -152,7 +152,7 @@ export class Hands {
       this.#said.delete(id);
       return this.#change(one.id, (now) => ({ ...now, news: undefined }));
     }
-    if (looks % LOOKS !== 0 || await this.own.say(`[Ovis ${id}] ${text}`, session)) this.#said.set(id, looks + 1);
+    if (looks % LOOKS !== 0 || await this.own.say(id, text, session)) this.#said.set(id, looks + 1);
   }
 }
 function isIn(record: string, id: string): boolean { try { return readFileSync(record, "utf8").includes(`[Ovis ${id}]`); } catch { return false; } }

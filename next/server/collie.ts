@@ -50,7 +50,7 @@ const withHalves = (records: Records, channel: Channel): Records => ({
     // where it was cut stands in one page alone, and whoever has read on from there has it
     const entries = stretch.entries.map((entry): Entry => {
       const news = entry.type === "user" ? newsIn(entry.text) : null;
-      return news ? { type: "note", id: entry.id, at: entry.at, of: "task", title: news.name, text: news.text, ...!news.isDone && { ended: "failed" } } : entry;
+      return news && channel.isNews(news.id) ? { type: "note", id: entry.id, at: entry.at, of: "task", title: news.name, text: news.text, ...!news.isDone && { ended: "failed" } } : entry;
     }), since = "after" in from ? Number(from.after) - 1 : Number(stretch.before ?? -1), until = "before" in from && from.before !== undefined ? Number(from.before) : Infinity;
     for (const { run, session, at, place, text, line, stopped } of channel.halves) {
       if (session !== basename(record, ".jsonl") || place <= since || place > until) continue;
@@ -109,7 +109,7 @@ export class Collie {
     this.questions = new CollieQuestions(this.runtime, this.chats, channel);
     this.#hands = new Hands(own, this.chats, {
       home: place.home, closed: place.closed, session: () => channel.session, record: async () => (await this.#find()).chat?.record, isFree: () => channel.isFree, handed: () => channel.handed, keep: (handed) => channel.hands(handed), note: (handed) => channel.noteHands(handed),
-      say: async (text, conversation) => { const went = await channel.say(text, undefined, conversation, true); return went === "all" || went === "part"; },
+      say: (id, text, conversation) => channel.tell(id, text, conversation),
     });
     channel.calls = (input) => this.#hands.take(input);
   }
