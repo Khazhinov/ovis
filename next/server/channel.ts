@@ -84,8 +84,8 @@ const Kept = z.object({
   back: z.optional(z.boolean()),
   /** What it does without a question. */
   allows: z.optional(Allows), turn: z.optional(z.number()),
-  /** What it was allowed beside that, in this conversation with this agent, as long as nobody has chosen anew at the shield since. */
-  such: z.optional(z.object({ conversation: z.string(), agent: z.string(), turn: z.number(), all: z.array(Such) })),
+  /** What it was allowed beside that, each in its conversation with that agent alone, the last first, as long as nobody has chosen anew at the shield since. */
+  such: z.optional(z.array(z.object({ conversation: z.string(), agent: z.string(), turn: z.number(), all: z.array(Such) }))),
 });
 
 /** So many conversations are remembered. */
@@ -236,15 +236,21 @@ export class Channel {
   /** From now on, and for what it asks already. False after another choice than that of `turn`, and where it cannot be written down: then all stays as it was, or the next Ovis would know it otherwise. */
   allow(allows: Allows, turn: number, without?: Such): boolean {
     const { such } = this;
-    if (turn !== this.turn || !this.#surely({ allows, turn: turn + 1, such: without && this.#held(such.filter((one) => !same(one, without)), turn + 1) })) return false;
+    // to take back one is no other choice: the others stay
+    if (turn !== this.turn || !this.#surely({ allows, turn: turn + 1, such: without && allows === this.allows ? this.#held(such.filter((one) => !same(one, without)), turn + 1) : undefined })) return false;
     this.#isBegun = true;
     for (const ask of this.#asks) this.#let(ask);
     this.#tell("state");
     return true;
   }
   /** What a person allowed it for this conversation. */
-  get such(): readonly Such[] { const { such } = this.#known; return such && such.conversation === this.session && such.agent === this.program.id && such.turn === this.turn ? such.all : []; }
-  #held(all: readonly Such[], turn = this.turn): z.infer<typeof Kept>["such"] { return this.session === null ? undefined : { conversation: this.session, agent: this.program.id, turn, all: [...all] }; }
+  get such(): readonly Such[] { return this.#known.such?.find((one) => this.#isHere(one) && one.turn === this.turn)?.all ?? []; }
+  #isHere({ conversation, agent }: { conversation: string; agent: string }): boolean { return conversation === this.session && agent === this.program.id; }
+  /** This for the conversation of now, and for the others what they had. */
+  #held(all: readonly Such[], turn = this.turn): z.infer<typeof Kept>["such"] {
+    const others = (this.#known.such ?? []).filter((one) => one.turn === this.turn && !this.#isHere(one)).map((one) => ({ ...one, turn }));
+    return [...this.session === null ? [] : [{ conversation: this.session, agent: this.program.id, turn, all: [...all] }], ...others].slice(0, MOST_EARLIER);
+  }
   #suchIn({ tool, input }: Ask): readonly Such[] | null { return suchOf(tool, input, this.home, this.#closed); }
   /** What is to be allowed for all such things to go by themselves from now on; null where that is not offered. */
   offers(ask: Ask): readonly Such[] | null { const such = this.session === null ? null : this.#suchIn(ask); return such && such.length + this.such.length <= MOST_SUCH ? such : null; }

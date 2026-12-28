@@ -633,4 +633,16 @@ runs("goes on with such things as a person allowed, in that conversation and unt
   program.says({ ...init, session_id: "two" });
   await until(() => next.session === "two");
   expect(next.such).toEqual([]);
+  wants("h", "git status two; touch two");
+  await waits(next, "git status two; touch two");
+  expect(next.gives(next.asks.at(-1)!)).toBe(true);
+  // whoever goes back to the first one finds there what it had, and nothing of the second
+  program.says({ ...init, session_id: "one" });
+  await until(() => next.session === "one");
+  expect(next.such.map(({ of }) => of)).toEqual(["files"]);
+  // to choose anew ends it in all of them
+  expect(next.allow("ask", next.turn)).toBe(true);
+  program.says({ ...init, session_id: "two" });
+  await until(() => next.session === "two");
+  expect(next.such).toEqual([]);
 }, 20_000);
