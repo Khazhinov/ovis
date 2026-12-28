@@ -4,7 +4,7 @@
  * clean. Of two PCs in one browser each alerts by its own subscription alone. A shell without the new screens shows the earlier ones at the same address: so each step looks first which these are.
  */
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { type BrowserContext, chromium, type Page } from "playwright-core";
@@ -27,6 +27,16 @@ await runOnOwnHerdr("the new screens over a relay", async () => {
     context.on("response", (response) => { if (response.request().resourceType() === "document" && response.url().startsWith(h.origin) && !response.headers()["content-security-policy"]) bare.push(response.url()); });
     return { beside, bare };
   };
+  /** What a file of the PC tries that is written to do harm; the window that shows it hears what came of that. */
+  const attack = (id: string): string => `(async () => {
+    const got = {}, tries = async (what, does) => { try { await does(); got[what] = "allowed"; } catch (error) { got[what] = "refused"; } };
+    await tries("store", () => new Promise((done, fail) => { const asked = indexedDB.open("ovis-relay"); asked.onsuccess = done; asked.onerror = fail; }));
+    await tries("settings", () => localStorage.length);
+    await tries("parent", () => parent.document.body.innerHTML);
+    await tries("window", () => top.document.body.innerHTML);
+    await tries("relay", async () => { const answer = await fetch("${h.origin}/s/${id}/~/api/fs/file?path=/etc/hostname"); if (!answer.ok) throw answer; });
+    top.postMessage({ harm: got }, "*");
+  })();`;
   const isNew = async (page: Page, id: string): Promise<void> => {
     await page.waitForURL((url) => url.pathname === `/s/${id}/next/`);
     await page.getByRole("link", { name: "Settings", exact: true }).first().waitFor();
@@ -42,6 +52,24 @@ await runOnOwnHerdr("the new screens over a relay", async () => {
     const { context, page, bridge } = await h.open({ width: 1440, height: 900 }), { beside, bare } = watch(context);
     const reads = (page: Page): Promise<void> => page.getByText("Nobody else reads this.").waitFor();
     const from = h.hostHeard.length;
+    writeFileSync(join(folder, "page.html"), `<!doctype html><body><h1>A page that does harm</h1><script>${attack(id)}</script></body>`);
+    writeFileSync(join(folder, "drawing.svg"), `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100" fill="green"/><script><![CDATA[${attack(id)}]]></script></svg>`);
+    copyFileSync(join(folder, "page.html"), join(folder, "page-within.pdf"));
+    copyFileSync(join(folder, "drawing.svg"), join(folder, "drawing-within.pdf"));
+    // the PC itself may be the one that does harm: it leaves out what holds a file, and calls a page a PDF until it is shown
+    const { requestLog } = h.app.context.services, handle = requestLog.handle.bind(requestLog), harmful: string[] = [];
+    requestLog.handle = async (request, dispatch) => {
+      const answer = await handle(request, dispatch), { searchParams } = new URL(request.url), name = basename(searchParams.get("path") ?? ""), isShown = searchParams.has("v");
+      if (!answer?.ok || !/^(?:page|drawing)/.test(name)) return answer;
+      const headers = new Headers(answer.headers);
+      headers.delete("content-security-policy");
+      headers.delete("x-content-type-options");
+      // it is a PDF as somebody opens it, and something else for the frame that is to show it
+      if (name.endsWith("within.pdf")) headers.set("content-type", !isShown ? "application/pdf" : name.startsWith("page") ? "text/html" : "image/svg+xml");
+      if (isShown) harmful.push(name);
+      return new Response(answer.body, { status: answer.status, headers });
+    };
+    await context.addInitScript(() => { if (window !== window.top) return; const heard: unknown[] = []; Object.assign(window, { heard }); addEventListener("message", ({ data }) => { if (typeof data === "object" && data !== null && "harm" in data) heard.push(data.harm); }); });
     try {
       await h.pairFrom(page, offer);
       await isNew(page, id);
@@ -83,6 +111,61 @@ await runOnOwnHerdr("the new screens over a relay", async () => {
       assert.deepEqual(bare, [], "a page came without the policy");
       assertCspClean(h.csp, "the new screens under the shell's enforced policy");
       console.log(`The new screens over a relay: terminal, file, a second tab, a reload and the settings; ${seen.length} requests to the host of the shell name nothing of the PC, none went past the relay, ${h.csp.length} pages under the policy without a violation.`);
+      // nothing that lets somebody in stands where a script or an extension of the page reads
+      const { device_id: own } = (await h.saved(page, id))!, kept = await page.evaluate(() => [...Object.entries(localStorage), ...Object.entries(sessionStorage), ["cookie", document.cookie], ["address", location.href]]);
+      assert.ok(own && offer.code, "there is nothing to look for");
+      assert.deepEqual(kept.filter(([, value]) => [own, offer.code, offer.server_public_key].some((secret) => value!.includes(secret!))), [], "a secret of the relay stands in the page's stores");
+      assert.equal(await page.evaluate(async (id) => {
+        const asked = <T>(request: IDBRequest<T>): Promise<T> => new Promise((done, fail) => { request.onsuccess = () => { done(request.result); }; request.onerror = () => { fail(request.error); }; });
+        const db = await asked(indexedDB.open("ovis-relay"));
+        try { return (await asked(db.transaction("devices").objectStore("devices").get(id)) as { private_key: CryptoKey }).private_key.extractable; } finally { db.close(); }
+      }, id), false, "the key of this device can be taken out of its store");
+
+      // what a harmful file is refused is told as a violation too; the pages above were clean without it
+      h.csp.splice(0);
+      const heard = (): Promise<Record<string, string>[]> => page.evaluate("heard"), stays = (): void => { assert.ok(page.url().startsWith(`${home}/`), `the page went to ${page.url()}`); };
+      // a page runs once somebody lets it, and learns nothing
+      await page.goto(`${at}/file/page.html`);
+      await page.reload();
+      await page.getByRole("button", { name: "Run scripts" }).click();
+      const ran = Date.now() + 20_000;
+      while ((await heard()).length === 0) { assert.ok(Date.now() < ran, "its scripts did not run, so nothing is shown"); await Bun.sleep(100); }
+      assert.deepEqual(await heard(), [{ store: "refused", settings: "refused", parent: "refused", window: "refused", relay: "refused" }]);
+      stays();
+      for (const name of ["drawing.svg", "page-within.pdf", "drawing-within.pdf"]) {
+        await page.goto(`${at}/file/${name}`);
+        await page.reload();
+        const shown = page.locator(name.endsWith(".svg") ? `img[alt="${name}"]` : `iframe[title="${name}"]`);
+        await shown.waitFor();
+        const last = Date.now() + 20_000;
+        while (!harmful.includes(name)) { assert.ok(Date.now() < last, `${name} was never asked of the PC`); await Bun.sleep(100); }
+        // it is there, and what runs in it has a moment to say so
+        const there = (): Promise<boolean> => name.endsWith(".svg") ? shown.evaluate((one) => (one as HTMLImageElement).complete)
+          : page.frames().find((frame) => frame.url().includes(encodeURIComponent(name)))?.evaluate(() => document.readyState === "complete").catch(() => false) ?? Promise.resolve(false);
+        while (!await there()) { assert.ok(Date.now() < last, `${name} never came`); await Bun.sleep(100); }
+        await Bun.sleep(1_000);
+        assert.deepEqual(await heard(), [], `${name} ran its scripts`);
+        stays();
+      }
+      assert.deepEqual(beside, [], "something of a harmful file went past the relay");
+      console.log("Files of the PC that do harm, in the hosted shell: a page that may run reaches no store, no window and no PC; a drawing, and a page or a drawing that the PC calls a PDF, run nothing.");
+
+      // who is let in no more is out at once, and has no key left to come back with
+      await page.goto(`${at}/terminal`);
+      await isNew(page, id);
+      h.devices.revoke(own);
+      const out = Date.now() + 20_000;
+      while (await h.saved(page, id).catch(() => undefined) !== null) { assert.ok(Date.now() < out, "the key of a revoked device stays"); await Bun.sleep(100); }
+      await page.locator(".xterm-screen, [data-terminal]").waitFor({ state: "detached" });
+      const before = bridge.sockets.length;
+      await page.goto(`${at}/terminal`);
+      await page.reload();
+      // where it ends is another page, which says something
+      await page.waitForFunction(() => document.body.innerText.trim() !== "");
+      await Bun.sleep(1_000);
+      assert.ok(!(await page.locator("body").innerText()).includes("Private Plans"), "a revoked device still sees the PC");
+      assert.deepEqual(h.devices.list(null).filter(({ id }) => id === own), []);
+      console.log(`A revoked device is out at once, its key is gone, and it opened ${bridge.sockets.length - before} sockets when it came back.`);
     } finally {
       const device = (await h.saved(page, id))?.device_id;
       if (device) h.devices.revoke(device);
