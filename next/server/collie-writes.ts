@@ -3,7 +3,7 @@ import { basename, dirname, isAbsolute, join, normalize } from "node:path";
 import * as z from "zod/mini";
 
 /** So large a file is changed at the most, and so much is put into it: all of Ovis waits for that. */
-const MOST_FILE = 20_000_000;
+const MOST_FILE = 20_000_000, isLarge = (): Error => new Error("This is too large to be written in this way.");
 /** As Claude calls them and what it says with them, so that the card and ./allows.ts know them. */
 const Write = z.object({ file_path: z.string(), content: z.string() });
 const Edit = z.object({ file_path: z.string(), old_string: z.string().check(z.minLength(1)), new_string: z.string(), replace_all: z.optional(z.boolean()) });
@@ -23,6 +23,7 @@ function placeOf(path: string): string {
 const markOf = (path: string): string => { const is = lstatSync(path, { throwIfNoEntry: false, bigint: true }); return is ? [is.dev, is.ino, is.size, is.mtimeNs].join() : ""; };
 /** Puts the text there whole, or leaves all as it is. `mark`: of the file that is to be replaced. */
 function put(place: string, text: string, mark: string): void {
+  if (Buffer.byteLength(text) > MOST_FILE) throw isLarge();
   const beside = join(dirname(place), `.${basename(place).slice(0, 100)}.${crypto.randomUUID().slice(0, 8)}`), mode = mark ? lstatSync(place).mode & 0o777 : undefined;
   const file = openSync(beside, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o666);
   try {
@@ -45,7 +46,6 @@ export function writes(tool: string, input: unknown): string {
   }
   const { file_path, old_string, new_string, replace_all = false } = Edit.parse(input), place = placeOf(file_path), mark = markOf(place);
   if (!mark) throw new Error("This file is not there.");
-  const isLarge = (): Error => new Error("This file is too large to be changed in this way.");
   if (lstatSync(place).size > MOST_FILE) throw isLarge();
   const bytes = readFileSync(place), text = bytes.toString();
   if (!Buffer.from(text).equals(bytes)) throw new Error("This is no text.");

@@ -19,6 +19,9 @@ it.skipIf(process.platform === "win32")("writes a file whole and leaves it what 
   expect(() => writes("Edit", { file_path: menu, old_string: "e", new_string: "x".repeat(10_000_001), replace_all: true })).toThrow("too large");
   writes("Edit", { file_path: menu, old_string: "Rice", new_string: "$& Soup", replace_all: true });
   expect(readFileSync(menu, "utf8")).toBe("$& Soup\n$& Soup\n");
+  // nor does either leave more there than may be changed again
+  for (const [tool, input] of [["Write", { content: "x".repeat(20_000_001) }], ["Edit", { old_string: "$& Soup\n$&", new_string: "x".repeat(20_000_000) }]] as const) expect(() => writes(tool, { file_path: menu, ...input })).toThrow("too large");
+  expect(readFileSync(menu, "utf8")).toBe("$& Soup\n$& Soup\n");
   truncateSync(menu, 20_000_001);
   expect(() => writes("Edit", { file_path: menu, old_string: "Soup", new_string: "Rice" })).toThrow("too large");
 });
