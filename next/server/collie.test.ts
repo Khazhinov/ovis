@@ -228,7 +228,7 @@ runs("takes a message that a question held up for none that was said", async () 
 
 runs("begins what was handed on once, however often that is read, asks for it in news of an agent also where nothing is asked, and offers the tool by itself", async () => {
   const { program, collie, talk, first: asked } = there(), called: unknown[] = [], homepage = { name: "Homepage", agent: "claude", work: "Make two drafts" }, call = (id: string) => ({ type: "control_request", request_id: id, request: { subtype: "mcp_message", server_name: "ovis", message: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "hand_on", arguments: homepage, _meta: { "claudecode/toolUseId": `use-${id}` } } } } });
-  collie.hands(async ({ text }) => { called.push(text); return "w9:p1"; });
+  collie.hands(async ({ text }) => { called.push(text); return { pane: "w9:p1", told: true }; });
   program.says({ type: "control_request", request_id: "list", request: { subtype: "mcp_message", server_name: "ovis", message: { jsonrpc: "2.0", id: 0, method: "tools/list" } } });
   const [list] = await program.hears(1);
   // that a call comes is no yes, nor is a yes to something else
@@ -261,7 +261,7 @@ runs("begins what was handed on once, however often that is read, asks for it in
 
 runs("takes a yes back with the request or the turn that it was said to", async () => {
   const { program, collie, talk, first } = there(), begun: unknown[] = [], work = { name: "Shop", agent: "codex", work: "Mend it" };
-  collie.hands(async (one) => { begun.push(one); return "w9:p1"; });
+  collie.hands(async (one) => { begun.push(one); return { pane: "w9:p1", told: true }; });
   for (const [id, over] of [["a", { type: "control_cancel_request", request_id: "a" }], ["b", { type: "result", subtype: "success" }]] as const) {
     program.says(program.asks(id, "mcp__ovis__hand_on", work));
     await talk.answer(COLLIE, { request: `yes-${id}`, question: (await first()).id, options: ["yes"], text: null });
@@ -287,7 +287,7 @@ runs("knows after a restart which request a yes was said to: what is taken back 
   await collie.stop();
   const next = new Collie(runtimeOf([program.called(), program.home]), program.place);
   open.push(() => next.stop());
-  next.hands(async ({ name }) => { begun.push(name); return "w9:p1"; });
+  next.hands(async ({ name }) => { begun.push(name); return { pane: "w9:p1", told: true }; });
   program.says({ type: "control_cancel_request", request_id: "a" }, call("a"), call("b"));
   const said = await program.hears(2);
   expect(said.find(({ response }) => response.request_id === "call-a")).toMatchObject({ response: { response: { mcp_response: { result: { isError: true } } } } });
