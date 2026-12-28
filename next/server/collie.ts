@@ -172,6 +172,7 @@ export class Collies {
   readonly #readers = new Set<() => void>();
   readonly #make: (id: string, place: Pick<Place, "folder" | "home">) => Collie;
   #starts: Starts | undefined;
+  #runs: Hands["run"] | undefined;
 
   /** `own`: the runtime of this PC. `place`: that of the first one, which `leave` lets go of for another Ovis. */
   constructor(own: Runtime, place: Place, private readonly leave = (): void => {}, private readonly others: Others | null = null) {
@@ -199,7 +200,7 @@ export class Collies {
       watched: async (pane) => !isCollie(pane) && await own.watched(pane),
       // the list keeps that itself
       seen: async (pane, since) => !isCollie(pane) && await own.seen(pane, since),
-      type: async (pane, input, access) => isCollie(pane) ? none() : own.type(pane, input, access),
+      type: async (pane, input, access, still) => isCollie(pane) ? none() : own.type(pane, input, access, still),
       open: async (pane, wanted, take) => isCollie(pane) ? none() : own.open(pane, wanted, take),
     };
     const chats = this.chats = new CollieChats(this.runtime, of);
@@ -277,8 +278,8 @@ export class Collies {
   readonly #of = (pane: string): Collie | undefined => this.#all.get(pane);
 
   /** Who starts an agent for them, and from then on it is looked how those are that were started. */
-  hands(starts: Starts): void { this.#starts = starts; for (const one of this.#all.values()) this.#begins(one, starts); }
-  #begins({ hands }: Collie, starts: Starts): void { hands.starts = starts; hands.begin(); }
+  hands(starts: Starts, run?: Hands["run"]): void { [this.#starts, this.#runs] = [starts, run]; for (const one of this.#all.values()) this.#begins(one, starts); }
+  #begins({ hands }: Collie, starts: Starts): void { hands.starts = starts; if (this.#runs) hands.run = this.#runs; hands.begin(); }
 
   /** The agent in this pane, called `id` there. */
   agentIn = (pane: string, id: string): Agent | undefined => this.#of(pane)?.agent ?? agentOf(id);
