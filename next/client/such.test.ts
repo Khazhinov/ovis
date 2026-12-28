@@ -9,7 +9,7 @@ const { insideOf, shortOf, WORDS } = await import("./such.ts");
 it("leaves out nothing of what is allowed, also not a kind that only a newer PC knows", () => {
   const all = [{ of: "looks", folder: "/" }, { of: "files", folder: "/shop" }, { of: "command", folder: "/shop", does: "git commit" }, { of: "sends", folder: "/shop" }].map((one) => Such.parse(one));
   expect(all.map(({ of }) => of)).toEqual(["looks", "files", "command", "other"]);
-  expect(insideOf(all)).toBe([WORDS.looks, WORDS.other, WORDS.inside("/shop", `${WORDS.files}, git commit`)].join("\n"));
+  expect(insideOf(all)).toBe([WORDS.looks, WORDS.other, WORDS.inside("/shop", `${WORDS.files}, git commit`), WORDS.later].join("\n"));
 });
 
 it("tells folders that are called the same apart, and others by their name alone", () => {
@@ -19,5 +19,5 @@ it("tells folders that are called the same apart, and others by their name alone
 
 it("tells a file that is run by its place in the folder", () => {
   const runs = (does: string): string => insideOf([{ of: "command", folder: "/shop", does }]);
-  expect(["node /shop/pages/make.js", "/shop/build.sh", "git commit"].map(runs)).toEqual(["node pages/make.js", "./build.sh", "git commit"].map((does) => WORDS.inside("/shop", does)));
+  expect(["node /shop/pages/make.js", "/shop/build.sh", "git commit"].map(runs)).toEqual(["node pages/make.js", "./build.sh", "git commit"].map((does) => `${WORDS.inside("/shop", does)}\n${WORDS.later}`));
 });

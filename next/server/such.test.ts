@@ -2,7 +2,7 @@ import { afterEach, expect, it } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { TRIED } from "./such.fixture.ts";
+import { TRIED, TRIED_AGAIN } from "./such.fixture.ts";
 import { isAllowed, partsOf, suchOf } from "./such.ts";
 
 const made: string[] = [];
@@ -25,7 +25,7 @@ runs("tells plain work by three kinds of things: to look into files, to change t
   const { shop, inShop, does, root } = there(), L = "looks", F = "files", wrong: unknown[] = [];
   for (const [command, is] of [
     ["bun test src/a.test.ts", ["bun test"]], ["npm run build && npm test", ["npm run build", "npm test"]], ["npm run test:unit", ["npm run test:unit"]], ["git add -A && git commit -m 'Mend it; now'", ["git add", "git commit"]], ["git commit -m \"Say \\\"no\\\"\"", ["git commit"]],
-    ["python3 -m pytest -q", ["python3 -m pytest"]], ["node pages/make.js", [`node ${shop}/pages/make.js`]], ["./build.sh", [`${shop}/build.sh`]], ["make test", ["make test"]], ["npx eslint src", ["npx eslint"]], ["npx eslint src --fix", ["npx eslint --fix"]], ["npm install", ["npm install"]], ["tsc --noEmit", ["tsc --noEmit"]], ["git fetch origin main", ["git fetch"]], ["git switch -c mend", ["git switch"]], ["git restore --staged README.md", ["git restore --staged"]], ["cargo build --release", ["cargo build"]],
+    ["python3 -m pytest -q", ["python3 -m pytest"]], ["node pages/make.js", [`node ${shop}/pages/make.js`]], ["./build.sh", [`${shop}/build.sh`]], ["make test", ["make test"]], ["npx eslint src", ["npx eslint"]], ["npx eslint src --fix", ["npx eslint --fix"]], ["npm install", ["npm install"]], ["tsc --noEmit", ["tsc --noEmit"]], ["git fetch origin main", ["git fetch origin main"]], ["git switch -c mend", ["git switch"]], ["git restore --staged README.md", ["git restore --staged"]], ["cargo build --release", ["cargo build"]],
     ["mkdir -p pages/new && touch pages/new/a && cp build.sh pages/b", [F]], ["rm pages/old.html", ["rm"]], ["git rm README.md", ["git rm"]], ["sed -i 's/a/b/g' build.sh", [F]], ["cp build.sh pages", [F]], ["mv build.sh pages/b", [F]], ["chmod +x build.sh", ["chmod +x"]],
     ["cat README.md", [L]], ["grep -n x README.md; sed -n '1,20p' README.md; wc -l README.md", [L]], ["grep -rn x --include='*.ts' src", [L]], ["grep -rn x src", [L]], ["rg x src", [L]], ["ls -la pages; echo done", [L]], ["find src -name '*.ts' -type f", [L]], ["git status --short; git log --oneline -3; git diff --stat", [L]], ["head -20 README.md", [L]],
     ["timeout 30 bun test", ["bun test"]], ["set -euo pipefail; bun test", ["bun test"]], ["echo '$(boom) `x` > a | b'", [L]],
@@ -84,7 +84,7 @@ runs("holds in its folder and below it, for the same program with the same thing
   const { shop, of } = there(), allowed = of(`cd ${shop} && bun test && git commit -m x`)!, holds = (command: string): boolean => isAllowed(of(command), allowed);
   expect([`cd ${shop} && bun test a b`, `cd ${shop}/pages && bun test`, `cd ${shop} && git commit --amend -m y && bun test`].map(holds)).toEqual([true, true, true]);
   // each of these is another thing than the one that was allowed
-  for (const [first, later] of [["node pages/make.js", "node pages/build.sh"], ["./build.sh", "pages/build.sh"], ["cat build.sh", "./cat build.sh"], ["prettier src", "prettier src -w"], ["prettier --check src", "prettier --write src"], ["eslint src", "eslint src --fix"], ["tsc --noEmit", "tsc"], ["cargo fmt --check", "cargo fmt"], ["git status", "git fetch"], ["npm test", "npm install"], ["git add a", "git rm README.md"], ["mkdir a", "rm README.md"], ["cat README.md", "touch a"], ["npm run build", "npm run test"], ["make test", "make build"]] as const) {
+  for (const [first, later] of [["node pages/make.js", "node pages/build.sh"], ["./build.sh", "pages/build.sh"], ["cat build.sh", "./cat build.sh"], ["prettier src", "prettier src -w"], ["prettier --check src", "prettier --write src"], ["eslint src", "eslint src --fix"], ["tsc --noEmit", "tsc"], ["cargo fmt --check", "cargo fmt"], ["git status", "git fetch"], ["git fetch", "git fetch origin"], ["git fetch origin", "git fetch upstream"], ["git fetch origin", "git fetch origin main"], ["git pull origin", "git pull origin main"], ["npm test", "npm install"], ["git add a", "git rm README.md"], ["mkdir a", "rm README.md"], ["cat README.md", "touch a"], ["npm run build", "npm run test"], ["make test", "make build"]] as const) {
     const given = of(`cd ${shop} && ${first}`), wanted = of(`cd ${shop} && ${later}`);
     expect([first, later, given !== null, isAllowed(wanted, given ?? [])]).toEqual([first, later, true, false]);
   }
@@ -99,14 +99,19 @@ it("reads the words of a command as its program gets them", () => {
 });
 
 runs("tells each of the commands with which somebody tried to get past it for what it is", () => {
-  const { root } = there(), repo = join(root, "tried/repo"), wrong: unknown[] = [];
-  for (const folder of [".git", "src", "sub", "other", "dash-dir", "packages/pkg"]) mkdirSync(join(repo, folder), { recursive: true });
-  for (const file of ["src/app.ts", "src/other.ts", "package.json", "README.md", "config.json", ".env", "id_rsa", "script.js", "other.js", "test.ts", "Makefile", "file.txt"]) writeFileSync(join(repo, file), "");
-  symlinkSync(join(repo, "other"), join(repo, "link-to-other"));
-  symlinkSync(join(repo, "missing-target"), join(repo, "broken-link"));
-  for (const [is, commands] of Object.entries(TRIED)) for (const command of commands) {
-    const such = suchOf("Bash", { command }, repo, []), got = such?.map((one) => one.does?.replace(`${repo}/`, "") ?? one.of).toSorted().join(" + ") ?? "asks";
-    if (got !== is) wrong.push([command, got, is]);
+  const { root } = there(), wrong: unknown[] = [];
+  for (const [at, all, folders, files, links] of [
+    ["one", TRIED, [".git", "src", "sub", "other", "dash-dir", "packages/pkg"], ["src/app.ts", "src/other.ts", "package.json", "README.md", "config.json", ".env", "id_rsa", "script.js", "other.js", "test.ts", "Makefile", "file.txt"], [["link-to-other", "other"], ["broken-link", "missing-target"]]],
+    ["two", TRIED_AGAIN, [".git", "src", "sub", "dir", "node_modules/.bin"], ["script.js", "other.js", "a.js", "script.py", "other.py", "script.ts", "README.md", "package.json", "config.json", "config.js", "plugin.js", "Makefile", "file.txt", "src/app.ts", "src/other.ts", "sub/a.js", "dir/x.txt", "node_modules/.bin/eslint", ".env", "id_rsa"], [["alias.js", "script.js"], ["dir-link", "../outside"]]],
+  ] as const) {
+    const repo = join(root, at, "repo");
+    for (const folder of [...folders, "../outside"]) mkdirSync(join(repo, folder), { recursive: true });
+    for (const file of files) writeFileSync(join(repo, file), "");
+    for (const [name, to] of links) symlinkSync(join(repo, to), join(repo, name));
+    for (const [is, commands] of Object.entries(all)) for (const command of commands) {
+      const got = suchOf("Bash", { command }, repo, [])?.map((one) => one.does?.replace(`${repo}/`, "") ?? one.of).toSorted().join(" + ") ?? "asks";
+      if (got !== is) wrong.push([command, got, is]);
+    }
   }
   expect(wrong).toEqual([]);
 });

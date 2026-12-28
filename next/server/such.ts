@@ -188,7 +188,8 @@ function gitDoes([, first, ...rest]: readonly Word[], folder: string, isClosed: 
     case "checkout": case "switch": return isPlace || names.length !== 1 ? null : `git ${verb}`;
     case "restore": return has("--staged") ? "git restore --staged" : null;
     case "stash": return ["", "push", "pop", "apply", "list"].includes(names[0] ?? "") ? "git stash" : null;
-    case "fetch": case "pull": return names.length <= 2 && !isPlace && names.every((name) => /^[\w][\w./-]*$/.test(name)) ? `git ${verb}` : null;
+    // from just there, and just that
+    case "fetch": case "pull": return names.length <= 2 && !isPlace && names.every((name) => /^[\w][\w./-]*$/.test(name)) ? ["git", verb, ...names].join(" ") : null;
     case "mv": return names.length === 2 && !names.some(isGuide) ? "git mv" : null;
     case "rm": return names.length === 1 && !isGuide(names[0]!) && !isFolder(resolve(folder, names[0]!)) ? "git rm" : null;
     default: return `git ${verb}`;
