@@ -177,3 +177,17 @@ runs("goes on with a command over a restart of Ovis and runs it no second time, 
   expect(() => process.kill(Number(readFileSync(at("pid"), "utf8")), 0)).toThrow();
   expect(second.asks).toEqual([]);
 }, 30_000);
+
+runs("writes its own notes without a question where only small things go so, and asks before any other file", async () => {
+  const { program, anew } = codex(), channel = anew(), notes = join(program.home, "MEMORY.md"), other = join(program.home, "other.md");
+  await channel.say("Go");
+  await program.hears(1);
+  const write = (id: number, path: string) => ({ id, ...on("item/tool/call", { turnId: "u1", callId: `c${id}`, tool: "write", arguments: { path, content: "Herbs\n" } }) });
+  program.says(begins, write(0, notes), write(1, other));
+  expect(await program.hears(1)).toEqual([{ id: 0, result: { success: true, contentItems: [{ type: "inputText", text: `Written: ${notes}` }] } }]);
+  await until(() => channel.asks.length === 1);
+  expect([readFileSync(notes, "utf8"), existsSync(other), channel.asks[0]]).toMatchObject(["Herbs\n", false, { tool: "Write", input: { file_path: other, content: "Herbs\n" } }]);
+  expect(await channel.answer(channel.asks[0]!, { behavior: "allow" })).toBe("all");
+  expect(await program.hears(1)).toMatchObject([{ id: 1, result: { success: true } }]);
+  expect(readFileSync(other, "utf8")).toBe("Herbs\n");
+}, 20_000);

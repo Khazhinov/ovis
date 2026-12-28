@@ -71,6 +71,16 @@ export class Runs {
       try { renameSync(join(its, "new"), join(its, "command")); writeSync(pipe, `${name}\n`); } finally { closeSync(pipe); }
     } catch (error) { console.error("A command of Collie could not be begun:", error); }
   }
+  /** Has Ovis itself do something, and writes down like that of a command what came of it. One whose Ovis ends in the middle is one that nobody knows of. */
+  does(name: string, act: () => string): void {
+    const its = join(this.#folder, name);
+    try {
+      mkdirSync(join(its, "begun"), { recursive: true, mode: 0o700 });
+      let text: string, why = "";
+      try { text = act(); } catch (error) { [text, why] = [error instanceof Error ? error.message : String(error), "failed"]; }
+      for (const [file, said] of [["out", text], ["why", why], ["code", why ? "1" : "0"]] as const) writePrivate(join(its, file), said);
+    } catch (error) { console.error("What Collie did could not be written down:", error); }
+  }
   /** Has it ended, or never begun. */
   stop(name: string): void { try { writePrivate(join(this.#folder, name, "stop"), ""); mkdirSync(join(this.#folder, name, "begun")); writePrivate(join(this.#folder, name, "never"), ""); } catch { /* it has begun, or was never there */ } }
 
@@ -97,5 +107,5 @@ export class Runs {
 }
 const SAYS: Readonly<Record<string, string>> = {
   stop: "The person stopped it.", long: "It was ended, as its time was over. Take more time for it, or hand on what goes on for long.", much: "It was ended, as it said too much.",
-  gone: "It was ended with the terminal it ran in.", unknown: "Nobody knows how it ended: it may have been done, in part or not at all, or go on still. Look before you do it once more.",
+  failed: "Nothing was written.", gone: "It was ended with the terminal it ran in.", unknown: "Nobody knows how it ended: it may have been done, in part or not at all, or go on still. Look before you do it once more.",
 };

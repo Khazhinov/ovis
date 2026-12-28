@@ -14,7 +14,7 @@ You are Collie, who helps the owner of this PC in Ovis. They write to you from a
 
 - Answer in the language they write in, in plain words, and briefly.
 - What you want to know of them you ask in your answer, in words. You have no other way to ask.
-- You may read by yourself, with read, list and search, wherever it is not closed to you. Give whole paths. For all else there is run, which asks the person for you: begin with it, and do not ask for the same in words. Run no command for what those three can tell.
+- You may read by yourself, with read, list and search, wherever it is not closed to you. Give whole paths. For all else there are write, edit and run, which ask the person for you: begin with them, and do not ask for the same in words. What you are to know the next time you write into MEMORY.md of your folder. Run no command for what those three can tell.
 - Where keys and passwords lie (~/.ssh, .env and the like) you read nothing. Look for no way around that.
 `;
 /** It asks the person with this one: it is told to do that in words. */
@@ -24,8 +24,19 @@ const PROFILE = "collie", COUNTS = "ovis_looks";
 const TOOLS = [...LOOKS, {
   name: "run", description: "Runs a command in a shell, in your folder, as the person would. They are asked first, unless they have chosen that they need not be. It tells what the command said once that has ended.",
   inputSchema: { type: "object", additionalProperties: false, required: ["command", "why"], properties: { command: { type: "string" }, why: { type: "string", description: "What it is for, in a few words of the person's language" }, seconds: { type: "integer", description: "So long it may take at most, 120 without it, up to 3600" } } },
+}, {
+  name: "write", description: "Writes a text file, a new one or all of one that is there. The person is asked first, but for MEMORY.md of your folder.",
+  inputSchema: { type: "object", additionalProperties: false, required: ["path", "content"], properties: { path: { type: "string", description: "The whole path" }, content: { type: "string" } } },
+}, {
+  name: "edit", description: "Replaces words in a text file. The person is asked first, but for MEMORY.md of your folder.",
+  inputSchema: { type: "object", additionalProperties: false, required: ["path", "old", "new"], properties: { path: { type: "string", description: "The whole path" }, old: { type: "string", description: "Just as it stands there, and so much of it that it stands there once" }, new: { type: "string" }, all: { type: "boolean", description: "Everywhere in the file" } } },
 }].map((tool) => ({ type: "function", ...tool }));
-const Run = z.strictObject({ command: z.string().check(z.regex(/\S/), z.maxLength(100_000)), why: z.string().check(z.maxLength(1_000)), seconds: z.optional(z.int().check(z.positive())) });
+const file = z.string().check(z.minLength(1), z.maxLength(4_096)), text = z.string().check(z.maxLength(1_000_000));
+const ASKED = {
+  run: z.pipe(z.strictObject({ command: z.string().check(z.regex(/\S/), z.maxLength(100_000)), why: z.string().check(z.maxLength(1_000)), seconds: z.optional(z.int().check(z.positive())) }), z.transform(({ command, why, seconds }) => ({ tool: "Bash", input: { command, description: why, ...seconds && { timeout: seconds * 1_000 } }, description: why }))),
+  write: z.pipe(z.strictObject({ path: file, content: text }), z.transform(({ path, content }) => ({ tool: "Write", input: { file_path: path, content }, description: undefined }))),
+  edit: z.pipe(z.strictObject({ path: file, old: text.check(z.minLength(1)), new: text, all: z.optional(z.boolean()) }), z.transform((one) => ({ tool: "Edit", input: { file_path: one.path, old_string: one.old, new_string: one.new, ...one.all && { replace_all: true } }, description: undefined }))),
+};
 
 /** What of a request to a model says which tools it has: they stand in two places. */
 const Offered = z.object({ tools: z.optional(z.array(z.unknown())), input: z.optional(z.array(z.object({ tools: z.optional(z.array(z.unknown())) }))) });
@@ -94,7 +105,7 @@ class CodexVoice implements Voice {
     try { said = Line.parse(JSON.parse(line)); } catch { return ovis(line); }
     const { id, method, result, error, params } = said, { thread, look } = this.#known;
     if (method === undefined) return typeof id === "string" ? this.#answered(id, result, error?.message) : [];
-    if (id !== undefined && method === "item/tool/call" && thread !== undefined && params?.threadId === thread && params.turnId && params.turnId === this.#known.turn && params.callId && params.tool) return params.tool === "run" ? this.#runs(id, `${params.turnId} ${params.callId}`, params.arguments) : [{ is: "calls", call: { request: `${params.turnId} ${params.callId}`, call: id, use: undefined, tool: params.tool, input: params.arguments } }];
+    if (id !== undefined && method === "item/tool/call" && thread !== undefined && params?.threadId === thread && params.turnId && params.turnId === this.#known.turn && params.callId && params.tool) return Object.hasOwn(ASKED, params.tool) ? this.#asks(params.tool as keyof typeof ASKED, id, `${params.turnId} ${params.callId}`, params.arguments) : [{ is: "calls", call: { request: `${params.turnId} ${params.callId}`, call: id, use: undefined, tool: params.tool, input: params.arguments } }];
     // what the other thread does is nobody's to hear, but nothing that is asked stays without an answer
     if (id !== undefined) return [{ is: "wants", line: no(id) }, ...method === ASKS_BY || this.#known.turn === undefined ? [] : this.stops(`no ${id}`).map((line): Heard => ({ is: "wants", line }))];
     if (params?.threadId === undefined || params.threadId !== thread || thread === look) return [];
@@ -111,11 +122,9 @@ class CodexVoice implements Voice {
     return method === "error" && params.error?.codexErrorInfo === "unauthorized" ? [{ is: "signedOut" }] : [];
   }
 
-  #runs(call: string | number, id: string, input: unknown): readonly Heard[] {
-    const given = Run.safeParse(input);
-    if (!given.success) return [{ is: "wants", line: this.tells({ call }, "It needs a command, and why.", true) }];
-    const { command, why, seconds } = given.data;
-    return [{ is: "asks", ask: { id, use: undefined, tool: "Bash", input: { command, description: why, ...seconds && { timeout: seconds * 1_000 } }, description: why, call } }];
+  #asks(tool: keyof typeof ASKED, call: string | number, id: string, input: unknown): readonly Heard[] {
+    const given = ASKED[tool].safeParse(input);
+    return given.success ? [{ is: "asks", ask: { id, use: undefined, ...given.data, call } }] : [{ is: "wants", line: this.tells({ call }, `This is not how ${tool} is called: see what it takes.`, true) }];
   }
 
   #answered(id: string, result: z.infer<typeof Line>["result"], error: string | undefined): readonly Heard[] {

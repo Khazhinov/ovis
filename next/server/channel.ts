@@ -6,6 +6,7 @@ import { Allows, type Status } from "../protocol/v1.ts";
 import { goesAlone } from "./allows.ts";
 import { look } from "./collie-looks.ts";
 import { RUNNER, Runs } from "./collie-runs.ts";
+import { writes } from "./collie-writes.ts";
 import { HAND_ON, Handed, TOOL } from "./hands.ts";
 import { writePrivate } from "./private.ts";
 import type { Runtime } from "./runtime.ts";
@@ -391,7 +392,8 @@ export class Channel {
     if (!this.#surely({ answered, ...input && { commands: { ...this.#known.commands, [id]: its } } })) return "none";
     this.#drop((one) => one.id === id);
     if (input === null) return await this.#put(this.#voice.tells({ call }, response.behavior === "deny" && response.message || "The person said no to this.", true), 0) as Went;
-    if (typeof command === "string") new Runs(this.#run).begin(name, command, this.home, its.ms);
+    const runs = new Runs(this.#run);
+    if (ask.tool !== "Bash") runs.does(name, () => writes(ask.tool, input)); else if (typeof command === "string") runs.begin(name, command, this.home, its.ms);
     void this.#awaits(id, its);
     return "all";
   }
