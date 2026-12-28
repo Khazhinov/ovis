@@ -153,5 +153,5 @@ export const NotInstalled = ({ pc, agents, of, w }: Given & { agents: readonly A
   const on = of(agent.id);
   if (on?.is !== "failed" && on?.is !== "unsure") return null;
   const pane = on.pane !== null && paneOf(pc, on.pane) ? on.pane : on.is === "unsure" ? terminalOf(pc, agent) : undefined;
-  return <p key={agent.id} className="mt-2 text-xs text-blocked" role="alert">{(on.is === "failed" ? w.agents.notCome : w.agents.unsure)(agent.name, on.why(w))}{pane !== undefined && <>{" "}<button type="button" className="inline-flex min-h-6 items-center text-accent underline touch:min-h-11" onClick={() => go(linkTo(pc, pane, "terminal"))}>{w.agents.openTerminal}</button></>}</p>;
+  return <p key={agent.id} className="mt-2 text-xs text-blocked" role="alert">{(on.is === "failed" ? w.agents.notCome : w.agents.unsure)(agent.name, on.why(w))}{pane !== undefined && <>{" "}<button type="button" className="inline-flex min-h-6 items-center text-accent underline touch:flex touch:min-h-11" onClick={() => go(linkTo(pc, pane, "terminal"))}>{w.agents.openTerminal}</button></>}</p>;
 });

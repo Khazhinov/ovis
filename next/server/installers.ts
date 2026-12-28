@@ -19,8 +19,12 @@ function isHome(folder: string): boolean {
  * elsewhere with it works there.
  */
 export function installersOf({ workspaces, tabs, panes }: Pick<Reading, "workspaces" | "tabs" | "panes">): ReadonlyMap<string, string> {
-  const opened = [...workspaces.map(({ name, panes }) => ({ name, panes })), ...tabs.map(({ name, shape }) => ({ name, panes: panesIn(shape) }))];
-  const alone = new Map(opened.flatMap(({ name, panes: [pane, ...others] }) => { const agent = NAMES.get(name ?? ""); return agent !== undefined && pane !== undefined && others.length === 0 ? [[pane, agent] as const] : []; }));
+  const alone = new Map<string, string>();
+  // the workspace that was opened for the first one has the tabs of those after it too
+  for (const { name, panes } of [...tabs.map(({ name, shape }) => ({ name, panes: panesIn(shape) })), ...workspaces]) {
+    const agent = NAMES.get(name ?? ""), [pane, ...others] = panes.filter((id) => !alone.has(id));
+    if (agent !== undefined && pane !== undefined && others.length === 0) alone.set(pane, agent);
+  }
   for (const { id, agent, shellIn } of alone.size > 0 ? panes : []) if (agent || (shellIn !== undefined && !isHome(shellIn))) alone.delete(id);
   return alone;
 }

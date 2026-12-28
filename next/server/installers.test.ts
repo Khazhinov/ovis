@@ -20,7 +20,9 @@ it("knows a terminal as an installer's only while it is as that left it", () => 
     // in a workspace of its own on a new PC, and else in a tab of the first one
     expect(has({ "Install Claude Code": [[null, "a"]] }, home)).toEqual([["a", "claude"]]);
     expect(has({ shop: [["notes", "a"], ["Install Codex", "b"]] }, home)).toEqual([["b", "codex"]]);
-    expect(has({ "Install Claude Code": [[null, "a"], ["Install Codex", "b"]] }, home)).toEqual([["b", "codex"]]);
+    // another one comes into the workspace of the first, or that is tried again
+    expect(has({ "Install Claude Code": [[null, "a"], ["Install Codex", "b"], ["Install Claude Code", "c"]] }, home)).toEqual([["b", "codex"], ["c", "claude"], ["a", "claude"]]);
+    expect(has({ "Install Claude Code": [[null, "a"], ["Install Codex", "b"], [null, "c"]] }, home)).toEqual([["b", "codex"]]);
     expect(has({ "Install Claude Code": [[null, "a"]] }, undefined)).toEqual([["a", "claude"]]);
     // an agent runs in it, another terminal stands beside it or in another tab of its workspace, or its shell is elsewhere
     expect(has({ "Install Claude Code": [[null, "a"]] }, home, "a")).toEqual([]);

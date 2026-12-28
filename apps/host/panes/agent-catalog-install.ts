@@ -28,12 +28,11 @@ async function openTab(label: string, home: string): Promise<{ paneId: string; t
 }
 
 const SHELL_WAIT_MS = 10_000;
-const INSTALL_START_MS = 120_000;
+/** An installer that nobody saw running this long after its line was typed has ended at once, as curl does without a network. A Windows script fetches in the shell itself first, where nothing shows it. */
+const INSTALL_START_MS = 15_000, WINDOWS_START_MS = 120_000;
 const INSTALL_CAP_MS = 30 * 60_000;
-/** An installer has none of its programs in front for a moment between two of them: it is told to have ended once that lasts so long. */
-const QUIET_MS = 1_000;
-/** One that ends at once, as without a network, is seen by nobody: so long after its line was typed it is told to have ended, unless it is seen to run after all. */
-const UNSEEN_MS = 15_000;
+/** Between two of its programs an installer has none in front for a moment: only a longer one is told as its end. */
+const QUIET_MS = 2_000;
 
 export interface InstallClock { now(): number; sleep(ms: number, signal?: AbortSignal): Promise<void> }
 const realClock: InstallClock = {
@@ -85,8 +84,8 @@ const shellUnknown = () => conflictResponse("shell_unknown", "Ovis could not tel
 /** The fields the route takes; any other field is refused, so a request cannot carry a command or a platform. */
 const INSTALL_FIELDS: readonly string[] = ["agent", "alternative"];
 
-/** `quietSince` and `over` are what `begun` saw: since when no installer runs in its tab, and that it has ended, whatever somebody runs there after it. */
-type Running = { paneId: string | null; typedAt: number | null; seenRunning: boolean; quietSince: number | null; over: boolean };
+/** `quietSince`: since when `begun` has seen no installer in its tab. */
+type Running = { paneId: string | null; typedAt: number | null; seenRunning: boolean; quietSince: number | null };
 
 /** Types `text` into the pane's shell and runs it: the Enter a person presses (CR) on POSIX, the Enter key on Windows (see shell-agents.ts). */
 async function typeAndRun(paneId: string, text: string, shell: PaneShell): Promise<void> {
@@ -180,13 +179,9 @@ export class AgentInstaller {
     const told = await Promise.all([...this.#running].map(async ([agent, running]) => {
       const { paneId } = running;
       if (paneId === null || !(await this.#isThere(running))) return [];
-      if (running.over || platform === "windows") return [[agent, { pane_id: paneId, ended: running.over }] as const];
-      const program = await this.#programRunning(paneId, platform), now = this.#clock.now();
-      if (program) running.seenRunning = true;
-      running.quietSince = program === false ? running.quietSince ?? now : null;
-      const quiet = running.quietSince === null ? 0 : now - running.quietSince;
-      running.over = running.seenRunning && quiet >= QUIET_MS;
-      return [[agent, { pane_id: paneId, ended: running.over || (program === false && !running.seenRunning && running.typedAt !== null && now - running.typedAt >= UNSEEN_MS) }] as const];
+      const runs = platform === "windows" || await this.#runsIn(paneId, running, platform), now = this.#clock.now();
+      running.quietSince = runs ? null : running.quietSince ?? now;
+      return [[agent, { pane_id: paneId, ended: running.quietSince !== null && (!running.seenRunning || now - running.quietSince >= QUIET_MS) }] as const];
     }));
     return Object.fromEntries(told.flat());
   }
@@ -200,13 +195,18 @@ export class AgentInstaller {
    */
   async #stillRunning(running: Running, platform: CatalogPlatform): Promise<boolean> {
     if (running.paneId === null || running.typedAt === null) return true;
-    if (!(await this.#isThere(running))) return false;
-    const program = await this.#programRunning(running.paneId, platform);
+    return await this.#isThere(running) && await this.#runsIn(running.paneId, running, platform);
+  }
+
+  /** The same for one whose tab is there. */
+  async #runsIn(paneId: string, running: Running, platform: CatalogPlatform): Promise<boolean> {
+    const program = await this.#programRunning(paneId, platform);
     if (program !== false) {
       if (program) running.seenRunning = true;
       return true;
     }
-    return !running.seenRunning && this.#clock.now() - running.typedAt < (this.options.startWindowMs ?? INSTALL_START_MS);
+    const age = running.typedAt === null ? 0 : this.#clock.now() - running.typedAt;
+    return !running.seenRunning && age < (this.options.startWindowMs ?? (platform === "windows" ? WINDOWS_START_MS : INSTALL_START_MS));
   }
 
   async #install(entry: AgentCatalogEntry, platform: CatalogPlatform, body: Record<string, unknown>): Promise<Response> {
@@ -224,7 +224,7 @@ export class AgentInstaller {
     if (held !== undefined && (await this.#stillRunning(held, platform) || this.#running.get(entry.id) !== held)) {
       return conflictResponse("install_running", `${entry.name} is already being installed on this PC. Wait for its tab to finish, or close it.`);
     }
-    const running: Running = { paneId: null, typedAt: null, seenRunning: false, quietSince: null, over: false };
+    const running: Running = { paneId: null, typedAt: null, seenRunning: false, quietSince: null };
     this.#running.set(entry.id, running);
     let started = false;
     try {

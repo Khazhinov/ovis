@@ -283,8 +283,8 @@ export type { DevicePairedEvent, DevicePairedSeenEvent, DeviceRemovedEvent, Mach
  *         tab's), shell_unknown (Windows: herdr names no PowerShell or cmd.exe in the tab within 10 s);
  *         both type nothing and close the tab, as any failure after the tab opened does;
  *         install_running (one install per agent per PC while its installer runs in its tab: until
- *         the tab is back at its shell, the tab closes, no installer was seen within 2 min, or 30
- *         min pass; finding the agent installed does not end it), platform_unsupported).
+ *         the tab is back at its shell, the tab closes, no installer was seen within 15 s (2 min on
+ *         Windows), or 30 min pass; finding the agent installed does not end it), platform_unsupported).
  *         Mutation: a watch device gets 403 read_only; another PC's goes through the PC proxy
  *  GET    /api/integrations              -> IntegrationsResponse (herdr's `integration.list`, in
  *         herdr's order; read only: nothing here installs or removes one, Settings shows the

@@ -206,15 +206,16 @@ describe("POST /api/agent-catalog/install", () => {
       expect(await told(100)).toEqual(runs);
       front = installerRunning;
       expect(await told(3_000)).toEqual(runs);
+      // for a moment it has none of its programs in front
       front = shell;
       expect(await told(3_000)).toEqual(runs);
-      expect(await told(999)).toEqual(runs);
-      expect(await told(1)).toEqual(ended);
-      // what somebody runs there after that is not the installer
-      front = [{ pid: 300, argv: ["vim"] }];
-      expect(await told(3_000)).toEqual(ended);
-      // another try is an install of its own
+      expect(await told(1_999)).toEqual(runs);
+      front = installerRunning;
+      expect(await told(1)).toEqual(runs);
       front = shell;
+      expect(await told(3_000)).toEqual(runs);
+      expect(await told(2_000)).toEqual(ended);
+      // another try is an install of its own
       expect((await installOf(installer))!.status).toBe(200);
       expect(await told(0)).toEqual(runs);
       openPanes.length = 0;
@@ -225,6 +226,29 @@ describe("POST /api/agent-catalog/install", () => {
       snapshot.mockClear();
       expect(await told(30 * 60_000)).toBeUndefined();
       expect(snapshot).not.toHaveBeenCalled();
+    });
+
+    it("tells within seconds of an installer that ended at once, as without a network, and lets it be tried again from then on", async () => {
+      let time = 0;
+      const installer = new AgentInstaller("linux", undefined, { clock: { now: () => time, sleep: () => new Promise(() => {}) } });
+      const ended = async () => (await installer.begun())["claude"]?.ended;
+      front = shell;
+      follow();
+      openPanes.push("w1:p9");
+      expect((await installOf(installer))!.status).toBe(200);
+      time = 14_999;
+      expect([await ended(), (await installOf(installer))!.status]).toEqual([false, 409]);
+      time = 15_000;
+      expect(await ended()).toBe(true);
+      // a slow shell comes to the line after all
+      front = installerRunning;
+      expect([await ended(), (await installOf(installer))!.status]).toEqual([false, 409]);
+      front = shell;
+      expect((await installOf(installer))!.status).toBe(200);
+      // whoever tries it again without a look at it in between is not refused either
+      time += 15_000;
+      expect((await installOf(installer))!.status).toBe(200);
+      expect(tab).toHaveBeenCalledTimes(3);
     });
 
     it("on Windows tells of an install, and never of its end: its script runs in the tab's shell itself", async () => {
