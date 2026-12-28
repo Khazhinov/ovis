@@ -203,7 +203,7 @@ it("knows its own news again in a record, and takes nothing that somebody wrote 
   panes.delete("w2");
   for (let look = 0; look < 2; look += 1) await hands.look();
   expect(said.map(newsIn)).toMatchObject([{ name: "Homepage", text: "Two drafts\n\nare there.", isDone: true }, { name: 'The "gone" is gone: is done, in', text: "", isDone: false }]);
-  expect(["[Ovis] is done, in time", '"Homepage" is done, in /shop.', "[Ovis 0a0a0a0a0a0a0a0a] hello"].map(newsIn)).toEqual([null, null, null]);
+  expect(["[Ovis] is done, in time", '"Homepage" is done, in /shop.', "[Ovis 0a0a0a0a0a0a0a0a] hello", String.raw`[Ovis 0a0a0a0a0a0a0a0a] "\q" is done, in /shop.`].map(newsIn)).toEqual([null, null, null, null]);
 });
 
 it("does not say news at once again where Ovis ended right after it, before the record had it, and does so where it never comes there", async () => {

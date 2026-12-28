@@ -29,7 +29,8 @@ export type Handed = z.infer<typeof Handed>;
 export function newsIn(line: string): { id: string; name: string; text: string; isDone: boolean } | null {
   // the name in quotes, as it may have any of the words that follow it
   const [, id = "", name = "", did, text = ""] = /^\[Ovis ([0-9a-f]{16})\] ("(?:[^"\\\n]|\\.)*") (is done, in|is gone:|is not at work:|may have begun or not:) [^\n]*(?:\n\n([^]*))?$/.exec(line) ?? [];
-  return did === undefined ? null : { id, name: JSON.parse(name) as string, text, isDone: did.startsWith("is done") };
+  // a person may write what only looks like it, and their chat is read all the same
+  try { return did === undefined ? null : { id, name: JSON.parse(name) as string, text, isDone: did.startsWith("is done") }; } catch { return null; }
 }
 
 /** Opens a workspace with the agent in it that is told the work, as the page for a new one does. Answers its pane. */
