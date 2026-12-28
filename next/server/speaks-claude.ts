@@ -13,8 +13,10 @@ const TOOLS = ["Read", "Grep", "Glob", "Bash", "Edit", "Write", "NotebookEdit", 
  * yes in their place while the card waits: so none of their hooks runs. Tried with 2.1.358, each of these; not the sandbox, which
  * by its documentation lets nothing through by itself here.
  */
+/** What it may read nowhere, whichever Collie it is. */
+export const NEVER = [...SECRETS, ...KEY_NAMES].map((path) => `Read(${path})`);
 const settings = (closed: readonly string[]): object => ({
-  permissions: { allow: ["Read", "Grep", "Glob"], ask: ["Bash", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch", HAND_ON], deny: [...SECRETS, ...KEY_NAMES, ...closed.map((folder) => `/${folder}/**`)].map((path) => `Read(${path})`) },
+  permissions: { allow: ["Read", "Grep", "Glob"], ask: ["Bash", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch", HAND_ON], deny: [...NEVER, ...closed.map((folder) => `Read(/${folder}/**)`)] },
   sandbox: { autoAllowBashIfSandboxed: false }, disableAllHooks: true, autoMemoryEnabled: false,
 });
 /** What Ovis tells every Collie in the same words, whatever agent it is. */
@@ -106,7 +108,8 @@ export const CLAUDE_SPEAKS: Speaks = {
     files: { "settings.json": JSON.stringify(settings(closed)) },
     with: `-p --input-format stream-json --output-format stream-json --include-partial-messages --verbose --permission-prompt-tool stdio --permission-mode default --tools ${TOOLS.join()} --strict-mcp-config --settings "$D/settings.json"${session ? ` --resume ${quoted(session)}` : ""}`,
   }),
-  isShut: (closed, read) => { const told = read("settings.json"); return closed.every((path) => told.includes(JSON.stringify(`Read(/${path}/**)`))); },
+  // one that an Ovis before this began may know less of them
+  isShut: (closed, read) => { const told = read("settings.json"); return told.includes(JSON.stringify(NEVER).slice(1, -1)) && closed.every((path) => told.includes(JSON.stringify(`Read(/${path}/**)`))); },
   home: (about) => ({ "AGENTS.md": AGENTS, ...about && { "ABOUT.md": aboutFile(about) }, "CLAUDE.md": about ? "@AGENTS.md\n\n@ABOUT.md\n\n@MEMORY.md\n" : CLAUDE }),
   isLost: (errors) => /No conversation found/.test(errors),
   voice: () => VOICE,

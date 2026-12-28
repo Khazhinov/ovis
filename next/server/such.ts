@@ -35,7 +35,9 @@ export function partsOf(command: string): Part[] | null {
   PIECE.lastIndex = 0;
   for (let at = 0; at < text.length; at = PIECE.lastIndex) {
     const [, next, word] = PIECE.exec(text) ?? [];
-    if (word !== undefined) { if (word.startsWith("=")) return null; part.words.push({ text: word.replace(/'([^']*)'|"((?:[^"\\]|\\.)*)"/gu, (_, plain?: string, quoted = "") => plain ?? (quoted as string).replace(/\\(.)/gu, "$1")) }); continue; }
+    if (word !== undefined) { if (word.startsWith("=")) return null;
+      // quotes keep it from the shell, but some of its own words, and many a program, work out what they are given
+      if (/\$[({[]|`/.test(word)) return null; part.words.push({ text: word.replace(/'([^']*)'|"((?:[^"\\]|\\.)*)"/gu, (_, plain?: string, quoted = "") => plain ?? (quoted as string).replace(/\\(.)/gu, "$1")) }); continue; }
     if (next === undefined || part.words.length === 0) return null;
     parts.push(part);
     part = { words: [], after: next as "&&" | ";" };
@@ -60,6 +62,8 @@ function placeIn(text: string, folder: string): string | null {
     if (place === "/" || isThere(place)) return null;
   }
 }
+/** Words in one line, so that no two lists of them read alike. */
+const line = (all: readonly string[]): string => all.map((one) => /^[^\s"\\]+$/.test(one) ? one : JSON.stringify(one)).join(" ");
 /** What a word may name: itself, what stands behind a letter with a dash, or an `@`, and each piece of it. */
 const readings = ({ text }: Word): string[] => [...new Set([text, ...text.split(/[=,:]/), text.slice(text.indexOf("=") + 1)].flatMap((one) => [one, one.replace(/^-{1,2}[A-Za-z]/, ""), one.replace(/^@/, "")]))];
 /** Whether nothing that a word names lies outside of the folder, or is on another PC. */
@@ -86,7 +90,7 @@ const LOOKS: Readonly<Record<string, RegExp>> = {
   cat: /^-[nbsAETetuv]+$/, nl: /^-(?:ba|w\d+)$/, head: /^-(?:[ncq]?\d*|c)$/, tail: /^-(?:[ncq]?\+?\d*)$/, wc: /^-[lwcmL]+$/, cut: /^-(?:[dfcs].*)$/, sort: /^-(?:[nrufhVbg]+|k[\d.,nrh]*|t.?)$/, uniq: /^-[cdiu]+$/,
   grep: /^(?:-[niEFGvlLcowhHsqxaPABCme]+\d*|--color=never|--)$/, rg: /^(?:-[niNlcwFSsvoHIxPABCmetT]+\d*|--(?:files|no-heading|line-number|type=\w+|color=never|count|sort=path)|--)$/, sed: /^-(?:[nEr]+|e)$/,
   ls: /^-[1aAlhtrSRdFinpG]+$/, stat: /^(?:-[cf].*|-L)$/, du: /^-(?:[hskcm]+|d\d+)$/, diff: /^(?:-[uqNwbBiy]+\d*|--(?:brief|color=never))$/, cmp: /^-[ls]$/, jq: /^-[rcsenjSM]+$/, md5sum: /^$/, sha256sum: /^$/, shasum: /^-a$/, strings: /^-n?\d*$/, file: /^-b$/,
-  echo: /^/, printf: /^(?!-)/, basename: /^$/, dirname: /^$/, realpath: /^$/, readlink: /^-f$/, pwd: /^$/, date: /^-u$/, true: /^$/, false: /^$/, test: /^-[a-zA-Z]$|^-(?:eq|ne|lt|gt|le|ge)$/, which: /^$/, seq: /^$/, sleep: /^$/,
+  echo: /^/, basename: /^$/, dirname: /^$/, realpath: /^$/, readlink: /^-f$/, pwd: /^$/, date: /^-u$/, true: /^$/, false: /^$/, which: /^$/, seq: /^$/, sleep: /^$/,
 };
 /** So many words these need at the least, that a file is among them. */
 const READS: Readonly<Record<string, number>> = { cat: 1, nl: 1, head: 1, tail: 1, wc: 1, cut: 1, sort: 1, uniq: 1, grep: 2, sed: 1, jq: 2, md5sum: 1, sha256sum: 1, shasum: 1, strings: 1, diff: 2, cmp: 2 };
@@ -99,8 +103,8 @@ function scripts(args: readonly Word[]): Set<number> | null {
   const by = args.flatMap(({ text }, i) => text === "-e" ? [i + 1] : []), at = by.length > 0 ? by : [args.findIndex(({ text }) => !text.startsWith("-"))];
   return at.every((i) => args[i] !== undefined && SED.test(args[i].text)) ? new Set(at) : null;
 }
-/** What `find` tells names by. */
-const FINDS = /^(?:-(?:name|iname|path|ipath|type|maxdepth|mindepth|newer|size|mtime|mmin|empty|not|prune|print|o|or|a|and|H|P)|!)$/;
+/** What `find` tells names by, and which of that has a word behind it that names no file. */
+const FINDS = /^(?:-(?:name|iname|path|ipath|type|maxdepth|mindepth|newer|size|mtime|mmin|empty|not|prune|print|o|or|a|and)|!)$/, ASKS_FOR = /^-(?:i?name|i?path|type|maxdepth|mindepth|size|mtime|mmin)$/;
 type Closed = (path: string) => boolean;
 /** Whether a file has a second name, which may be that of a key, or lie outside. */
 const isShared = (place: string): boolean => { try { const is = statSync(place); return is.isFile() && is.nlink > 1; } catch { return false; } };
@@ -108,9 +112,8 @@ const isShared = (place: string): boolean => { try { const is = statSync(place);
 const mayRead = ({ text }: Word, folder: string, isClosed: Closed): boolean => { const place = placeIn(text, folder); return !isClosed(resolve(folder, text)) && !isClosed(text) && place !== null && !isClosed(place) && !isOfSystem(place) && (!isThere(place) || (opens(place, []) !== null && !isShared(place) && (isFolder(place) || !isKeyName(place, true)))); };
 /** Whether a command does no more than tell what is in files, none of which is of keys. */
 function isLook(program: string, args: readonly Word[], folder: string, isClosed: Closed): boolean {
-  if (program === "echo" || program === "printf") return program === "echo" || !args[0]?.text.startsWith("-");
-  if (program === "find") return args.every((word, i) => word.text.startsWith("-") || word.text === "!" ? FINDS.test(word.text) : FINDS.test(args[i - 1]?.text ?? "") || mayRead(word, folder, isClosed));
-  if (program === "[") return args.at(-1)?.text === "]" && isLook("test", args.slice(0, -1), folder, isClosed);
+  if (program === "echo") return true;
+  if (program === "find") return args.every((word, i) => word.text.startsWith("-") || word.text === "!" ? FINDS.test(word.text) : ASKS_FOR.test(args[i - 1]?.text ?? "") || mayRead(word, folder, isClosed));
   const name = nameOf(program), options = Object.hasOwn(LOOKS, name) ? LOOKS[name] : undefined, isOption = ({ text }: Word): boolean => text.startsWith("-") && text !== "-";
   if (!options || !args.every((word) => !isOption(word) || options.test(word.text))) return false;
   const script = name === "sed" ? scripts(args) : null, names = args.filter((word, i) => !isOption(word) && !script?.has(i));
@@ -122,7 +125,7 @@ function isLook(program: string, args: readonly Word[], folder: string, isClosed
   if (names.some(({ text }) => text === "-") || names.length < (READS[name] ?? 0)) return false;
   if (!names.every((word) => mayRead(word, folder, isClosed))) return false;
   // a folder is named only to those that tell how things are called and how large they are
-  if (!["ls", "stat", "du", "test", "file", "basename", "dirname", "realpath", "readlink", "rg"].includes(name) && names.slice(name === "jq" ? 1 : 0).some(({ text }) => isFolder(resolve(folder, text)))) return false;
+  if (!["ls", "stat", "du", "file", "basename", "dirname", "realpath", "readlink", "rg"].includes(name) && names.slice(name === "jq" ? 1 : 0).some(({ text }) => isFolder(resolve(folder, text)))) return false;
   // of what is in a file only those tell that are given its name: whoever searches a folder reaches files that nobody has named, and which of them has a word tells of a key as well
   if (name === "rg") return args.some(({ text }) => text === "--files") || (names.length > 1 && names.slice(1).every(({ text }) => isThere(resolve(folder, text)) && !isFolder(resolve(folder, text))));
   return true;
@@ -187,13 +190,13 @@ function gitDoes([, first, ...rest]: readonly Word[], folder: string, root: stri
   if (GIT_LOOKS.has(verb)) return (verb === "diff" || verb === "show") && !options.some((option) => /^--(?:\w*stat|name-only|name-status)$/.test(option)) ? null : "looks";
   const names = named.map(({ text }) => text), isPlace = names.some((name) => isThere(resolve(folder, name)) || name === ".");
   /** With each branch, commit or place it goes to, as another one is another thing. */
-  const told = ["git", verb, ...names].join(" ");
+  const told = line(["git", verb, ...names]);
   switch (verb) {
     case "worktree": return names.length === 1 && names[0] === "list" ? "looks" : null;
     // where nothing is said, or it is said in an editor, that is another program
     case "commit": return has("-m", "-am", "--message", "--no-edit") && args.every((arg, i) => !/^(?:-a?m|--message)$/.test(arg) || args[i + 1] !== undefined) ? "git commit" : null;
-    case "tag": return has("-a") !== has("-m") && !has("-l", "--list") ? null : ["git", verb, ...options.filter((option) => option !== "-m").toSorted(), ...names].join(" ");
-    case "branch": return ["git", verb, ...options.toSorted(), ...names].join(" ");
+    case "tag": return has("-a") !== has("-m") && !has("-l", "--list") ? null : line(["git", verb, ...options.filter((option) => option !== "-m").toSorted(), ...names]);
+    case "branch": return line(["git", verb, ...options.toSorted(), ...names]);
     case "cherry-pick": case "rebase": return told;
     case "merge": return has("--no-edit", "--ff-only") ? told : null;
     case "revert": return has("--no-edit") ? told : null;
@@ -219,16 +222,16 @@ function doesOf([first, ...rest]: readonly Word[], folder: string, root: string,
   const says = (from: number): string[] => args.filter((arg, i) => i >= from && (arg.startsWith("-") ? !SHOWS.test(arg) : (args[i - 1]?.startsWith("-") === true && !ALONE.test(args[i - 1]!)) || (!isThere(resolve(folder, arg)) && arg !== "./...")));
   /** A file of the folder that is run: which one, by its whole place, as another folder may have one that is called so. */
   const file = (text: string): string | null => { const place = placeIn(text, folder); return /[./]/.test(text) && place !== null && isIn(place, root) && isThere(place) && !isFolder(place) && !isClosed(place) && !isGuide(from(place, root)) && !isSent(text) ? place : null; };
-  if (program.includes("/")) { const own = file(program); return own === null || options.length > 0 || plain.some(isSent) ? null : [own, ...args].join(" "); }
+  if (program.includes("/")) { const own = file(program); return own === null || options.length > 0 || plain.some(isSent) ? null : line([own, ...args]); }
   if (program === "chmod") return args.length === 2 && /^[ugoa]*\+x$/.test(args[0]!) && !isFolder(resolve(folder, args[1]!)) ? `chmod ${args[0]}` : null;
   if (program === "rm") return args.length === 1 && options.length === 0 && !isSet(resolve(folder, args[0]!), root) && resolve(folder, args[0]!) !== root && !isFolder(resolve(folder, args[0]!)) ? "rm" : null;
-  if (TASKS.has(program)) return plain.length === 0 || !options.every((option) => /^(?:-j\d*|--parallel|--no-daemon|--offline|--quiet|-q)$/.test(option)) || plain.some((task) => !/^[\w:.-]+$/.test(task) || isSent(task)) ? null : [program, ...plain.toSorted()].join(" ");
-  const [verb = "", ...others] = args, inner = (from: number): string | null => { const does = Object.hasOwn(PROGRAMS, args[from] ?? "") && !Object.hasOwn(PROGRAMS[args[from]!]!, "run") || args[from] === "vitest" ? doesOf(rest.slice(from), folder, root, isClosed) : null; return does && [program, ...args.slice(0, from), does].join(" "); };
+  if (TASKS.has(program)) return plain.length === 0 || !options.every((option) => /^(?:-j\d*|--parallel|--no-daemon|--offline|--quiet|-q)$/.test(option)) || plain.some((task) => !/^[\w:.-]+$/.test(task) || isSent(task)) ? null : line([program, ...plain.toSorted()]);
+  const [verb = "", ...others] = args, inner = (from: number): string | null => { const does = Object.hasOwn(PROGRAMS, args[from] ?? "") && !Object.hasOwn(PROGRAMS[args[from]!]!, "run") || args[from] === "vitest" ? doesOf(rest.slice(from), folder, root, isClosed) : null; return does && `${line([program, ...args.slice(0, from)])} ${does}`; };
   if (/^python3?$/.test(program) && verb === "-m") return MODULES.has(others[0] ?? "") ? inner(1) : null;
   // one that is not there would be brought from the net
   if (program === "npx" || program === "bunx") { for (let at = folder; isIn(at, root); at = resolve(at, "..")) { const place = placeOf(resolve(at, "node_modules/.bin", verb || "?")); if (place) return isIn(place, root) ? inner(0) : null; } return null; }
   if ((program === "uv" || program === "poetry") && verb === "run") return inner(1);
-  if (FILES.has(program)) { const own = file(program === "deno" || program === "bun" ? verb === "run" ? others[0] ?? "" : verb : verb); if (own !== null) return options.length > 0 || plain.some((arg) => !/[./]/.test(arg) && isSent(arg)) ? null : [program, own, ...args.slice(args.indexOf(verb === "run" ? others[0]! : verb) + 1)].join(" "); }
+  if (FILES.has(program)) { const own = file(program === "deno" || program === "bun" ? verb === "run" ? others[0] ?? "" : verb : verb); if (own !== null) return options.length > 0 || plain.some((arg) => !/[./]/.test(arg) && isSent(arg)) ? null : line([program, own, ...args.slice(args.indexOf(verb === "run" ? others[0]! : verb) + 1)]); }
   const table = Object.hasOwn(PROGRAMS, program) ? PROGRAMS[program]! : null;
   if (!table) return null;
   const isScript = table === NODE && /^(?:test|build|lint|check|format|typecheck|dev|start)[:-][a-z0-9:-]+$/.test(verb), key = Object.hasOwn(table, verb) && verb !== "-" ? verb : isScript ? "start" : Object.hasOwn(table, "-") ? "-" : null;
@@ -239,12 +242,12 @@ function doesOf([first, ...rest]: readonly Word[], folder: string, root: string,
   if (program.startsWith("ts") && plain.some((arg) => /\.json$/i.test(arg))) return null;
   // without one of these they print all that they are given
   if (["prettier", "gofmt", "shfmt"].includes(program) && marks.length === 0) return null;
-  if (table !== NODE) return [program, ...key === "-" ? [] : [key], ...says(key === "-" ? 0 : 1)].join(" ");
+  if (table !== NODE) return line([program, ...key === "-" ? [] : [key], ...says(key === "-" ? 0 : 1)]);
   // what is brought by its name is another thing each time
   if (/^(?:install|i|ci)$/.test(key) && plain.length > 1) return null;
-  if (key !== "run" && key !== "run-script") return plain.slice(1).some((arg) => !/[./]/.test(arg) && isSent(arg)) ? null : [program, verb, ...says(1)].join(" ");
+  if (key !== "run" && key !== "run-script") return plain.slice(1).some((arg) => !/[./]/.test(arg) && isSent(arg)) ? null : line([program, verb, ...says(1)]);
   const script = plain[1] ?? "";
-  return !/^[\w][\w:.-]*$/.test(script) || plain.slice(1).some(isSent) ? null : [program, key, ...plain.slice(1)].join(" ");
+  return !/^[\w][\w:.-]*$/.test(script) || plain.slice(1).some(isSent) ? null : line([program, key, ...plain.slice(1)]);
 }
 
 /** What is to be allowed for all of this command to go by itself; null where a part of it is asked about each time, or nobody can read here what it does. `home`: where it begins. */
@@ -256,7 +259,7 @@ export function suchOf(tool: string, input: Record<string, unknown>, home: strin
     if (!isAbsolute(path) || !folder || !its || resolve(path) !== path || resolve(folder, path.split("/").at(-1)!) !== path || (isThere(path) && placeOf(path) !== path) || isTooWide(folder) || !mayChange(path, its, isClosed) || /(?:^|\/)\.git(?:\/|$)/.test(its)) return null;
     return [{ of: "files", folder: its }];
   }
-  if (tool !== "Bash" || isClosed(text) || input["run_in_background"] === true || input["dangerouslyDisableSandbox"] === true) return null;
+  if (tool !== "Bash" || text.length > MOST_LETTERS || isClosed(text) || input["run_in_background"] === true || input["dangerouslyDisableSandbox"] === true) return null;
   const parts = partsOf(text);
   let folder = placeOf(home), isMoved = false;
   for (const { words: said, after } of parts ?? []) {

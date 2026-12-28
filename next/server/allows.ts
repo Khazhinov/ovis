@@ -6,7 +6,7 @@ import type { Allows } from "../protocol/v1.ts";
 /** Where keys and passwords lie: the person's folders for them, and files that are called so wherever they are. */
 export const SECRETS = [
   ...[".ssh", ".aws", ".gnupg", ".claude*", ".codex*", ".gemini", ".grok", ".azure", ".kube", ".docker", ".password-store", ".config/gh", ".config/gcloud", ".local/share/keyrings", ".local/share/opencode", ".local/share/fish", "Library/Keychains"].map((folder) => `~/${folder}/**`),
-  "~/.claude.json*", ...[".env", ".env.*", "*.key", "*.pem", "id_rsa", "id_ecdsa", "id_ed25519", ".netrc", ".npmrc", ".pypirc", ".git-credentials", ".credentials.json", ".*_history", ".git/config", "devices.json", "auth.json", "service-account*.json", "*.tfstate*", "id_dsa", "*.p12", "*.pfx", "*.kdbx", "*.jks", "*.keystore"].map((name) => `//**/${name}`),
+  "~/.claude.json*", ...[".env", ".env.*", "*.key", "*.pem", "id_rsa", "id_ecdsa", "id_ed25519", ".netrc", ".npmrc", ".pypirc", ".git-credentials", ".credentials.json", ".*_history", ".git/config", ".envrc", ".mcp.json", "devices.json", "auth.json", "service-account*.json", "*.tfstate*", "id_dsa", "*.p12", "*.pfx", "*.kdbx", "*.jks", "*.keystore"].map((name) => `//**/${name}`),
   // of the system: who may sign in, and with what
   ...["shadow", "gshadow", "gpasswd", "master.passwd", "sudoers", "security", "ssh", "ssl/private", "NetworkManager", "wpa_supplicant", "krb5.keytab"].map((name) => `//etc/${name}/**`),
   // these lead to all the others, and to what a program was started with
@@ -17,14 +17,15 @@ const escaped = (text: string): string => text.replace(/[.+^${}()|[\]\\]/g, "\\$
 const SECRET = new RegExp(SECRETS.filter((path) => !path.includes("_history")).map((path) => {
   if (/^\/\/\w/.test(path)) return `/${escaped(path.slice(2, -3))}(?![\\w-])`;
   const name = path.replace(/^~\/|^\/\/\*\*\//, "").replace(/\/\*\*$/, "");
-  return `${name.startsWith("*") ? "" : "(?<![\\w.-])"}${escaped(name.replace(/^\*|\*$/g, "")).replaceAll("*", "[^/\\s]*")}${name.endsWith("*") ? "" : "(?![\\w-])"}`;
+  return `${name.startsWith("*") ? "" : "(?<![\\w.-])"}${escaped(name.replace(/^\*|\*$/g, "")).replaceAll("*", "[^/\\s]{0,64}")}${name.endsWith("*") ? "" : "(?![\\w-])"}`;
 }).join("|"), "i");
 /** `.*_history`, in one go over the text however long that is. */
 const isHistory = (part: string): boolean => { const at = part.search(/(?<![\w.-])\./); return at >= 0 && /_history(?![\w-])/i.test(part.slice(at)); };
 /** The text as it is written, and with the ways in it made plain: of each word, and of all of it, as a name may have a blank in it. */
 const readings = (text: string): string[] => [text, text.split(/[\s'"=:;|&<>()]+/).map((word) => word && normalize(word)).join(" "), normalize(text)];
 /** What a file of keys is called by: one of these as a word of its own in its name, or two of them side by side. */
-const WORD = /^(?:secrets?|credentials?|creds?|tokens?|passw(?:or)?ds?|passphrases?|apikeys?|privatekeys?|oauth2?|auth)$/, PAIR = /(?:^| )(?:api|private|access|signing|encryption) keys?(?: |$)/;
+const KEY_WORDS = [...["secret", "credential", "cred", "token", "passwd", "password", "passphrase", "apikey", "privatekey"].flatMap((word) => [word, `${word}s`]), "oauth", "oauth2", "auth", "vault"], KINDS = ["api", "private", "access", "signing", "encryption"];
+const WORD = new RegExp(`^(?:${KEY_WORDS.join("|")})$`), PAIR = new RegExp(`(?:^| )(?:${KINDS.join("|")}) keys?(?: |$)`);
 /** Endings of code, of what is written for people, and of an address: with a name of such words that is work on a sign-in, and no key. */
 const WORK = /^(?:[cm]?[jt]sx?|vue|svelte|py|pyi|ipynb|rb|go|rs|java|kt|kts|swift|c|cc|cpp|h|hpp|m|mm|cs|fs|php|ex|exs|erl|clj|scala|lua|dart|zig|sh|bash|zsh|fish|ps1|sql|proto|graphql|gql|prisma|snap|map|html?|css|scss|less|mdx?|rst|adoc|pdf|svg|png|jpe?g|gif|webp|ico|com|net|org|dev|io|app|ai|example)$/;
 /** Endings that such a file has: in words of any kind only these make a name of it, as code is full of the like of `process.env.API_TOKEN`. */
@@ -37,8 +38,8 @@ export function isKeyName(place: string, isFile = false): boolean {
   const words = name.replace(/([a-z\d])([A-Z])|([A-Z])(?=[A-Z][a-z])/g, "$1$3 $2").toLowerCase().split(/[^a-z\d]+/).filter(Boolean);
   return words.some((word) => WORD.test(word)) || PAIR.test(words.join(" "));
 }
-/** The same for Claude's own tools, which go by patterns: with the endings that such a file has. */
-export const KEY_NAMES = ["secret*", "credential*", "passw*", "api*key*", "private*key*", "oauth*", "auth", "token"].flatMap((word) => KEPT.flatMap((end) => [`//**/${word}.${end}`, `//**/*[._-]${word}.${end}`])).concat(["secret", "secrets", "token", "credentials", "password"].map((word) => `//**/.${word}`));
+/** The same for Claude's own tools, which go by patterns: such a word at each place of a name, with the endings that such a file has, and no part of a longer word, as `secretary.txt` is work. */
+export const KEY_NAMES = [...KEY_WORDS, ...KINDS.flatMap((kind) => [`${kind}[._-]key`, `${kind}[._-]keys`])].flatMap((word) => KEPT.flatMap((end) => [`${word}.${end}`, `*[._-]${word}.${end}`, `${word}[._-]*.${end}`, `*[._-]${word}[._-]*.${end}`])).concat(KEY_WORDS.map((word) => `.${word}`)).map((name) => `//**/${name}`);
 /** Whether it names one of them. */
 const isSecret = (text: string): boolean => SECRET.test(text) || text.split(/[\s'"=:;|&<>(),]+/).some((one) => isKeyName(one)) || (/_history/i.test(text) && text.split("/").some(isHistory));
 

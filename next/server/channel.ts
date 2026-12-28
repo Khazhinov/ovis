@@ -871,7 +871,10 @@ sh -c '${isTold ? 'cat "$D/first"; ' : ""}echo $$ > "$D/pid"; unset D; exec ${id
         this.#works = true;
         // those of the turn before are in its record, which may be another one now
         if (this.words) this.words = { ...this.words, text: "" };
-        if (heard.session && heard.session !== this.session) this.#keep({ session: heard.session, record: heard.record, agent: this.program.id, ...this.session && { ...this.#left(), title: undefined, back: undefined, ...this.#turned() } });
+        if (heard.session && heard.session !== this.session) {
+          this.#keep({ session: heard.session, record: heard.record, agent: this.program.id, ...this.session && { ...this.#left(), title: undefined, back: undefined, ...this.#turned() } });
+          this.#tell("state");
+        }
         break;
       case "message": this.#message = { ...this.#message, now: heard.id }; break;
       case "words": this.words = { part: (this.words?.part ?? 0) + 1, text: "" }; this.#message = { ...this.#message, words: this.#message.now }; break;

@@ -2,7 +2,7 @@ import { expect, it, spyOn } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import * as os from "node:os";
 import { join } from "node:path";
-import { goesAlone, isKeyName, plainly } from "./allows.ts";
+import { goesAlone, isKeyName, KEY_NAMES, plainly, SECRETS } from "./allows.ts";
 
 const MEMORY = "/x/ovis-collie/MEMORY.md", CLOSED = ["/x/ovis"];
 const alone = (tool: string, input: Record<string, unknown>, allows: "ask" | "small" | "all" = "small", memory: string | null = MEMORY): boolean => goesAlone(allows, { tool, input }, memory, CLOSED) !== null;
@@ -80,4 +80,16 @@ it("knows a file of keys by the words of its name, and work on a sign-in by its 
   // a word in a sentence is no file
   expect(["git commit -m 'mend the auth token'", "echo secrets", "cat src/auth.ts", "node -e 'console.log(process.env.API_TOKEN, config.auth.enabled)'"].map((command) => runs(command, "all"))).toEqual([true, true, true, true]);
   expect(["cat .secret", "cat secrets.json", "head a/token.txt"].map((command) => runs(command, "all"))).toEqual([false, false, false]);
+});
+
+it("tells Claude of the same files of keys by patterns, and of none that is work", () => {
+  const told = (name: string): boolean => [...SECRETS, ...KEY_NAMES].some((pattern) => pattern.startsWith("//**/") && new Bun.Glob(pattern.slice(5)).match(name));
+  const keys = ["creds.json", "tokens.json", "passphrase.txt", "secrets.json", "client_secret_123.json", "my-api-key.txt", "api_keys.yml", "db_password.env", ".secret", ".tokens", "oauth.json", "vault.yml", ".envrc", ".mcp.json"], work = ["secretary.txt", "token.ts", "tokenizer.json", "author.json", "keyboard.json", "package.json", "passenger.csv", "README.md", "api-keyboard.json"];
+  expect([keys.filter((name) => !told(name)), work.filter(told), keys.filter((name) => !name.startsWith(".mcp") && name !== ".envrc" && !isKeyName(name, true)), work.filter((name) => isKeyName(name, true))]).toEqual([[], [], [], []]);
+});
+
+it("judges what is long in no time", () => {
+  const began = performance.now();
+  for (const text of ["service-account-", "service-account", ".env.", "secret-", "/a/..", "_history."]) for (const allows of ["small", "all"] as const) alone("Bash", { command: `echo ${text.repeat(Math.ceil(131_072 / text.length))}` }, allows);
+  expect(performance.now() - began).toBeLessThan(1_500);
 });
