@@ -492,7 +492,7 @@ function two() {
   for (const [one, its] of [[first, other], [other, first]] as const) writeFileSync(join(one.run(), "settings.json"), JSON.stringify({ permissions: { deny: [its.home, ...strangers(homes, one.home)].map((path) => `Read(/${path}/**)`) } }));
   const row = { id, name: "Shop", about: "Orders and refunds", face: "tan", at: 1, state: "there", request: "one" };
   writeFileSync(list, JSON.stringify({ others: [row] }));
-  const anew = (runtime: Runtime = runtimeOf([first.called(), first.home], [other.called(), other.home])) => { const collies = new Collies(runtime, first.place, () => { left.push(readFileSync(list, "utf8")); }, others); open.push(() => collies.stop()); return { collies, talk: collies.talk(collies.runtime, collies.questions, collies.chats, new Receipts(null), new Turns()) }; };
+  const anew = (runtime: Runtime = runtimeOf([first.called(), first.home], [other.called(), other.home])) => { const collies = new Collies(runtime, first.place, () => { if (existsSync(list)) left.push(readFileSync(list, "utf8")); }, others); open.push(() => collies.stop()); return { collies, talk: collies.talk(collies.runtime, collies.questions, collies.chats, new Receipts(null), new Turns()) }; };
   open.push(first.clear, other.clear);
   return { first, other, id, list, row, anew, left, homes, kept: () => JSON.parse(readFileSync(list, "utf8")).others };
 }
