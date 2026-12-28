@@ -143,7 +143,7 @@ export class Channel {
   #follows = false; #over = false; #isLeft = false; #wake = (): void => {};
   readonly #readers = new Set<(what: "words" | "state") => void>();
 
-  constructor(private readonly runtime: Runtime, { folder, home, closed, born, others, about = () => undefined }: Place, private readonly program: Speaks = CLAUDE_SPEAKS) {
+  constructor(private readonly runtime: Runtime, { folder, home, closed, born, others, about = () => undefined }: Place, readonly program: Speaks = CLAUDE_SPEAKS) {
     this.#born = born;
     for (const made of [folder, home]) mkdirSync(made, { recursive: true, mode: 0o700 });
     this.#folder = realpathSync(folder);

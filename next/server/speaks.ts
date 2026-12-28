@@ -45,7 +45,7 @@ export interface Speaks {
   /** Whether one was started with all of these closed. `read`: what is in a file of its start. */
   isShut(closed: readonly string[], read: (file: string) => string): boolean;
   /** What is written into its home for it at each start. */
-  home(about: CollieAbout | undefined): Readonly<Record<string, string>>;
+  home(about: Pick<CollieAbout, "name" | "about"> | undefined): Readonly<Record<string, string>>;
   /** All that it reads in its home by itself, or takes its settings from, and how the folders among that begin. */
   readonly reads: readonly string[]; readonly readsIn: string;
   /** Whether it ended as that conversation is not there any more, by what it wrote as its errors. */

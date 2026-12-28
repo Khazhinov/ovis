@@ -70,17 +70,17 @@ function strays({ homes, make }: Others): string[] {
   return ids.flatMap((id) => nameIn(make(id).folder) ?? []);
 }
 
-/** One Collie: Claude without a screen (./channel.ts), with a folder, a memory and conversations of its own, and what it handed to other agents. `id`: that of its pane. */
+/** One Collie: an agent without a screen (./channel.ts), with a folder, a memory and conversations of its own, and what it handed to other agents. `id`: that of its pane. */
 class Collie {
   readonly channel: Channel;
   readonly hands: Hands;
-  /** What is known of Claude where it has no screen: its record, and how it takes a file in. */
+  /** What is known of that agent where it has no screen: its record, and how it takes a file in. */
   readonly agent: Agent;
 
   /** `list`: what a person has said of it. `beside`: where new folders for work are made. `atWork`: so many work for all of them. */
   constructor(readonly id: string, own: Runtime, place: Place, chats: Pick<Chats, "last">, private readonly list: CollieList | null, { beside, atWork }: { beside: string; atWork: () => number }) {
-    const channel = this.channel = new Channel(own, place), claude = agentOf("claude")!, { records } = claude;
-    this.agent = { id: COLLIE, name: NAME, staysAtWork: true, ...records && { records: withHalves(records, channel) }, names: (path) => claude.names?.(path) ?? path, ...claude.aside && { aside: claude.aside }, commands: async () => [{ name: "clear", about: "Start a new conversation" }], tells: (_record, hear) => {
+    const channel = this.channel = new Channel(own, place), its = agentOf(channel.program.id)!, { records } = its;
+    this.agent = { id: COLLIE, name: NAME, staysAtWork: true, ...records && { records: withHalves(records, channel) }, names: (path) => its.names?.(path) ?? path, ...its.aside && { aside: its.aside }, commands: async () => [{ name: "clear", about: "Start a new conversation" }], tells: (_record, hear) => {
       hear(channel.words);
       return channel.follow((what) => { if (what === "words") hear(channel.words); });
     } };
@@ -98,7 +98,7 @@ class Collie {
     return { kind: "pane", id, ...list && { collie: { ...about && { name: about.name, about: about.about, face: about.face }, ...!list.isWhole && { unread: true as const } } }, agent: { id: COLLIE, name: NAME }, status: channel.status, folder: channel.home, given: about?.name ?? NAME, titled: null, terminal: `${id}.${channel.session}`, allows: { now: channel.allows, turn: channel.turn }, earlier: channel.earlier, hands: channel.handed.filter(({ works, conversation }) => works && conversation === channel.session).map(({ id, name, agent, pane }) => ({ id, name, agent, pane })) };
   }
   get state(): State { return { agent: COLLIE, status: this.channel.status, mark: this.channel.mark, since: null }; }
-  get processes(): { pid: number; argv: string[] }[] { const { pid } = this.channel; return pid === null ? [] : [{ pid, argv: ["claude"] }]; }
+  get processes(): { pid: number; argv: string[] }[] { const { pid } = this.channel; return pid === null ? [] : [{ pid, argv: [this.channel.program.id] }]; }
 
   /** Which record is its own nobody has to guess: it says which conversation it is in. */
   async find(): Promise<Found> {
