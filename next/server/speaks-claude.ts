@@ -94,7 +94,7 @@ const VOICE: Voice = {
 
 /** Claude Code, by `claude -p` with lines of JSON both ways. */
 export const CLAUDE_SPEAKS: Speaks = {
-  id: "claude", places: ["$HOME/.local/bin", "$HOME/.claude/local"], signedIn: "claude auth status", reads: FIRST, readsIn: ".claude", isCounted: false, hasAside: true,
+  id: "claude", name: "Claude", places: ["$HOME/.local/bin", "$HOME/.claude/local"], signedIn: "claude auth status", reads: FIRST, readsIn: ".claude", isCounted: false, hasAside: true,
   isRecord: (path, session) => basename(path) === `${session}.jsonl`,
   start: (closed, session) => ({
     files: { "settings.json": JSON.stringify(settings(closed)) },

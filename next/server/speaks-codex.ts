@@ -177,7 +177,7 @@ function counts(may: readonly string[]): { port: number; found: Promise<string[]
 
 /** Codex, by its `app-server` with lines of JSON both ways. */
 export const CODEX_SPEAKS: Speaks = {
-  id: "codex", places: ["$HOME/.local/bin"], signedIn: "codex login status", reads: ["AGENTS.md", "AGENTS.override.md", "ABOUT.md", "MEMORY.md", ".codex", ".agents"], readsIn: ".", isCounted: true,
+  id: "codex", name: "Codex", places: ["$HOME/.local/bin"], signedIn: "codex login status", reads: ["AGENTS.md", "AGENTS.override.md", "ABOUT.md", "MEMORY.md", ".codex", ".agents"], readsIn: ".", isCounted: true,
   // one that was gone back in has another id behind the first
   isRecord: (path, session) => basename(path).replace(/(?:_[a-f0-9-]{36})?\.jsonl$/i, "").endsWith(`-${session}`), looks: LOOKS.map(({ name }) => name), runs: true,
   start(_closed, _session, folder) {

@@ -36,6 +36,8 @@ export type Heard =
 export interface Speaks {
   /** As ../agents/ calls it, and the command that starts it. */
   readonly id: string;
+  /** What it is called where one is chosen. */
+  readonly name: string;
   /** Where it lies beside what the shell knows, as the shell writes that. */
   readonly places: readonly string[];
   /** Whether somebody is signed in with it: a command of the shell that fails where not. */

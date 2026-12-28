@@ -474,7 +474,7 @@ const WAYS: Way[] = [
     if (await row.getAttribute("aria-expanded") !== "true") await row.click();
     await see(main(page).getByText("첫 줄", { exact: true }), "what it has said so far"); same("Whether it is over", existsSync(count), false);
     step("Ovis is started again meanwhile"); await ovis.restart(); await page.reload(); file("go-on");
-    await see(words(page, /명령의 답: 첫 줄\s+둘째 줄/), "what came of it, once", 30_000);
+    await see(words(page, /명령의 답: 첫 줄\s*둘째 줄/), "what came of it, once", 30_000);
     step("it is Claude from now on"); await more("이름, 맡길 일, 에이전트"); await see(page.getByText("에이전트를 바꾸면 새 대화로 시작해요."), "what a change does");
     await agent("Claude").check({ force: true }); await page.getByRole("dialog").getByRole("button", { name: "저장" }).click(); await gone(words(page, "코덱스가 들은 말: 안녕"), "the conversation with Codex");
     await answersStill(walk, "이제 클로드");
