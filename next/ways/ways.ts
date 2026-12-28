@@ -12973,18 +12973,21 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
   } },
 
   "the buttons for Collie's conversations stand with Collie alone, one PC knows nothing of another's, and no answer is no failure": { size: { width: 1280, height: 700 }, async walk({ page, pc, pcs, open }) {
-    const anew = page.getByRole("button", { name: "New conversation", exact: true }), mini = pcs.get("mini")!, held = Promise.withResolvers<void>();
+    const anew = page.getByRole("button", { name: "New conversation", exact: true }), mini = pcs.get("mini")!;
     for (const one of [pc, mini]) one.put({ ...[...one.entities.values()].find((entity): entity is Pane => entity.kind === "pane")!, id: "collie", agent: { id: "collie", name: "Collie" }, status: "idle", title: "Collie", topic: undefined, earlier: [] });
-    await page.route((url) => url.pathname.endsWith("/panes/collie/conversation"), async (route) => { await held.promise; await route.abort(); });
+    // each is held until its connection is lost
+    await page.addInitScript("const asks = fetch; globalThis.fetch = (of, how) => String(of?.url ?? of).endsWith('/panes/collie/conversation') ? new Promise((_, lose) => { globalThis.lose = () => lose(new TypeError('lost')); }) : asks(of, how);");
     await open("/pane/collie");
     await anew.click();
     await until(() => anew.isDisabled());
     await page.getByRole("link", { name: /^Talk to Collie on 맥미니/ }).click();
     await until(() => anew.isEnabled());
-    held.resolve();
+    await page.evaluate("lose()");
     await Bun.sleep(500);
     equal(await page.getByText("No answer from the PC").count(), 0);
     await anew.click();
+    await until(() => anew.isDisabled());
+    await page.evaluate("lose()");
     await see(page.getByText("No answer from the PC"));
     await page.getByRole("button", { name: "Work", exact: true }).click();
     await until(async () => !page.url().includes("collie") && await anew.count() === 0);

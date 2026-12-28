@@ -523,7 +523,7 @@ sh -c 'echo $$ > "$D/pid"; exec claude "$@"' claude -p --input-format stream-jso
       this.#read();
       if (this.#why) return this.#why;
       if (this.#heard.has(hello)) return null;
-      if (!this.#lives()) { if (came) return /No conversation found/.test(read(join(this.#run, "err"))) ? "lost" : "failed"; } else if (!came) {
+      if (!this.#lives()) { if (came || this.#wasThere()) return /No conversation found/.test(read(join(this.#run, "err"))) ? "lost" : "failed"; } else if (!came) {
         came = true;
         void this.#put({ type: "control_request", request_id: hello, request: { subtype: "initialize" } }, 0);
       }
@@ -531,6 +531,8 @@ sh -c 'echo $$ > "$D/pid"; exec claude "$@"' claude -p --input-format stream-jso
     return "failed";
   }
 
+  /** Whether it has begun and ended already: it may do both between two looks. */
+  #wasThere(): boolean { const pid = Number(read(join(this.#run, "pid"))); return pid > 0 && this.#born(pid) === null; }
   /** Writes down which process it is: the number alone may be another one's later. */
   #note(): void {
     const pid = Number(read(join(this.#run, "pid"))), born = pid > 0 ? this.#born(pid) : null;
