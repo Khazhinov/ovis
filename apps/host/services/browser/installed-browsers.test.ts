@@ -49,12 +49,18 @@ it("finds those of a Mac in the folder of all who use it, else in their own", ()
 }));
 
 it("finds those of a Windows PC, Brave too: of the whole PC before those of one person, Edge before a Chrome of theirs alone", () => withTempDir("ovis-installed-", (dir) => {
-  const { has, found } = pc(dir, "win32", { ProgramFiles: join(dir, "all"), "ProgramFiles(x86)": join(dir, "all86"), LOCALAPPDATA: join(dir, "own") });
+  const { env, has, found } = pc(dir, "win32", { ProgramFiles: join(dir, "all"), "ProgramFiles(x86)": join(dir, "all86"), LOCALAPPDATA: join(dir, "own") });
+  // whoever uses the PC could put this there
+  has("Applications/Google Chrome.app/Contents/MacOS/Google Chrome");
+  expect(found()).toEqual([]);
   has("own/Google/Chrome/Application/chrome.exe", "all86/Microsoft/Edge/Application/msedge.exe", "own/BraveSoftware/Brave-Browser/Application/brave.exe", "own/Chromium/Application/chrome.exe");
   const others = [`brave Brave ${join("own", "BraveSoftware/Brave-Browser/Application/brave.exe")}`, `chromium Chromium ${join("own", "Chromium/Application/chrome.exe")}`];
   expect(found()).toEqual([`edge Edge ${join("all86", "Microsoft/Edge/Application/msedge.exe")}`, `chrome Chrome ${join("own", "Google/Chrome/Application/chrome.exe")}`, ...others]);
   has("all/Google/Chrome/Application/chrome.exe");
   expect(found()).toEqual([`chrome Chrome ${join("all", "Google/Chrome/Application/chrome.exe")}`, `edge Edge ${join("all86", "Microsoft/Edge/Application/msedge.exe")}`, ...others]);
+  // the program of Chromium is called as that of Chrome
+  env["OVIS_CHROME_PATH"] = join(dir, "own", "Chromium/Application/chrome.exe");
+  expect(found()).toEqual([`named Chromium ${join("own", "Chromium/Application/chrome.exe")}`]);
 }));
 
 it.skipIf(process.platform === "win32")("has only the one that OVIS_CHROME_PATH names, by the name of its file, or of the one that a link leads to", () => withTempDir("ovis-installed-", (dir) => {

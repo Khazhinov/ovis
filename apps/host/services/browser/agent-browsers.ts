@@ -22,7 +22,7 @@ import { EDGE, HERE, type Installed, installedBrowsers, NAMED, nameOf, type Plac
 /** The folder of the first one's profile in Ovis's state folder. That of another, and of Edge, has its name behind it. */
 export const AGENT_BROWSER_DIR = "agent-browser";
 const FILE = "agent-browser.json";
-/** What is installed is looked for again after so long, but where somebody chooses or a page opens: with every word that a panel hears it is told which one that would be. */
+/** What is installed is looked for again after so long, but at once where a page opens or somebody is about to choose: a panel is told with every word which one that would be. */
 const LOOK_MS = 60_000;
 
 /** Whether the profile there is one of Edge: in what a browser keeps of itself it has a part of that name. */
@@ -82,7 +82,7 @@ export class AgentBrowsers {
 
   /** The next page opens in that one, or with null in the one that the PC takes by itself. false: it is not there to choose. It fails where that cannot be kept. */
   choose(chosen: string | null): boolean {
-    const all = this.all(true);
+    const all = this.all();
     if (this.place.env["OVIS_CHROME_PATH"] || chosen !== null && !all.some(({ id }) => id === chosen)) return false;
     this.keep(all, { chosen });
     return true;
@@ -90,7 +90,7 @@ export class AgentBrowsers {
 
   /** That one, if it is there still. A folder of its own that it has begun is its own from then on, also once somebody has deleted the one without a name. */
   private starts(id: string): Starts | undefined {
-    const all = this.all(true), browser = all.find((one) => one.id === id);
+    const all = this.all(), browser = all.find((one) => one.id === id);
     if (!browser) return undefined;
     const shared = join(this.stateDir, AGENT_BROWSER_DIR), own = `${shared}-${browser.name.toLowerCase()}`;
     const profile = browser.name === EDGE || (id !== NAMED && id !== this.first(all)) || existsSync(own) || isEdges(shared) ? own : shared;

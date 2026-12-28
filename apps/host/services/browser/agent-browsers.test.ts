@@ -11,6 +11,8 @@ const EVENTS = { onFrame: () => undefined, onExit: () => undefined };
 /** A PC that has some of them, and Ovis there: its browsers do not run, and say only how they would. */
 interface Pc {
   state: string;
+  /** Where it keeps what was chosen. */
+  file: string;
   env: NodeJS.ProcessEnv;
   /** It has these from now on, and no other. */
   has: (...ids: (keyof typeof COMMANDS)[]) => void;
@@ -18,32 +20,37 @@ interface Pc {
   ovis: () => AgentBrowsers;
   /** Where the next page opens: in which browser and which folder, and whether that is to be told as a new one. */
   opens: (ovis: AgentBrowsers) => Promise<string>;
+  /** How many programs it has had for its browsers until now. */
+  programs: () => number;
   /** That folder is a profile that some browser has had, which keeps that of itself there. */
   had: (folder: string, state?: object) => void;
 }
 function withPc(run: (pc: Pc) => Promise<void>): Promise<void> {
   return withTempDir("ovis-browsers-", async (dir) => {
     const bin = join(dir, "bin"), state = join(dir, "state"), env: NodeJS.ProcessEnv = { PATH: bin };
-    let last = "";
+    let last = "", programs = 0;
     mkdirSync(state);
     await run({
-      state, env,
+      state, env, file: join(state, "agent-browser.json"), programs: () => programs,
       has(...ids) {
         rmSync(bin, { recursive: true, force: true });
         mkdirSync(bin);
         for (const id of ids) writeFileSync(join(bin, COMMANDS[id]), "", { mode: 0o755 });
       },
-      ovis: () => new AgentBrowsers(state, { platform: "linux", env, apps: "" }, (starts) => ({
-        openPage: async () => {
-          const its = starts();
-          if (!its) throw new Error("none is there");
-          last = `${its.name} ${basename(its.profile)}${its.anew ? " anew" : ""}`;
-          expect(its.program).toBe(env["OVIS_CHROME_PATH"] ?? join(bin, COMMANDS[its.name.toLowerCase() as keyof typeof COMMANDS]));
-          // as it does when it runs there
-          mkdirSync(its.profile, { recursive: true });
-          return fakePage("about:blank", () => undefined, { browser: its.name });
-        },
-      })),
+      ovis: () => new AgentBrowsers(state, { platform: "linux", env, apps: "" }, (starts) => {
+        programs += 1;
+        return {
+          openPage: async () => {
+            const its = starts();
+            if (!its) throw new Error("none is there");
+            last = `${its.name} ${basename(its.profile)}${its.anew ? " anew" : ""}`;
+            expect(its.program).toBe(env["OVIS_CHROME_PATH"] ?? join(bin, COMMANDS[its.name.toLowerCase() as keyof typeof COMMANDS]));
+            // as it does when it runs there
+            mkdirSync(its.profile, { recursive: true });
+            return fakePage("about:blank", () => undefined, { browser: its.name });
+          },
+        };
+      }),
       async opens(ovis) {
         const { browser } = await ovis.openPage(EVENTS);
         expect(last).toStartWith(browser);
@@ -58,7 +65,7 @@ function withPc(run: (pc: Pc) => Promise<void>): Promise<void> {
 }
 const none = (): number => 0;
 
-it.skipIf(process.platform === "win32")("opens pages in the one that the PC took first, or in the one that somebody chose, each on a profile of its own, also after a new start", () => withPc(async ({ has, ovis, opens, state }) => {
+it.skipIf(process.platform === "win32")("opens pages in the one that the PC took first, or in the one that somebody chose, each on a profile of its own, also after a new start", () => withPc(async ({ has, ovis, opens, programs, state }) => {
   has("chrome", "brave");
   const first = ovis();
   expect(first.choice(none)).toEqual({ browsers: [{ id: "chrome", name: "Chrome", pages: 0 }, { id: "brave", name: "Brave", pages: 0 }], chosen: null, auto: "chrome", opens: "chrome" });
@@ -67,6 +74,8 @@ it.skipIf(process.platform === "win32")("opens pages in the one that the PC took
   expect(await opens(first)).toBe("Chrome agent-browser");
   expect(first.choose("brave")).toBe(true);
   expect([first.opens(), await opens(first)]).toEqual(["Brave", "Brave agent-browser-brave"]);
+  // two of them would write into the same profile
+  expect([await opens(first), first.choose(null), await opens(first), first.choose("brave"), programs()]).toEqual(["Brave agent-browser-brave", true, "Chrome agent-browser", true, 2]);
   expect(first.choice((name) => name === "Chrome" ? 2 : 1)).toMatchObject({ browsers: [{ id: "chrome", pages: 2 }, { id: "brave", pages: 1 }], chosen: "brave", auto: "chrome", opens: "brave" });
   const second = ovis();
   expect(await opens(second)).toBe("Brave agent-browser-brave");
@@ -140,15 +149,20 @@ it.skipIf(process.platform === "win32")("has Edge on a folder of its own, and no
   }
 }));
 
-it.skipIf(process.platform === "win32")("has nobody choose where OVIS_CHROME_PATH names one, which takes the folder that is there", () => withPc(async ({ has, had, ovis, opens, env, state }) => {
-  has("chrome", "brave");
-  const before = ovis();
-  before.choose("brave");
-  await opens(before);
+it.skipIf(process.platform === "win32")("has nobody choose where OVIS_CHROME_PATH names one, which takes the folder that is there, and the PC goes on as before once it names none", () => withPc(async ({ has, had, ovis, opens, env, state }) => {
   const path = join(state, "..", "my browser"), named = async (): Promise<string> => { const pc = ovis(); expect([pc.choose("chrome"), pc.choose(null)]).toEqual([false, false]); expect(pc.choice(none)).toEqual({ browsers: [], chosen: null, auto: null, opens: null, fixed: env["OVIS_CHROME_PATH"]! }); return opens(pc); };
+  has("chrome", "brave");
   writeFileSync(path, "", { mode: 0o755 });
-  env["OVIS_CHROME_PATH"] = path;
-  expect(await named()).toBe("my browser agent-browser");
+  // before the PC has taken a first one, and after that
+  for (const _ of [1, 2]) {
+    env["OVIS_CHROME_PATH"] = path;
+    expect(await named()).toBe("my browser agent-browser");
+    delete env["OVIS_CHROME_PATH"];
+    expect(await opens(ovis())).toBe("Chrome agent-browser");
+  }
+  const between = ovis();
+  between.choose("brave");
+  await opens(between);
   env["OVIS_CHROME_PATH"] = join(env["PATH"]!, "brave-browser");
   expect(await named()).toBe("Brave agent-browser-brave");
   had("agent-browser", { edge: {} });
@@ -158,8 +172,20 @@ it.skipIf(process.platform === "win32")("has nobody choose where OVIS_CHROME_PAT
   expect(await opens(ovis())).toBe("Brave agent-browser-brave");
 }));
 
-it.skipIf(process.platform === "win32")("keeps no choice that cannot be written, but opens pages; and one that cannot be read is put aside and made anew", () => withPc(async ({ has, ovis, opens, state }) => {
-  const file = join(state, "agent-browser.json"), warned = spyOn(console, "warn").mockImplementation(() => undefined);
+it.skipIf(process.platform === "win32")("writes once which one is the first, leaves there what it does not know, and says no more of it than what somebody chooses", () => withPc(async ({ has, ovis, opens, file }) => {
+  const kept = (): unknown => JSON.parse(readFileSync(file, "utf8"));
+  has("chrome", "brave");
+  const pc = ovis();
+  await opens(pc);
+  expect(kept()).toEqual({ first: "chrome" });
+  writeFileSync(file, '{"first":"chrome","chosen":"brave","of a newer Ovis":1}');
+  await opens(pc);
+  expect(kept()).toEqual({ first: "chrome", chosen: "brave", "of a newer Ovis": 1 });
+  expect([await opens(ovis()), ovis().choose(null), kept()]).toEqual(["Brave agent-browser-brave", true, { first: "chrome", chosen: null, "of a newer Ovis": 1 }]);
+}));
+
+it.skipIf(process.platform === "win32")("keeps no choice that cannot be written, but opens pages; and one that cannot be read is put aside and made anew", () => withPc(async ({ has, ovis, opens, file }) => {
+  const warned = spyOn(console, "warn").mockImplementation(() => undefined);
   try {
     has("chrome", "brave");
     writeFileSync(file, "damaged");
@@ -172,11 +198,15 @@ it.skipIf(process.platform === "win32")("keeps no choice that cannot be written,
     expect([await opens(pc), readFileSync(file, "utf8")]).toEqual(["Chrome agent-browser", "damaged"]);
     rmSync(`${file}.bad`, { recursive: true });
     expect(pc.choose("brave")).toBe(true);
-    expect([await opens(ovis()), readFileSync(`${file}.bad`, "utf8")]).toEqual(["Brave agent-browser-brave", "damaged"]);
+    expect([await opens(ovis()), pc.choose(null), await opens(ovis()), readFileSync(`${file}.bad`, "utf8")]).toEqual(["Brave agent-browser-brave", true, "Chrome agent-browser", "damaged"]);
+    // nor does what is no file there hold up Ovis as that starts
+    for (const one of [file, `${file}.bad`]) rmSync(one);
+    mkdirSync(file);
+    expect([ovis().choose("brave"), await opens(ovis())]).toEqual([true, "Brave agent-browser-brave"]);
   } finally { warned.mockRestore(); }
 }));
 
-it.skipIf(process.platform === "win32")("looks for browsers once a minute for a panel, and at once where a page opens or somebody chooses", () => withPc(async ({ has, ovis }) => {
+it.skipIf(process.platform === "win32")("looks for browsers once a minute for a panel, and at once where a page opens or somebody is about to choose", () => withPc(async ({ has, ovis }) => {
   has("chrome");
   const pc = ovis();
   expect(pc.opens()).toBe("Chrome");

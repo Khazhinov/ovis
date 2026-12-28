@@ -46,7 +46,7 @@ export function BrowserChoice({ pc, here, anew, button, close }: Choosing) {
   const inside = <div ref={body} tabIndex={-1} className="flex min-h-0 flex-col overflow-y-auto overscroll-contain text-text outline-none" onFocus={settle}>
     <div className="px-3 pt-2.5 pb-2 text-xs/normal"><p className="font-semibold text-strong">{t.browserOf(pc.name)}</p>{!all?.fixed && <p className="mt-1 text-dim">{t.eachItsOwn}</p>}</div>
     {told === null && <p role="status" className="px-3 pb-3 text-xs text-dim">{t.asksBrowsers}</p>}
-    {(told === "failed" || told === "older") && <button type="button" className={`${ROW} mx-1 mb-1 w-auto`} onClick={again}><RotateCw size={14} className="text-dim" aria-hidden />{t.browsersUnread}</button>}
+    {typeof told === "string" && <button type="button" className={`${ROW} mx-1 mb-1 w-auto`} onClick={again}><RotateCw size={14} className="text-dim" aria-hidden />{t.browsersUnread}</button>}
     {all?.fixed && <p className="px-3 pb-3 text-xs/normal text-dim wrap-anywhere">{t.browserFixed(all.fixed)}</p>}
     {all && !all.fixed && <div role="radiogroup" aria-label={t.browserOf(pc.name)} className="flex flex-col gap-0.5 px-1 pb-1" onKeyDown={walk}>
       {row(null, t.automatic, nameIn(all, all.auto))}

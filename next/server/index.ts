@@ -427,7 +427,7 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
     try {
       if (given && !pages.choose(given.data.chosen)) return failure(409, "not_there", "There is no such browser to choose on this PC");
     } catch (error) { return failure(500, "failed", error instanceof Error ? error.message : String(error)); }
-    return Response.json(pages.browsers() satisfies BrowserChoice, { headers: { "cache-control": "no-store" } });
+    return Response.json(pages.browsers() satisfies BrowserChoice);
   }
 
   /** What the agents of the other PCs write. */
