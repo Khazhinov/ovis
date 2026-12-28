@@ -478,6 +478,7 @@ const WAYS: Way[] = [
     step("it is Claude from now on"); await more("이름, 맡길 일, 에이전트"); await see(page.getByText("에이전트를 바꾸면 새 대화로 시작해요."), "what a change does");
     await agent("Claude").check({ force: true }); await page.getByRole("dialog").getByRole("button", { name: "저장" }).click(); await gone(words(page, "코덱스가 들은 말: 안녕"), "the conversation with Codex");
     await answersStill(walk, "이제 클로드");
+    await ovis.restart(); await page.reload(); await see(words(page, /이제 클로드/), "the conversation with Claude");
     step("somebody goes back to the one with Codex"); await page.getByRole("button", { name: "이전 대화", exact: true }).click(); await page.getByRole("menuitem", { name: /^안녕/ }).click();
     await see(words(page, "코덱스가 들은 말: 안녕"), "the conversation with Codex"); await write(page, "아직 있지?"); await see(words(page, "코덱스가 들은 말: 아직 있지?"), "what Codex says in it", 30_000);
   } },

@@ -271,3 +271,19 @@ runs("goes over to another agent with a new conversation and the same notes, and
   expect(await next.converse("one")).toBe("all");
   expect([next.program.id, next.session]).toEqual(["claude", "one"]);
 }, 20_000);
+
+runs("knows after a restart that a conversation is with Codex, whomever the Collie is made with by now", async () => {
+  const { program, runtime, anew } = codex(), first = anew();
+  await first.say("Hello");
+  await program.hears(1);
+  program.says(on("turn/started", { turn: { id: "u1" } }), on("turn/completed", { turn: { id: "u1" } }));
+  await until(() => first.session === "t1" && first.status === "done");
+  expect(await first.converse(null, "claude")).toBe("all");
+  await first.close();
+  // the list says Claude since then
+  const next = new Channel(runtime, program.place);
+  open.push(() => next.close());
+  expect([next.program.id, next.session]).toEqual(["claude", null]);
+  expect(await next.converse("t1")).toBe("all");
+  expect([next.program.id, next.session]).toEqual(["codex", "t1"]);
+}, 20_000);

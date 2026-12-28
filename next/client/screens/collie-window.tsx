@@ -47,7 +47,7 @@ export function CollieWindow({ pcs, pane, onClose }: { pcs: readonly PcView[]; p
     return () => { left = true; };
   }, [at, pane === undefined]);
   const submit = async (): Promise<void> => {
-    const given = new FormData(form.current!), text = (key: string): string => { const value = given.get(key); return typeof value === "string" ? value.trim() : ""; }, about: CollieAbout = { name: text("name"), about: text("about"), face, ...agent !== undefined && agents.length > 0 && { agent } };
+    const given = new FormData(form.current!), text = (key: string): string => { const value = given.get(key); return typeof value === "string" ? value.trim() : ""; }, about: CollieAbout = { name: text("name"), about: text("about"), face, /** What nobody has touched is no choice. */ ...agent !== undefined && agents.length > 0 && agent !== is?.agent && { agent } };
     if (!about.name || busy) return;
     say("");
     setBusy(true);

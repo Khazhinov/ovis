@@ -191,8 +191,8 @@ export class Channel {
     }
   }
 
-  /** Who it is now. `usual`: whom it was made with, or Claude. */
-  get program(): Speaks { return speaksOf(this.#known.agent) ?? this.usual; }
+  /** Who it is now. `usual`: whom it was made with, or Claude. A conversation without a word of that is from before there was a choice. */
+  get program(): Speaks { return speaksOf(this.#known.agent) ?? (this.session === null ? this.usual : CLAUDE_SPEAKS); }
   get #closed(): readonly string[] { return [...this.#own, ...this.#others?.now().flatMap(bothOf) ?? []]; }
   /** What is closed to it right now, when Ovis reads for it: every home but its own. */
   #shutNow(): readonly string[] { return this.#others ? [...this.#closed, ...bothOf(this.#others.homes)].filter((path) => path !== this.home && !this.home.startsWith(`${path}/`)) : this.#closed; }
@@ -282,8 +282,8 @@ export class Channel {
 
   /** What is known of the conversations once it leaves this one for `to`. */
   #left(to?: string): Pick<z.infer<typeof Kept>, "earlier"> {
-    const { session, record, title = null, earlier = [], agent } = this.#known, others = earlier.filter(({ conversation }) => conversation !== session && conversation !== to);
-    return { earlier: [...session ? [{ conversation: session, record, title, at: Date.now(), ...agent !== undefined && { agent } }] : [], ...others].slice(0, MOST_EARLIER) };
+    const { session, record, title = null, earlier = [] } = this.#known, others = earlier.filter(({ conversation }) => conversation !== session && conversation !== to);
+    return { earlier: [...session ? [{ conversation: session, record, title, at: Date.now(), agent: this.program.id }] : [], ...others].slice(0, MOST_EARLIER) };
   }
   /** Leaves its conversation for one before it, or for a new one: the next message begins the program there. */
   converse(to: string | null, agent?: string): Promise<"all" | "working" | "question" | "conversation" | "failed"> {
@@ -325,7 +325,7 @@ export class Channel {
     if (to !== null && !(next && this.earlier.some(({ conversation }) => conversation === to))) return "conversation";
     if (to === null && !this.session && (agent === undefined || agent === this.program.id) && (this.#known.agent !== undefined || agent === undefined)) return "all";
     await this.#clear();
-    if (!this.#surely({ session: next?.conversation, record: next?.record, title: next?.title ?? undefined, back: next && true, news: undefined, agent: next ? next.agent : agent ?? this.#known.agent, ...this.#left(next?.conversation) })) return "failed";
+    if (!this.#surely({ session: next?.conversation, record: next?.record, title: next?.title ?? undefined, back: next && true, news: undefined, agent: next ? next.agent ?? CLAUDE_SPEAKS.id : agent ?? this.program.id, ...this.#left(next?.conversation) })) return "failed";
     this.words = null;
     this.#tell("state");
     return "all";
@@ -834,7 +834,7 @@ sh -c 'echo $$ > "$D/pid"; unset D; exec ${id} "$@"' ${id} ${args} <> "$D/in" 2>
         this.#works = true;
         // those of the turn before are in its record, which may be another one now
         if (this.words) this.words = { ...this.words, text: "" };
-        if (heard.session && heard.session !== this.session) this.#keep({ session: heard.session, record: heard.record, ...this.session && { ...this.#left(), title: undefined, back: undefined } });
+        if (heard.session && heard.session !== this.session) this.#keep({ session: heard.session, record: heard.record, agent: this.program.id, ...this.session && { ...this.#left(), title: undefined, back: undefined } });
         break;
       case "message": this.#message = { ...this.#message, now: heard.id }; break;
       case "words": this.words = { part: (this.words?.part ?? 0) + 1, text: "" }; this.#message = { ...this.#message, words: this.#message.now }; break;
