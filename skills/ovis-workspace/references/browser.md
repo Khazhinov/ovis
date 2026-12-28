@@ -26,7 +26,8 @@ Identify your own pane with the workspace skill first.
 
    No one is asked: the person sees the page and each of your actions in the panel. The page runs in the agent
    browser on this PC, never the person's own browser, and without the account of their computer. Its profile is
-   kept between controls, so what you sign in to there stays signed in. Add `"fresh":true` for an empty profile
+   kept between controls, so what you sign in to there stays signed in, until the person chooses another browser for
+   it in Settings → Browser: each keeps sign-ins of its own. Add `"fresh":true` for an empty profile
    that is gone with the page. The answer's `controlKey` drives this one page and nothing else: put it in
    each call below, and nowhere else. Its `handOver` says what you leave to the person on this PC (step 4), and its
    `cdp` is the same page for Playwright ([below](#drive-it-with-playwright)).
