@@ -1055,6 +1055,25 @@ export const MENU_WAYS: Ways = {
     equal(await page.locator("[data-tab] a").evaluateAll((links) => links.includes(document.activeElement as HTMLAnchorElement)), false);
   } },
 
+  "what is asked about a tab goes with whoever goes to another PC, and closes none there that has the same name": { ...PC, async walk({ page, pc, pcs, open }) {
+    pc.gone("question:q1");
+    const mini = pcs.get("mini")!;
+    // two PCs count their panes and tabs alike
+    mini.put(...["pane:pay", "pane:export", "pane:retry", "tab:pay-tab", "tab:export-tab", "tab:retry-tab", "workspace:checkout"].map((key) => pc.entities.get(key)!), { ...mini.entities.get("pc") as Pc, workspaces: ["cli", "checkout"] });
+    for (const one of [pc, mini]) one.change("export", { status: "working" });
+    await open("/pane/pay/chat");
+    await row(page, "tab", "export-tab").getByRole("link").click({ button: "middle" });
+    await see(asks(page));
+    // as an alert leads there
+    await page.evaluate(() => { history.pushState(null, "", "/pc/mini/pane/pay/chat"); dispatchEvent(new PopStateEvent("popstate")); });
+    await until(() => page.url().endsWith("/pc/mini/pane/pay/chat"));
+    await Bun.sleep(500);
+    const still = await asks(page).count();
+    if (still > 0) await asks(page).getByRole("button", { name: "Close tab" }).click();
+    await Bun.sleep(500);
+    deepEqual([still, pc.layouts, mini.layouts], [0, [], []]);
+  } },
+
   "a tab that somebody chose not to close takes the keyboard nowhere when it goes later, and is asked about by the name it has": { ...PC, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.put({ kind: "tab", id: "retry-tab", name: null, shape: { pane: "retry" }, alone: null });

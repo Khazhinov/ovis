@@ -87,10 +87,11 @@ export function useLayout(own: PcView, pc: PcView | undefined, workspace: Worksp
     const timer = setTimeout(() => { setMade(null); ahead?.letGo(made.from); setFailed(t.startedAndGone); }, 10_000);
     return () => clearTimeout(timer);
   }, [made, live, ahead]);
-  const now = useRef(shown?.id), stands = `${pc?.address}|${workspace?.id}`, there = useRef(stands), open = useRef(false);
+  /** What is looked at: two PCs may count their panes alike. */
+  const at = shown && `${pc?.address}|${shown.id}`, now = useRef(at), stands = `${pc?.address}|${workspace?.id}`, there = useRef(stands), open = useRef(false);
   there.current = stands;
   open.current = asked !== null;
-  useEffect(() => { now.current = shown?.id; setAsked((asked) => asked?.on === shown?.id ? asked : null); }, [pc?.address, shown?.id]);
+  useEffect(() => { now.current = at; setAsked((asked) => asked?.on === at ? asked : null); }, [pc?.address, shown?.id]);
 
   const send = async (what: Change): Promise<Outcome> => {
     setFailed(null);
@@ -149,14 +150,14 @@ export function useLayout(own: PcView, pc: PcView | undefined, workspace: Worksp
     if (!cuts) return say(outcome);
     // whoever has gone elsewhere, or reads another question, is not asked this one in its place
     if (there.current !== stands || open.current) setFailed(`${t.notDone} ${cuts}`);
-    else setAsked({ tab, pane, ending: ending.join(), text: [last && t.closesWorkspace(workspace!.name), cuts].filter(Boolean).join(" "), told: true, on: here && stays ? shown.id : now.current });
+    else setAsked({ tab, pane, ending: ending.join(), text: [last && t.closesWorkspace(workspace!.name), cuts].filter(Boolean).join(" "), told: true, on: here && stays ? at : now.current });
   };
   const close = (tab: Tab, pane?: string): void => {
     // what is shown of a PC that is away may be long gone, and an agent run where a shell was
     if (pc?.connection !== "live") return setFailed(`${t.notDone} ${t.connection.lost}`);
     const it = closing(tab.id, pane), locked = it && lockedBy(pc.address, it.what);
     if (locked) return setFailed(t.isLocked(locked.title));
-    if (it?.text) setAsked({ tab, pane, ending: it.ending.join(), text: it.text, told: it.told, on: shown?.id }); else if (it) void end(tab.id, pane, true);
+    if (it?.text) setAsked({ tab, pane, ending: it.ending.join(), text: it.text, told: it.told, on: at }); else if (it) void end(tab.id, pane, true);
   };
   const sureOf = asked && closing(asked.tab.id, asked.pane);
   // another pane or agent came to it while it was asked: that is another question
