@@ -150,8 +150,8 @@ export const CODEX_SPEAKS: Speaks = {
   start(_closed, _session, folder) {
     const look = counts([ASKS]), told = {
       features: Object.fromEntries(OFF.map((name) => [name, false])), web_search: "disabled", default_permissions: PROFILE, model_catalog_json: join(folder, "models.json"),
-      // nothing of a person's can be read by it, whatever tool it had: what is not named is closed
-      permissions: { [PROFILE]: { filesystem: { ":minimal": "read" } } },
+      // a second wall: had it a tool all the same, that could read nothing and run nothing. Without `:root` what is not named would be open
+      permissions: { [PROFILE]: { filesystem: { ":root": "deny", ":minimal": "read" } } },
       model_providers: { [LOOKS]: { name: LOOKS, base_url: `http://127.0.0.1:${look.port}/v1`, wire_api: "responses", request_max_retries: 0, stream_max_retries: 0 } },
     };
     return {
