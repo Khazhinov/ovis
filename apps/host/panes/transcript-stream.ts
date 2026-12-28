@@ -413,6 +413,8 @@ export function transcriptStream(source: StreamSource, path: string, stat: { dev
 }
 
 const streamId = (file: { dev: number; ino: number }, rest: string): string => `${file.dev.toString(36)}-${file.ino.toString(36)}${rest}`;
+/** What the `history_id` of a conversation read from this file is, or begins with before a `-`. */
+export const fileHistoryId = (file: { dev: number; ino: number }): string => streamId(file, "");
 const streamVersion = (source: StreamSource, stat: RevisionStat): TranscriptStream["version"] => source === "claude-transcript"
   ? { key: `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`, mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs, began: performance.now(), wall: Date.now() } : undefined;
 

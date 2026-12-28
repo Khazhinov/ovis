@@ -1161,6 +1161,8 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
     /** Of what runs in the pane now, from what is kept: nothing is read for it. */
     contextOf: (paneId: string): PaneContext | null => { const pane = roster.pane(paneId); return pane && roster.change(pane) === null ? views.contextOf(pane) : null; },
     planOf: (paneId: string): PlanSummary | null => { const pane = roster.pane(paneId); return pane && roster.change(pane) === null && plans.known(pane) ? plans.summaryOf(paneId) : null; },
+    /** The file the conversation of what runs in the pane now is followed in, for its plan and its context. */
+    recordOf: (paneId: string): string | null => { const pane = roster.pane(paneId); return pane && roster.change(pane) === null ? plans.recordOf(pane) : null; },
     get cards() { return cards; },
     cardTick, clientSnapshot, passiveSnapshot, deliverySnapshot, currentHerdrLifetime, queueHeld, countVisit, machines, broadcastAll, logPushError, collector: tracked, hookTurn, contextChanged, codexLooks: () => codex.looks(),
     agyLooks: () => agy.settled() };

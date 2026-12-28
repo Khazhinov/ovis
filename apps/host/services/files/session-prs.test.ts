@@ -1,9 +1,14 @@
-import { describe, expect, it } from "bun:test";
+import { afterAll, describe, expect, it } from "bun:test";
+import { appendFileSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import type { ConversationTurn } from "../../../../packages/protocol/conversation.ts";
 import type { PullRequestOverviewItem } from "../../../../packages/protocol/pull-request.ts";
 import { indexPrsByWorkspace } from "../../../web/src/lib/useSidebarPullRequests.ts";
-import { extractPullRequestRefsFromTurns } from "./session-prs.ts";
+import type { RecognizedConversation } from "../../agents/common/conversation-shared.ts";
+import { pane, roster } from "../browser/roster.test-helpers.ts";
+import { extractPullRequestRefsFromTurns, readWorkspaceSessionPrRefs, recordState } from "./session-prs.ts";
 
 describe("extractPullRequestRefsFromTurns", () => {
   it("extracts GitHub PR URLs from user and assistant text newest-first and deduplicates case-insensitively", () => {
@@ -116,5 +121,130 @@ describe("indexPrsByWorkspace", () => {
     const byWs = indexPrsByWorkspace({ items: [pr], repos_checked: 1, cli_warning: null });
     expect(byWs.get("ws-worktree")).toEqual([pr]);
     expect(byWs.get("ws-main-omo")).toEqual([pr]);
+  });
+});
+
+describe("readWorkspaceSessionPrRefs", () => {
+  let made = 0;
+  /** Panes of agents that no other test has asked about: what is kept of a pane is kept by its id. */
+  const panes = (count: number) => { const ids = Array.from({ length: count }, () => `prs-${++made}`); return { ids, snapshot: roster(ids.map((id) => ({ ...pane(id, "t1", id), agent: "claude" }))) }; };
+  /** What a conversation read from the file `1-2` says, in its first form or after the file was written over. */
+  const says = (number: number, history = "1-2"): RecognizedConversation => ({
+    source: "claude-transcript", turns: [{ role: "assistant", ts: null, parts: [{ kind: "text", text: `Opened https://github.com/ovis-sh/ovis/pull/${number}.` }] }],
+    metadata: { model: null, reasoning_effort: null }, cursor: null, history_id: history, version: `v${number}`,
+  });
+  /** The file `1-2` in that state, last changed a minute ago. */
+  const long = (state: string) => async () => ({ state, changedAt: Date.now() - 60_000, file: "1-2" });
+
+  it("reads no conversation again whose file stands as it was read", async () => {
+    const { snapshot } = panes(1);
+    let reads = 0;
+    const read = async () => { reads++; return says(8564); };
+    const first = await readWorkspaceSessionPrRefs(snapshot, read, long("one"));
+    const again = await readWorkspaceSessionPrRefs(snapshot, read, long("one"));
+    expect(first.get("w1")).toEqual([{ repo: "ovis-sh/ovis", number: 8564 }]);
+    expect(again).toEqual(first);
+    expect(reads).toBe(1);
+  });
+
+  it("keeps it too where the file was written over since another reading of it: its id has more after the file's", async () => {
+    const { snapshot } = panes(1);
+    let reads = 0;
+    const read = async () => { reads++; return says(8564, "1-2-5f0c"); };
+    await readWorkspaceSessionPrRefs(snapshot, read, long("one"));
+    await readWorkspaceSessionPrRefs(snapshot, read, long("one"));
+    expect(reads).toBe(1);
+  });
+
+  it("reads it again when its file is another one, and tells what it says then", async () => {
+    const { snapshot } = panes(1);
+    let reads = 0;
+    const read = async () => says(8000 + ++reads);
+    await readWorkspaceSessionPrRefs(snapshot, read, long("as it was"));
+    const grown = await readWorkspaceSessionPrRefs(snapshot, read, long("grown"));
+    expect(grown.get("w1")).toEqual([{ repo: "ovis-sh/ovis", number: 8002 }]);
+    expect(reads).toBe(2);
+  });
+
+  it("does not keep by its state a file that changed in the moment it was looked at", async () => {
+    const { snapshot } = panes(1);
+    let reads = 0;
+    const read = async () => says(8000 + ++reads);
+    // written over in that moment, it can have the length and the times it had at the look before
+    const at = Date.now();
+    const justChanged = async () => ({ state: "the same", changedAt: at, file: "1-2" });
+    await readWorkspaceSessionPrRefs(snapshot, read, justChanged);
+    const again = await readWorkspaceSessionPrRefs(snapshot, read, justChanged);
+    expect(again.get("w1")).toEqual([{ repo: "ovis-sh/ovis", number: 8002 }]);
+    expect(reads).toBe(2);
+  });
+
+  it("does not keep by a file's state a conversation that was read from another file", async () => {
+    const { snapshot } = panes(1);
+    let reads = 0;
+    // the file 1-21 is not the file 1-2, and a conversation no file was read for has an id of another kind
+    for (const history of ["1-21", "7-2", "unwritten:1-2"]) {
+      const read = async () => { reads++; return says(9, history); };
+      await readWorkspaceSessionPrRefs(snapshot, read, long("one"));
+      await readWorkspaceSessionPrRefs(snapshot, read, long("one"));
+    }
+    expect(reads).toBe(6);
+  });
+
+  it("reads at every ask a conversation that is followed in no file", async () => {
+    const { snapshot } = panes(1);
+    let reads = 0;
+    const read = async () => { reads++; return says(7); };
+    for (const stateOf of [async () => null, async () => { throw new Error("no record"); }, undefined]) {
+      await readWorkspaceSessionPrRefs(snapshot, read, stateOf);
+      await readWorkspaceSessionPrRefs(snapshot, read, stateOf);
+    }
+    expect(reads).toBe(6);
+  });
+
+  it("reads one pane at a time, and whoever else waits has a turn between two of them", async () => {
+    const { ids, snapshot } = panes(3);
+    const order: string[] = [];
+    let open = 0, most = 0;
+    const read = async (id: string) => {
+      most = Math.max(most, ++open);
+      order.push(id);
+      if (id === ids[0]) setTimeout(() => order.push("somebody else"), 0);
+      await Promise.resolve();
+      open--;
+      return says(9);
+    };
+    await readWorkspaceSessionPrRefs(snapshot, read);
+    expect(most).toBe(1);
+    expect(order).toEqual([ids[0]!, "somebody else", ids[1]!, ids[2]!]);
+  });
+});
+
+describe("recordState", () => {
+  const dir = mkdtempSync(join(tmpdir(), "session-prs-"));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  it("is the same for a file that stands, and another one once it grew or was written over at the same length", async () => {
+    const path = join(dir, "record.jsonl");
+    writeFileSync(path, "one line\n");
+    utimesSync(path, 1_000, 1_000);
+    const stood = await recordState(path);
+    expect(await recordState(path)).toEqual(stood);
+    writeFileSync(path, "ONE LINE\n");
+    utimesSync(path, 2_000, 2_000);
+    const over = await recordState(path);
+    expect(over.state).not.toBe(stood.state);
+    appendFileSync(path, "another\n");
+    utimesSync(path, 2_000, 2_000);
+    expect((await recordState(path)).state).not.toBe(over.state);
+  });
+
+  it("names the file as the id of a conversation read from it begins, and when it last changed", async () => {
+    const path = join(dir, "named.jsonl");
+    writeFileSync(path, "{}\n");
+    const { dev, ino } = statSync(path);
+    const { file, changedAt } = await recordState(path);
+    expect(file).toBe(`${dev.toString(36)}-${ino.toString(36)}`);
+    expect(Math.abs(Date.now() - changedAt)).toBeLessThan(60_000);
   });
 });

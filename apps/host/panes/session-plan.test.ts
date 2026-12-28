@@ -14,6 +14,20 @@ const steps = (path: string) => (readPlan("claude-transcript", path) ?? []).map(
 describe("SessionPlans", () => {
   const pane = (pane_id: string, agent: string, session = "s1"): HerdrPane => ({ pane_id, agent, cwd: "/w", agent_session: { kind: "id", value: session } } as unknown as HerdrPane);
 
+  it("names the file a pane's conversation is followed in, for what runs there now alone", async () => {
+    const one = file("one.jsonl"), other = file("other.jsonl");
+    const paths: Record<string, string | null> = { p1: one.path, p2: null };
+    const plans = new SessionPlans({ claudePath: (id) => paths[id] ?? null, codexPath: async () => other.path, onChange: () => {} });
+    await plans.refresh([pane("p1", "claude"), pane("p2", "claude"), pane("p3", "codex"), pane("p4", "shell")]);
+    expect([plans.recordOf(pane("p1", "claude")), plans.recordOf(pane("p2", "claude")), plans.recordOf(pane("p3", "codex")), plans.recordOf(pane("p4", "shell"))]).toEqual([one.path, null, other.path, null]);
+    // another conversation in the same pane is not known by the file of the one before
+    expect(plans.recordOf(pane("p1", "claude", "s2"))).toBeNull();
+    paths["p1"] = other.path;
+    await plans.refresh([pane("p1", "claude", "s2")]);
+    expect(plans.recordOf(pane("p1", "claude", "s2"))).toBe(other.path);
+    expect(plans.recordOf(pane("p3", "codex"))).toBeNull();
+  });
+
   it("initializes an OmO plan from the todo tool answer", async () => {
     const f = file("omo.jsonl");
     f.add({ type: "message", timestamp: at(1), message: { role: "toolResult", toolName: "todo", toolCallId: "t1", content: [{ type: "text", text: "Overall: 0/2 done\n  Build:\n    - [ ] Read (in progress)\n    - [ ] Fix" }] } });

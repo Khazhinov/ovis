@@ -22,7 +22,7 @@ import { badRequest, conflictResponse, isJsonObject, jsonResponse, readJsonObjec
 import { errorResponse, wordedHeaders } from "../herdr/worded-errors.ts";
 import { paneContext } from "../agents/common/pane-context.ts";
 import { GitStartError, cloneRepository, fetchRefInRepo, listOpenPullRequests, resolveGitTarget, type OpenWorkspaceContext } from "../services/files/git-start.ts";
-import { readWorkspaceSessionPrRefs, type SessionConversationReader } from "../services/files/session-prs.ts";
+import { readWorkspaceSessionPrRefs, recordState, type SessionConversationReader, type SessionRecordState } from "../services/files/session-prs.ts";
 import { PullRequestError, githubCliStatus, isValidPullRequestRepo, mergeInputOf, mergePullRequest, pullRequestLog, pullRequestView } from "../services/files/pull-request.ts";
 import { GITHUB_SIGN_IN_COMMAND, type GitHubSignInStarted } from "../../../packages/protocol/pull-request.ts";
 import { inputController, ovisWriter } from "../terminal/input-ledger.ts";
@@ -77,10 +77,10 @@ function envFault(env: unknown): string | null {
   return null;
 }
 
-async function readOpenWorkspaces(readConversation?: SessionConversationReader): Promise<OpenWorkspaceContext[]> {
+async function readOpenWorkspaces(readConversation?: SessionConversationReader, stateOf?: SessionRecordState): Promise<OpenWorkspaceContext[]> {
   try {
     const snap = await sessionSnapshot();
-    const sessionPrs = readConversation ? await readWorkspaceSessionPrRefs(snap, readConversation).catch(() => null) : null;
+    const sessionPrs = readConversation ? await readWorkspaceSessionPrRefs(snap, readConversation, stateOf).catch(() => null) : null;
     return snap.workspaces.map((ws) => {
       const pane = snap.panes.find((p) => p.workspace_id === ws.workspace_id) ?? null;
       const cwd = ws.worktree?.checkout_path ?? pane?.cwd ?? "";
@@ -100,7 +100,7 @@ async function readOpenWorkspaces(readConversation?: SessionConversationReader):
 }
 
 export async function handleWorkspaceRequest(request: Request, url: URL, pathname: string, bunServer: Pick<ServerContext, "timeout">,
-  { sessions, agents, collies, broadcastAll, queueFirstMessage, askFirstMessage }: Pick<ServerContext["services"]["core"], "sessions" | "agents" | "collies" | "broadcastAll" | "queueFirstMessage" | "askFirstMessage">,
+  { sessions, agents, collies, broadcastAll, queueFirstMessage, askFirstMessage, recordOf }: Pick<ServerContext["services"]["core"], "sessions" | "agents" | "collies" | "broadcastAll" | "queueFirstMessage" | "askFirstMessage"> & Partial<Pick<ServerContext["services"]["core"], "recordOf">>,
   workspaceMoved: () => MoveReceipt,
   /** false: the folders are another machine's, which hc checks as it starts the shell there */
   localFolders = true,
@@ -211,7 +211,11 @@ export async function handleWorkspaceRequest(request: Request, url: URL, pathnam
     if (request.method !== "GET") return badRequest("method_not_allowed", "use GET");
     if (request.headers.get("sec-fetch-site") === "cross-site") return jsonResponse({ error: { code: "cross_site", message: "Pull requests are read from this app" } }, 403);
     try {
-      const openWorkspaces = await readOpenWorkspaces((paneId) => agents.conversation(paneId, {}));
+      // the file each agent's conversation is followed in anyway (its plan and its context are read from it) tells whether it changed
+      const openWorkspaces = await readOpenWorkspaces((paneId) => agents.conversation(paneId, {}), recordOf && (async (paneId) => {
+        const path = recordOf(paneId);
+        return path === null ? null : recordState(path);
+      }));
       const overview = await listOpenPullRequests(openWorkspaces, url.searchParams.get("refresh") === "1");
       return jsonResponse(overview, 200, { "cache-control": "private, no-store" });
     } catch (error) {

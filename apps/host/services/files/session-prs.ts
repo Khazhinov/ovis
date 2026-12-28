@@ -3,13 +3,32 @@
  * transcript (off the terminal I/O path), so sessions running on `main` (e.g. omo, Claude,
  * Codex) still surface the PRs they created or worked on in the sidebar.
  */
+import { stat } from "node:fs/promises";
 import type { ConversationTurn } from "../../../../packages/protocol/conversation.ts";
 import type { SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
 import type { RecognizedConversation } from "../../agents/common/conversation-shared.ts";
 import { snapshotProcessInfo } from "../../herdr/client.ts";
 import { paneConversation } from "../../panes/conversation.ts";
+import { fileHistoryId } from "../../panes/transcript-stream.ts";
 
 export type SessionConversationReader = (paneId: string) => Promise<RecognizedConversation>;
+/**
+ * A file as it stands now: `state` is another one whenever the file is (which file, its length, its times), `changedAt` is
+ * when it last changed, and `file` is what the `history_id` of a conversation read from it begins with.
+ */
+export interface RecordState { state: string; changedAt: number; file: string }
+/** The state of the one file a pane's conversation is followed in; null where no such file is known: then the conversation is read. */
+export type SessionRecordState = (paneId: string) => Promise<RecordState | null>;
+
+/** The state of the file at `path` (RecordState). */
+export async function recordState(path: string): Promise<RecordState> {
+  const { dev, ino, size, mtimeNs, ctimeNs } = await stat(path, { bigint: true });
+  return {
+    state: `${path}\0${dev}:${ino}:${size}:${mtimeNs}:${ctimeNs}`,
+    changedAt: Math.max(Number(mtimeNs), Number(ctimeNs)) / 1e6,
+    file: fileHistoryId({ dev: Number(dev), ino: Number(ino) }),
+  };
+}
 
 export interface SessionPullRequestRef {
   repo: string;
@@ -17,8 +36,13 @@ export interface SessionPullRequestRef {
 }
 
 const MAX_SESSION_PRS_PER_WORKSPACE = 8;
-const PANE_READ_CONCURRENCY = 4;
 const PANE_READ_TIMEOUT_MS = 2_500;
+/**
+ * A look at a file within this long of its last change is not kept by its state: written over in that moment, a file can
+ * keep its length and its times. As next/ keeps what it read of a record (next/agents/jsonl.ts).
+ */
+const SETTLED_MS = 2_000;
+const PANE_REST_MS = 50;
 const PANE_PR_CACHE_MAX = 128;
 
 const GITHUB_PR_URL_RE = /https?:\/\/github\.com\/([A-Za-z0-9][A-Za-z0-9_.-]{0,99})\/([A-Za-z0-9][A-Za-z0-9_.-]{0,99})\/pull\/([1-9][0-9]{0,9})(?=$|[/?#)\]>'".,;:\s])/gi;
@@ -59,7 +83,7 @@ const BARE_SHELL_PROCESSES = new Set([
   "-fish",
 ]);
 
-const paneRefCache = new Map<string, { version: string; refs: SessionPullRequestRef[] }>();
+const paneRefCache = new Map<string, { version: string; refs: SessionPullRequestRef[]; record?: { state: string; lookedAt: number } | undefined }>();
 
 function extractRefsFromTextNewestFirst(text: string): SessionPullRequestRef[] {
   const found: SessionPullRequestRef[] = [];
@@ -128,29 +152,35 @@ function isCandidateAgentPane(pane: SessionSnapshot["panes"][number]): boolean {
   });
 }
 
-function cachePaneRefs(paneId: string, version: string, refs: SessionPullRequestRef[]): void {
+function cachePaneRefs(paneId: string, version: string, refs: SessionPullRequestRef[], record?: { state: string; lookedAt: number }): void {
   if (paneRefCache.has(paneId)) paneRefCache.delete(paneId);
-  paneRefCache.set(paneId, { version, refs });
+  paneRefCache.set(paneId, { version, refs, record });
   if (paneRefCache.size > PANE_PR_CACHE_MAX) {
     const oldest = paneRefCache.keys().next().value;
     if (oldest !== undefined) paneRefCache.delete(oldest);
   }
 }
 
-async function readPanePrRefs(paneId: string, readConversation: SessionConversationReader): Promise<SessionPullRequestRef[]> {
+async function readPanePrRefs(paneId: string, readConversation: SessionConversationReader, stateOf?: SessionRecordState): Promise<SessionPullRequestRef[]> {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  // one time for all that is asked of a pane
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), PANE_READ_TIMEOUT_MS);
+  });
   try {
-    const conversation = await Promise.race([
-      readConversation(paneId),
-      new Promise<null>((resolve) => {
-        timer = setTimeout(() => resolve(null), PANE_READ_TIMEOUT_MS);
-      }),
-    ]);
+    // The state is taken before the read: a file that changes under the read is another one at the next look.
+    const lookedAt = Date.now();
+    const now = stateOf ? await Promise.race([stateOf(paneId).catch(() => null), late]) : null;
+    const kept = paneRefCache.get(paneId);
+    // What it is read from stands as it was read: none of it is read again. Every agent's page was read anew at each ask.
+    if (now !== null && kept?.record?.state === now.state && kept.record.lookedAt - now.changedAt >= SETTLED_MS) return kept.refs;
+    const conversation = await Promise.race([readConversation(paneId), late]);
     if (!conversation) return [];
     const cached = paneRefCache.get(paneId);
-    if (cached && cached.version === conversation.version) return cached.refs;
-    const refs = extractPullRequestRefsFromTurns(conversation.turns, MAX_SESSION_PRS_PER_WORKSPACE);
-    cachePaneRefs(paneId, conversation.version, refs);
+    const refs = cached && cached.version === conversation.version ? cached.refs : extractPullRequestRefsFromTurns(conversation.turns, MAX_SESSION_PRS_PER_WORKSPACE);
+    // kept by the file's state only where that file is the one the conversation was read from: another reader named the file
+    const own = now !== null && (conversation.history_id === now.file || conversation.history_id.startsWith(`${now.file}-`));
+    cachePaneRefs(paneId, conversation.version, refs, own ? { state: now.state, lookedAt } : undefined);
     return refs;
   } catch {
     return [];
@@ -161,29 +191,28 @@ async function readPanePrRefs(paneId: string, readConversation: SessionConversat
 
 /**
  * Best-effort extraction of PR links referenced in active agent conversations per workspace.
- * Runs off the terminal I/O path with bounded concurrency and per-pane timeout.
+ * Runs off the terminal I/O path, one pane after the other, with a per-pane timeout. With `stateOf`, a pane whose
+ * conversation stands as it was read is not read again.
  */
 export async function readWorkspaceSessionPrRefs(
   snapshot: SessionSnapshot,
   readConversation: SessionConversationReader = (paneId) => paneConversation(paneId),
+  stateOf?: SessionRecordState,
 ): Promise<Map<string, SessionPullRequestRef[]>> {
   const candidates = snapshot.panes.filter(isCandidateAgentPane);
   const byWorkspace = new Map<string, SessionPullRequestRef[]>();
   if (candidates.length === 0) return byWorkspace;
 
-  const results = new Array<SessionPullRequestRef[]>(candidates.length);
-  let cursor = 0;
-
-  const worker = async (): Promise<void> => {
-    while (cursor < candidates.length) {
-      const idx = cursor++;
-      const pane = candidates[idx]!;
-      results[idx] = await readPanePrRefs(pane.pane_id, readConversation);
-    }
-  };
-
-  const workerCount = Math.min(PANE_READ_CONCURRENCY, candidates.length);
-  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+  // A page is read in one go on the one thread. Four panes at a time put page after page with nothing between them:
+  // so one pane after the other, and after each the thread is free for as long as that pane took (platform/pieces.ts
+  // does so after a piece of a long file), at most PANE_REST_MS: a pane that only waited kept nobody from anything.
+  const results: SessionPullRequestRef[][] = [];
+  for (const pane of candidates) {
+    const began = performance.now();
+    results.push(await readPanePrRefs(pane.pane_id, readConversation, stateOf));
+    const took = performance.now() - began;
+    await new Promise<void>((rested) => setTimeout(rested, Math.min(took, PANE_REST_MS)));
+  }
 
   for (let i = 0; i < candidates.length; i += 1) {
     const workspaceId = candidates[i]!.workspace_id;
