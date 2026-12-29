@@ -345,7 +345,8 @@ export type Detail = z.infer<typeof Detail>;
 
 /**
  * POST /v1/layout: a change to the tabs and to how their panes stand, for everybody who looks at this PC. The list then
- * tells what it made. It is not to be sent again when no answer came: the list says whether it was done.
+ * tells what it made. With a number (`Numbered`) it may be sent again when no answer came: it is done once, and answered as
+ * the first was, as long as Ovis runs on and no 1,000 others were answered since. Without one it is not to be sent again: the list says whether it was done.
  *
  *   new_tab    a shell in a tab of its own, in that folder. Without one, herdr 1 starts it where it was set to
  *              (`terminal.new_cwd`: as a rule where the pane in front works), and herdr-core where the workspace works
@@ -358,8 +359,14 @@ export type Detail = z.infer<typeof Detail>;
  *   place_tab  a tab goes before another one of its workspace; null: behind them all
  *   order_workspaces  the workspaces stand in this order; one that is not named, after them
  *   to_workspace  a pane goes into a tab of its own in another workspace, with what runs in it. The name of its tab goes
- *              along where it was alone there. The pane keeps its id
+ *              along where it was alone there. The pane keeps its id. On herdr-core it may go to the `loose` one too
  *   bring      a pane of another tab comes right of the pane `beside`, and keeps its id too
+ *   put        a pane comes to that side of the pane `beside`, in its own tab or in another one, and gets `share` of the
+ *              room of both, else half; with `all` every pane of its tab, as they stand. Nothing ends by it
+ *   own_tab    a pane, or `all` of its tab, goes into a tab of its own in that workspace, before the tab `before` or, with
+ *              null, behind them all. A tab that goes as a whole keeps its name
+ *              Both say in which tab the person saw what they move (`from`), and `put` also that of the other pane (`in`):
+ *              where somebody has moved one of them since, nothing is done. Only a PC that `puts` knows them
  *   swap       two panes of a tab change places
  *   share      another share for one split of a tab. `path` leads to it: false for `first`, true for `second`
  *   alone      a pane gets all of its tab, or the others are shown again
@@ -376,6 +383,12 @@ export const Start = z.object({ agent: id, resume: z.optional(Resume), permissio
 export type Start = z.infer<typeof Start>;
 /** Of the new workspace or tab, where somebody gave it one. */
 const GivenName = z.optional(z.string().check(z.trim(), z.minLength(1), z.maxLength(80)));
+/** Another run of the runtime (`Pc.run`) gives the ids of its panes out again, and does nothing that was meant for the one before. */
+const run = z.optional(z.string());
+export const Edge = z.enum(["left", "right", "up", "down"]);
+export type Edge = z.infer<typeof Edge>;
+/** Any change may have a number beside it. */
+export const Numbered = z.object({ request });
 export const Change = z.discriminatedUnion("do", [
   z.object({ do: z.literal("new_workspace"), folder: z.string().check(z.minLength(1)), name: GivenName, start: z.optional(Start) }),
   z.object({ do: z.literal("close_workspace"), workspace: id }),
@@ -398,6 +411,8 @@ export const Change = z.discriminatedUnion("do", [
   z.object({ do: z.literal("order_workspaces"), workspaces: z.array(id) }),
   z.object({ do: z.literal("to_workspace"), pane: id, workspace: id }),
   z.object({ do: z.literal("bring"), pane: id, beside: id }),
+  z.object({ do: z.literal("put"), pane: id, all: z.optional(z.literal(true)), beside: id, side: Edge, share: z.optional(z.number().check(z.gt(0), z.lt(1))), from: id, in: id, run }),
+  z.object({ do: z.literal("own_tab"), pane: id, all: z.optional(z.literal(true)), workspace: id, before: z.nullable(id), from: id, run }),
   z.object({ do: z.literal("swap"), pane: id, with: id }),
   z.object({ do: z.literal("share"), tab: id, path: z.array(z.boolean()), share: z.number().check(z.gt(0), z.lt(1)) }),
   z.object({ do: z.literal("alone"), pane: id, on: z.boolean() }),
@@ -586,7 +601,7 @@ export type BrowserQuery = z.input<typeof BrowserQuery>;
  *           person has the page it hears that and the `reason`, and nothing of where the page is, how it comes, or a
  *           `window` of it. `shape`: of the mouse where that was last in a page that a person has, as CSS names it
  *           (`cursor`); without it the usual one
- *   failed  what this viewer asked for last could not be done: no `browser` starts on the PC, it is `full`, as it keeps
+ *   failed  what this viewer asked for last could not be done: no `browser` starts on the PC, or not the one of that `name`, it is `full`, as it keeps
  *           only so many pages at a time, that is no `address` of a web page, or the page or its pane is `gone`. Or it is
  *           `stuck`: the page has not answered for so long, and so much waits for it, that nothing more is taken just now. `file`: the
  *           page has none of the files that this viewer gave for the `file` of that id, which an older PC does not name. `chrome`:
@@ -627,7 +642,7 @@ export const PageEnded = z.object({ chrome: z.string(), why: word(["there", "clo
 export type PageEnded = z.infer<typeof PageEnded>;
 export const BrowserWord = z.discriminatedUnion("type", [
   z.object({ type: z.literal("page"), uses: z.boolean(), page: z.nullable(z.object({ url: z.optional(z.string()), title: z.optional(z.string()), pictured: z.optional(z.string()), wide: z.optional(z.number()), document: z.optional(z.string()), loading: z.boolean(), back: z.boolean(), forward: z.boolean(), taken: z.boolean(), driven: z.boolean(), other: z.optional(z.literal(true)), reason: z.optional(z.string()), shape: z.optional(z.string()), front: z.optional(z.string()), window: z.optional(z.literal(true)), dialog: z.optional(PageDialog), pick: z.optional(PagePick), file: z.optional(PageFile), note: z.optional(PageNote), blank: z.optional(z.literal(true)), chrome: z.optional(z.object({ name: z.string(), away: z.optional(z.literal(true)) })) })), ended: z.optional(PageEnded) }),
-  z.object({ type: z.literal("failed"), why: word(["browser", "full", "address", "gone", "stuck", "file", "chrome", "near", "failed"], "failed"), file: z.optional(z.string()) }),
+  z.object({ type: z.literal("failed"), why: word(["browser", "full", "address", "gone", "stuck", "file", "chrome", "near", "failed"], "failed"), file: z.optional(z.string()), name: z.optional(z.string()) }),
   z.object({ type: z.literal("copied"), n: z.int(), text: z.nullable(z.string()) }),
   z.object({ type: z.literal("act"), act: PageAct }),
   z.object({ type: z.literal("acts"), acts: z.array(PageAct) }),
