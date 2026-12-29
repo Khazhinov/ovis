@@ -7,10 +7,11 @@ import { serviceOf } from "./allowance.ts";
 import { get, useAnswer } from "./answer.ts";
 import { beginWords as w } from "./begin-words.ts";
 import { BTN, BTN_PRIMARY } from "./buttons.ts";
+import { useBacks } from "./first-rows.tsx";
 import { agentRuns, InstallButton, NotInstalled, useCatalog, useInstalls } from "./install.tsx";
 import { later } from "./later.ts";
 import type { ScreenProps } from "./main.tsx";
-import { draftAt, ShortForm, toAgents } from "./new.tsx";
+import { ShortForm, toAgents } from "./new.tsx";
 import { Mark } from "./parts.tsx";
 import type { PcView } from "./pc.ts";
 import { beginsFor } from "./pcs.ts";
@@ -28,18 +29,6 @@ const FIRST = ["claude", "codex"];
 const SOON_MS = 1_000;
 /** So often it is asked for an agent that has just been installed, until it can be started. */
 const TRIES = 4, TRY_MS = 3_000;
-
-/** How often somebody has closed what lay over this, and how often they came back to the page: they may have changed since what the PC says. `written`: how often something else was written after the first of them than before. */
-function useBacks(pc: PcView, covered: boolean): { closed: number; seen: number; written: number } {
-  const [seen, setSeen] = useState(0), [{ was, closed, draft, written }, tell] = useState({ was: covered, closed: 0, draft: "", written: 0 });
-  if (was !== covered) { const now = draftAt(pc); tell({ was: covered, closed: closed + Number(was), draft: now, written: written + Number(was && now !== draft) }); }
-  useEffect(() => {
-    const back = (): void => { if (!document.hidden) setSeen((times) => times + 1); };
-    document.addEventListener("visibilitychange", back);
-    return () => document.removeEventListener("visibilitychange", back);
-  }, []);
-  return { closed, seen, written };
-}
 
 /** With which agents nobody is signed in, as far as the page's own PC can say; null until it did. It takes a while to find that out, so it is asked beside which there are. `not`: somebody has just signed in with that one. */
 function useSignedOut(pc: PcView, asks: boolean, fresh: string): { out: readonly string[] | null; not: (agent: string) => void } {

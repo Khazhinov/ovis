@@ -369,6 +369,26 @@ export const SETTINGS_WAYS: Ways = {
     deepEqual(pc.installs, ["codex", "codex"]);
   } },
 
+  "an agent that does not start is said to be so for as long as the PC tells no end of its installer": { ...DESKTOP, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.catalog = catalogOf(["claude"]);
+    // as on Windows, where the script runs in the shell itself
+    pc.begun = {};
+    await page.clock.install();
+    await open("/settings/agents");
+    const press = (name: string) => sheet(page).getByRole("button", { name, exact: true });
+    await sheet(page).getByText("Install another agent (2)", { exact: true }).click();
+    await press("Install pi").click();
+    await see(press("Installing pi… Open terminal"));
+    pc.catalog = catalogOf(["claude"], ["pi"]);
+    await page.clock.fastForward(10 * 60_000);
+    const row = sheet(page).getByRole("button", { name: /^pi It is on this PC, but it does not start\./ }), again = press("Try installing pi again");
+    await until(async () => { await page.clock.fastForward(3_000); return await row.isVisible(); });
+    await row.click();
+    await until(async () => { await page.clock.fastForward(3_000); return await again.isVisible(); });
+    for (let i = 0; i < 4; i += 1) { await page.clock.fastForward(3_000); await Bun.sleep(150); ok(await again.isVisible()); }
+  } },
+
   "what somebody was writing in the settings is still there after a search": { ...DESKTOP, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.dev.devices = [{ id: "0000000000000001", label: "Chrome (Mac)", role: "drive", created_at: "2026-12-20T00:00:00Z", last_seen_at: "2026-12-20T00:00:00Z", current: true }];

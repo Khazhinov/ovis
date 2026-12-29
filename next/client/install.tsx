@@ -22,6 +22,8 @@ export interface Install {
   pane: string | null;
   /** Why the agent is not there. */
   why: (w: AgentsSettingsWords) => string;
+  /** It takes too long. That goes on being said of the same one, whatever its terminal does. */
+  late?: true;
 }
 /** Whether it is there and starts. An installer may put its file in place first. */
 export const agentRuns = ({ state }: AgentCatalogRow): boolean => state.installed === true && state.version_error !== "failed" && state.version_error !== "timeout";
@@ -47,11 +49,9 @@ function hear(pc: PcView, { agents, installs: told }: AgentCatalogResponse, aske
     if (agentRuns(row) || on?.is === "asks" || (on && on.since > asked)) continue;
     // somebody has closed its terminal, and the installer with it
     if (!its) { if (on?.pane && !paneOf(pc, on.pane)) keep(key, null); continue; }
-    const { pane_id: pane, ended } = its, since = on?.is === "unsure" && on.pane === pane ? on.since : asked;
-    if (on?.is === (ended ? "failed" : "runs") && on.pane === pane) continue;
-    if (ended) keep(key, { since, is: "failed", pane, why: (w) => row.state.installed ? w.agents.noStart : w.agents.ended });
-    // one that takes too long goes on being said to
-    else if (Date.now() - since < LONGEST_MS) keep(key, { since, is: "runs", pane, why: () => t.notDone });
+    const { pane_id: pane, ended } = its;
+    if (on?.pane === pane && (on.is === (ended ? "failed" : "runs") || (on.late && !ended))) continue;
+    keep(key, ended ? { since: asked, is: "failed", pane, why: (w) => row.state.installed ? w.agents.noStart : w.agents.ended } : { since: asked, is: "runs", pane, why: () => t.notDone });
   }
 }
 
@@ -98,7 +98,7 @@ export function useInstalls(pc: PcView, agents: readonly AgentCatalogRow[], ther
         if (on?.is === "asks") continue;
         if (found && row && agentRuns(row)) { if (on) keep(key, null); latest.current.there(found, agent); }
         // while nobody looked at the page nothing was asked: the first answer after that decides
-        else if (on?.is === "runs" && Date.now() - on.since >= LONGEST_MS + (found ? 0 : ANSWER_MS)) keep(key, row?.state.installed ? { ...on, is: "failed", why: (w) => w.agents.noStart } : { ...on, is: "unsure", why: (w) => w.agents.tooLong });
+        else if (on?.is === "runs" && Date.now() - on.since >= LONGEST_MS + (found ? 0 : ANSWER_MS)) keep(key, { ...on, late: true, ...row?.state.installed ? { is: "failed", why: (w) => w.agents.noStart } : { is: "unsure", why: (w) => w.agents.tooLong } });
       }
     };
     void look();

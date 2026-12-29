@@ -270,9 +270,9 @@ export class ScriptedPc {
   }
   async #comes(path: string): Promise<void> { for (const [file, until] of this.#late) if (file.test(path)) await until; }
   /** GET agent-catalog: what a way has put there, or that all its agents are installed. Whoever may only watch is told nothing of the installs (apps/host/routes/agent-catalog-routes.ts). */
-  catalogAnswer(): Response {
+  catalogAnswer(watches = this.watch): Response {
     const has: AgentCatalogResponse = this.catalog ?? { platform: "linux", agents: this.agents.map(({ id, name }) => ({ id, name, detect: { binaries: [id] }, sign_in: null, install: null, no_install: null, min_version: null, state: { installed: true, binary: `/usr/local/bin/${id}`, on_path: true, version: "1.0.0", version_error: null, meets_min_version: true } })) };
-    return Response.json({ ...has, ...this.begun && !this.watch && { installs: this.begun } } satisfies AgentCatalogResponse);
+    return Response.json({ ...has, ...this.begun && !watches && { installs: this.begun } } satisfies AgentCatalogResponse);
   }
   /** POST agent-catalog/install as the host answers it (apps/host/panes/agent-catalog-install.ts). */
   async install(request: Request): Promise<Response> {
@@ -740,7 +740,7 @@ export class ScriptedPc {
         if (searchParams.get("recheck") === "1" && !target.watch) target.catalogRechecks++;
         await target.part("agent-catalog");
         if (target.catalogFail) return Response.json({ error: { code: "failed", message: "catalog failed" } }, { status: 503 });
-        return target.catalogAnswer();
+        return target.catalogAnswer(target.watch || pcs().get("")!.watch);
       }
       return target.integrationsFail ? Response.json({ error: { code: "failed", message: "integrations failed" } }, { status: target.integrationsFail === 404 ? 404 : 503 }) : Response.json(target.integrations satisfies IntegrationsResponse);
     }
@@ -778,7 +778,7 @@ export class ScriptedPc {
         if (searchParams.get("recheck") === "1" && !target.watch) target.catalogRechecks++;
         await target.part("agent-catalog");
         if (target.catalogFail) return Response.json({ error: { code: "failed", message: "catalog failed" } }, { status: 503 });
-        return target.catalogAnswer();
+        return target.catalogAnswer(target.watch || pcs().get("")!.watch);
       }
       if (apiPath === "/api/integrations") return target.integrationsFail ? Response.json({ error: { code: "failed", message: "integrations failed" } }, { status: target.integrationsFail === 404 ? 404 : 503 }) : Response.json(target.integrations satisfies IntegrationsResponse);
       if (apiPath === "/api/agent-skills") {
@@ -934,7 +934,8 @@ export class ScriptedPc {
   async login(request: Request, path: string): Promise<Response> {
     if (request.method === "GET") return Response.json(this.signIn);
     const asked = await request.json() as Record<string, unknown>;
-    if (path === "" && this.signInRefusal && !asked["replace"]) return Response.json({ error: this.signInRefusal }, { status: 409 });
+    // a yes to that takes the place of a sign-in, and changes nothing else (apps/host/services/usage/usage-login.ts)
+    if (path === "" && this.signInRefusal && !(asked["replace"] && this.signInRefusal.code === "account_confirmation_required")) return Response.json({ error: this.signInRefusal }, { status: 409 });
     this.signIns.push([path, ...Object.values(asked)].filter(Boolean).join(" "));
     if (path === "/code") await this.part("usage/login/code");
     return path || !asked["follow"] ? path ? new Response(null, { status: 204 }) : Response.json({ pane_id: "pay" }) : Response.json({ login_id: "one" });

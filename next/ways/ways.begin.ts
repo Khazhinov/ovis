@@ -41,6 +41,12 @@ const path = (page: Page): string => new URL(page.url()).pathname;
 /** What was asked of the PC, without the ids that each start gets. */
 const begun = (pc: ScriptedPc): unknown[] => pc.layouts.map((change) => JSON.parse(JSON.stringify(change, (key, value) => key === "request" ? undefined : value as unknown)) as unknown);
 
+/** On its side a phone is as wide as a window on a PC, and what stands where nothing is open is drawn in another place there. */
+async function turned(page: Page): Promise<void> {
+  const { width, height } = page.viewportSize()!;
+  await page.setViewportSize({ width: height, height: width });
+  await until(() => place(page).evaluate((one) => one.closest("[role=dialog]") !== null === innerWidth < 769));
+}
 /** A finger of the browser's own that goes up the page, in Chromium. */
 async function swipesUp(page: Page): Promise<void> {
   const { width, height } = page.viewportSize()!, own = await page.context().newCDPSession(page), at = (part: number) => [{ x: width / 3, y: height * (.7 - .5 * part) }];
@@ -346,7 +352,8 @@ export const BEGIN_WAYS: Ways = {
     await button(page, "Install Claude Code").click();
     await until(() => pc.installs.length === 1);
     opens(pc);
-    const runs = button(page, "Installing Claude Code… Open terminal"), long = place(page).getByRole("alert").getByText("It is not certain whether Claude Code is installed. It takes too long. Look at its terminal before you try again.");
+    const runs = button(page, "Installing Claude Code… Open terminal"), said = (why: string): Locator => place(page).getByRole("alert").getByText(why);
+    const long = said("It is not certain whether Claude Code is installed. It takes too long. Look at its terminal before you try again."), over = said("Claude Code did not install. Its installer has ended. The terminal shows why.");
     await see(runs);
     await page.clock.fastForward(10 * 60_000);
     await see(long);
@@ -361,6 +368,14 @@ export const BEGIN_WAYS: Ways = {
     await gone(long);
     await runs.click();
     await until(() => path(page) === "/pane/again/terminal");
+    await page.goBack();
+    await see(runs);
+    await page.clock.fastForward(10 * 60_000);
+    await see(long);
+    // but not once that has ended
+    pc.begun = { claude: { pane_id: "again", ended: true } };
+    await until(async () => { await page.clock.fastForward(3_000); return await over.isVisible(); });
+    await gone(long);
   } },
 
   "an install that is refused says why there, and other agents and a plain terminal are one press away": { ...DESKTOP, async walk({ page, pc, open }) {
@@ -501,6 +516,86 @@ export const BEGIN_WAYS: Ways = {
     await gone(row);
     await Bun.sleep(300);
     equal(await row.count(), 0);
+  } },
+
+  "an agent that is installed meanwhile is offered beside a workspace that has none, once the settings are closed or its installer is done": { ...DESKTOP, async walk({ page, pc, open }) {
+    empty(pc);
+    pc.catalog = catalogOf();
+    pc.begun = {};
+    terminal(pc, "log", "shop");
+    await open("/pane/log/terminal");
+    const row = (name: string): Locator => page.locator(".list").getByRole("link", { name: `Start ${name}` }), asked = (): number => pc.came.filter((one) => one.includes("/v1/agents?")).length;
+    await until(() => asked() === 1);
+    await page.getByRole("link", { name: "Settings", exact: true }).click();
+    await see(page.getByRole("dialog", { name: "Settings", exact: true }));
+    pc.agents = [CODEX];
+    await page.keyboard.press("Escape");
+    await see(row("Codex"));
+    pc.agents = [];
+    await page.reload();
+    const before = asked();
+    await until(() => asked() > before);
+    // somebody begins it on another device
+    const looks = pc.parts.length;
+    pc.begun = { claude: { pane_id: "count", ended: false } };
+    opens(pc);
+    await until(() => pc.parts.slice(looks).includes("agent-catalog"));
+    equal(await row("Claude Code").count() + await row("Codex").count(), 0);
+    pc.catalog = catalogOf("claude");
+    pc.agents = [CLAUDE];
+    await see(row("Claude Code"));
+  } },
+
+  "a phone that is turned while the first work is on its way begins nothing twice, and loses no word where the PC refuses it": { ...PHONE, async walk({ page, pc, open }) {
+    empty(pc, CLAUDE);
+    const answers = pc.hold(/^\/v1\/layout$/);
+    pc.refuses = "There is no room for another terminal.";
+    await open("/");
+    await words(page).fill("Read the notes");
+    await button(page, "Start").tap();
+    await until(() => pc.parts.includes("/v1/layout"));
+    await turned(page);
+    await see(place(page).getByRole("status").getByText("Starting…"));
+    equal(await button(page, "Start").count(), 0);
+    answers();
+    await until(async () => await words(page).inputValue() === "Read the notes");
+    equal(pc.layouts.length, 1);
+    pc.refuses = null;
+    await button(page, "Start").tap();
+    await until(() => pc.layouts.length === 2);
+    deepEqual(begun(pc)[1], { do: "new_workspace", folder: "~", start: { agent: "claude", first: { text: "Read the notes" } } });
+  } },
+
+  "what somebody has begun before they turned their phone is waited for until its agent is there, or none has come of it": { ...PHONE, async walk({ page, pc, open }) {
+    empty(pc, CLAUDE);
+    await page.clock.install();
+    // the PC answers before it tells of the terminal
+    const answers = [pc.hold(/^\/v1\/layout$/)];
+    pc.onChange = () => Promise.resolve("late");
+    await open("/");
+    const on = place(page).getByRole("status").getByText("Starting…"), begins = async (): Promise<void> => {
+      await button(page, "Start").tap();
+      await until(() => pc.parts.filter((one) => one === "/v1/layout").length === answers.length);
+      await turned(page);
+      await see(on);
+      answers.at(-1)!();
+      await until(() => pc.layouts.length === answers.length);
+      for (let i = 0; i < 8; i += 1) { equal(await button(page, "Start").count(), 0); await Bun.sleep(50); }
+    };
+    await begins();
+    await turned(page);
+    await see(on);
+    // it has ended at once, and is never told of
+    await page.clock.fastForward(10_000);
+    await see(button(page, "Start"));
+    answers.push(pc.hold(/^\/v1\/layout$/));
+    await begins();
+    terminal(pc, "late", "me", null, "/home/me");
+    await see(page.locator(".list a[href*='/pane/late']"));
+    for (let i = 0; i < 8; i += 1) { equal(await button(page, "Start").count(), 0); await Bun.sleep(50); }
+    terminal(pc, "late", "me", CLAUDE, "/home/me");
+    await until(async () => await place(page).count() === 0);
+    equal(pc.layouts.length, 2);
   } },
 
   "nothing leads away from whoever writes where nothing is open, nor takes their words: neither another device nor a cut": { ...DESKTOP, async walk({ page, pc, open }) {

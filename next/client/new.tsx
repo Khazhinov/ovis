@@ -29,7 +29,7 @@ import { type Outbox, uuid, within } from "./outbox.ts";
 import { OverDialog } from "./over-dialog.tsx";
 import { Mark, matching, shortOf, TOOL, useNarrow as useOnPhone } from "./parts.tsx";
 import { isSaid, type PcView } from "./pc.ts";
-import { agentsFace, beginsIn, isOn, linkTo, linkToNew, ownOf, paneOf, pcOf, panesOf, shownOf, workspacesOf } from "./pcs.ts";
+import { agentsFace, beginsFor, beginsIn, isOn, linkTo, linkToNew, ownOf, paneOf, pcOf, panesOf, shownOf, workspacesOf } from "./pcs.ts";
 import { recall, remember } from "./remember.ts";
 import { countOf } from "./run.ts";
 import { saved, settingsVersion, subscribeSettings, touch } from "./settings.ts";
@@ -177,6 +177,8 @@ const BUTTON = "h-8.5 flex-none rounded-md px-3 text-sm font-medium disabled:opa
 const Field = ({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) => <section className="flex min-w-0 flex-col gap-1"><h2 className="text-xs font-medium text-dim">{label}</h2>{children}{hint && <p className="text-xs text-dim">{hint}</p>}</section>;
 /** Two fields that go together beside each other, where there is room. */
 const PAIR = "grid grid-cols-2 gap-3 *:only:col-span-full sheet:grid-cols-1";
+/** By the PC, where a form that was gone by then has begun an agent last. */
+const left = new Map<string, string>();
 
 function Form({ place, pcs, pc, own, workspace, link, earlier, tree: wants, setTree, outbox, open, decided, chose, setBusy, short, children }: Around & { /** It stands where nothing is open. */ short?: AsShort; link: Linked | null; /** Somebody has chosen its PC here. */ chose: boolean; /** What the address names. */ place: string; outbox: Outbox; tree: Making; setTree: (tree: Making) => void; pcs: readonly PcView[]; pc: PcView; own: PcView; workspace: Workspace | undefined; /** Somebody came for a conversation there was before. */ earlier: boolean; children?: ReactNode }) {
   const known = recent(pc), narrow = useOnPhone();
@@ -201,9 +203,9 @@ function Form({ place, pcs, pc, own, workspace, link, earlier, tree: wants, setT
   const [state, setState] = useState<{ sending?: true; /** What is done just now, where that takes several. */ step?: string; pane?: string; /** Not every PC tells at once that an agent runs there. */ agent?: boolean; /** The start that what was typed since is for. */ as?: string | undefined; failed?: string; /** The pane that stands open though nothing was started in it: once more would make a second one. */ open?: string | undefined; /** The count its id is of. */ run?: string | undefined; /** What that was made for. */ made?: Change; maybe?: Change }>({});
   /** What was begun here before may have been: whoever begins now is told so first, also in a form that was opened anew. */
   const unsure = useSyncExternalStore(hear, () => ofForm(begun).some((one) => isOut(one) && one.of === subject(writtenIn(begun)))), before = useSyncExternalStore(hear, () => ofForm(begun).some((one) => isOut(one) && !one.told));
-  /** Somebody waits in it for the answer, and so writes nothing else there. */
-  const waiting = useRef(false);
-  useLayoutEffect(() => { waiting.current = open; return () => { waiting.current = false; }; }, [open]);
+  /** Somebody waits in it for the answer, and so writes nothing else there. null: it is gone. */
+  const waiting = useRef<boolean | null>(null);
+  useLayoutEffect(() => { waiting.current = open; return () => { waiting.current = null; }; }, [open]);
   // what is typed since a shell was asked for goes into that. An agent may ask something first, and has a field of its own for what it is to hear
   const begunAs = useRef("");
   useEffect(bringKeys, []);
@@ -309,6 +311,8 @@ function Form({ place, pcs, pc, own, workspace, link, earlier, tree: wants, setT
     if (as && !("pane" in outcome && outcome.pane)) letGo(as);
     if ("pane" in outcome) {
       if ((asks || git !== null) && "folder" in change && change.folder) rememberFolder(pc, change.folder);
+      // nobody is led there any more, and what stands in the place of this form waits for it
+      if (waiting.current === null && outcome.pane && "start" in change && change.start) { beginsIn(pc.address, outcome.pane); left.set(pc.address, outcome.pane); }
       if (outcome.pane && groups && change.do !== "open_worktree") {
         keepGroup(pc.address, "folder" in change && change.folder || inFolder, group);
         // also into none: its id may have been that of another one before
@@ -464,8 +468,17 @@ type Unfolds = "folder" | "how";
 /** What the place where nothing is open gives to the form that stands in it. */
 interface AsShort { /** Which there are: it has asked for them already. */ agents: Agents["agents"]; /** Those with which nobody is signed in. */ out: readonly string[]; /** What is to be said over the words of this one, null for a plain terminal. */ above: (agent: { id: string; name: string } | undefined) => ReactNode; w: BeginWords }
 /** New work in a new workspace, where nothing is open: only the words, who is to do it and where, and the rest folded away. */
-export const ShortForm = ({ pcs, pc, outbox, open, setBusy, ...short }: AsShort & Pick<ScreenProps, "pcs" | "outbox"> & Pick<Around, "open" | "setBusy"> & { pc: PcView }) =>
-  <Form place={placeOf({ pc: pc.address })} own={ownOf(pcs)} link={null} workspace={undefined} earlier={false} tree={null} setTree={() => {}} decided={false} chose {...{ pcs, pc, outbox, open, setBusy, short }} />;
+export function ShortForm({ pcs, pc, outbox, open, setBusy, ...short }: AsShort & Pick<ScreenProps, "pcs" | "outbox"> & Pick<Around, "open" | "setBusy"> & { pc: PcView }) {
+  // it stands in another place as a phone is turned, and the form that has begun something is gone: this one comes at once where the PC refuses that, with what it gives back, and else only if no agent has come of it
+  const goes = useSyncExternalStore(hear, () => ofForm(`${pc.address}||`).some(({ state }) => state === "goes")), comes = (): number => beginsFor(pc.address, left.get(pc.address) ?? ""), [waits, setWaits] = useState(goes || comes() > 0);
+  useEffect(() => {
+    if (goes) return;
+    const timer = setTimeout(() => setWaits(false), comes());
+    return () => clearTimeout(timer);
+  }, [goes]);
+  return waits ? <p className="py-6 text-center text-sm text-dim" role="status">{WORDS.starting}</p> :
+    <Form place={placeOf({ pc: pc.address })} own={ownOf(pcs)} link={null} workspace={undefined} earlier={false} tree={null} setTree={() => {}} decided={false} chose {...{ pcs, pc, outbox, open, setBusy, short }} />;
+}
 
 const PILL = "h-8.5 min-w-0 rounded-full bg-pill px-3 text-xs text-text hover:text-strong aria-expanded:text-strong touch:h-11 touch:text-sm";
 /** How that is laid out: `folders` and `how` unfold in it. */

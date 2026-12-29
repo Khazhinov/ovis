@@ -51,7 +51,6 @@ export class List {
   #repos = new Repos();
   #pulls: Pulls;
   #names = new Names();
-  readonly #installers = new Installers();
   readonly #called: Called;
   /** By pane, until when it is looked at because something was typed into it. */
   #expected = new Map<string, number>();
@@ -59,7 +58,7 @@ export class List {
   #ended: readonly { told: Ended; term: string | undefined }[] = [];
   #left = new Map<string, { pane: Pane; at: number }>();
 
-  constructor(private readonly runtime: Runtime, name: string, private readonly everyMs = 1_000, private readonly chats = new Chats(runtime), private readonly questions = new Questions(runtime, chats), private readonly rests = new Rests(runtime, chats), private readonly limits: Limits | null = null, private readonly known: (pane: string) => Pick<Pane, "quiet" | "finish" | "parent" | "context" | "plan" | "page" | "handed"> & { /** What the host asks a person for it. */ asks?: Question | undefined } = () => ({}), private readonly told: () => Pick<Pc, "run" | "server" | "others" | "usage" | "stopped" | "settings" | "only_marks" | "browses" | "pages" | "glances" | "chromes"> = () => ({}), private readonly asksPulls: () => boolean = () => true, readonly locks: Locks = new Locks(null)) {
+  constructor(private readonly runtime: Runtime, name: string, private readonly everyMs = 1_000, private readonly chats = new Chats(runtime), private readonly questions = new Questions(runtime, chats), private readonly rests = new Rests(runtime, chats), private readonly limits: Limits | null = null, private readonly known: (pane: string) => Pick<Pane, "quiet" | "finish" | "parent" | "context" | "plan" | "page" | "handed"> & { /** What the host asks a person for it. */ asks?: Question | undefined } = () => ({}), private readonly told: () => Pick<Pc, "run" | "server" | "others" | "usage" | "stopped" | "settings" | "only_marks" | "browses" | "pages" | "glances" | "chromes"> = () => ({}), private readonly asksPulls: () => boolean = () => true, readonly locks: Locks = new Locks(null), private readonly installers = new Installers()) {
     this.#pulls = new Pulls(chats);
     this.#called = new Called(chats);
     this.#pc = { kind: "pc", name, runtime: runtime.kind, version: null, problem: null, workspaces: [], looks: true, locks: true };
@@ -184,7 +183,7 @@ export class List {
       const [placed, rested, chats] = await Promise.all([this.runtime.elsewhere ? workspaces.map((workspace) => ({ ...workspace, worktrees: undefined })) : this.#repos.place(workspaces), this.#ask(this.#called.of(named, bare, turns), marks).then((panes) => this.rests.of(panes, turns)), this.chats.marks(found.map(({ id }) => id))]), first = this.#pc.version === null;
       this.#pc = { ...this.#pc, version, problem: null, off: undefined, workspaces: workspaces.map(({ id }) => id), logout, lost, front, ended: this.#endings(), ...this.told() };
       this.locks.reads(found, (id) => [...tabs.filter(({ shape }) => panesIn(shape).includes(id)), ...workspaces.filter(({ panes }) => panes.includes(id))].map((one) => one.id));
-      const here = new Set(found.map(({ id }) => id)), installers = this.runtime.elsewhere ? null : this.#installers.of({ workspaces, tabs, panes: found });
+      const here = new Set(found.map(({ id }) => id)), installers = this.runtime.elsewhere ? null : this.installers.of({ workspaces, tabs, panes: found });
       const heard = new Map(rested.map(({ id }) => [id, this.#hears(id)]));
       // herdr tells of a closed tab, not of its panes: the host may still name one that ended with it
       const known = (pane: Pane): Partial<Pane> => {

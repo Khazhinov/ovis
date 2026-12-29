@@ -1,19 +1,24 @@
 import { expect, it } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { homedir } from "../agents/homes.ts";
+import type { Pane } from "../protocol/v1.ts";
+import { createNext } from "./index.ts";
 import { Installers } from "./installers.ts";
-import type { Reading } from "./runtime.ts";
+import type { Reading, Runtime } from "./runtime.ts";
 
 const HOME = process.platform === "win32" ? "USERPROFILE" : "HOME";
 type Tab = [name: string | null, ...panes: string[]];
-/** Workspaces by their names, each with its tabs. Every shell stands in `folder`, and `agent` is the pane that has one. `installers`: what has read the same PC before. */
-const has = (workspaces: Record<string, Tab[]>, folder: string | undefined, agent?: string, installers = new Installers()): [pane: string, agent: string][] => [...installers.of({
+/** Workspaces by their names, each with its tabs. Every shell stands in `folder`, and `agent` is the pane that has one. */
+const readingOf = (workspaces: Record<string, Tab[]>, folder: string | undefined, agent?: string): Reading => ({
+  version: "1", marks: new Map(),
   workspaces: Object.entries(workspaces).map(([name, tabs]) => ({ kind: "workspace", id: name, name, panes: tabs.flatMap(([, ...panes]) => panes), tabs: tabs.map((_, at) => `${name}:${at}`) })),
   tabs: Object.entries(workspaces).flatMap(([workspace, tabs]) => tabs.map(([name, first, second]) => ({ kind: "tab" as const, id: `${workspace}:${name}`, name, shape: second ? { split: "right" as const, share: .5, first: { pane: first! }, second: { pane: second } } : { pane: first! }, alone: null }))),
   panes: Object.values(workspaces).flat().flatMap(([, ...panes]) => panes).map((id) => ({ kind: "pane", id, agent: id === agent ? { id: "claude", name: "Claude Code" } : null, status: "idle", given: null, titled: null, terminal: id, folder: "/tmp/of-the-installer", ...folder !== undefined && { shellIn: folder } })),
-} satisfies Pick<Reading, "workspaces" | "tabs" | "panes">)];
+});
+/** `installers`: what has read the same PC before. */
+const has = (workspaces: Record<string, Tab[]>, folder: string | undefined, agent?: string, installers = new Installers()): [pane: string, agent: string][] => [...installers.of(readingOf(workspaces, folder, agent))];
 
 it("knows a terminal as an installer's only while it is as that left it", () => {
   const had = process.env[HOME], root = realpathSync(mkdtempSync(join(tmpdir(), "next-installers-"))), home = process.env[HOME] = join(root, "me");
@@ -58,4 +63,27 @@ it("takes no terminal for an installer's that came into its workspace later, wha
   expect(now()).toEqual([]);
   expect(now([null, "a"], [null, "mine"])).toEqual([]);
   expect(now([null, "mine"])).toEqual([]);
+});
+
+it("knows after a restart which terminal was the installer's, and goes by the first reading where nobody can tell", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "installers-")), file = join(folder, "next-installers.json"), home = homedir(), of = (...tabs: Tab[]) => ({ "Install Claude Code": tabs });
+  try {
+    // each time by another Ovis
+    const now = (...tabs: Tab[]) => has(of(...tabs), home, undefined, new Installers(file));
+    expect([now([null, "a"]), now([null, "a"], [null, "mine"]), now([null, "mine"]), now([null, "a"])]).toEqual([[["a", "claude"]], [], [], [["a", "claude"]]]);
+    for (const broken of ["", "null", "[", "7"]) {
+      writeFileSync(file, broken);
+      expect([broken, now([null, "b"])]).toEqual([broken, [["b", "claude"]]]);
+    }
+    // a whole one keeps it in its own folder
+    const told = async (...tabs: Tab[]): Promise<(string | undefined)[]> => {
+      const next = createNext({ kind: "herdr", read: async () => readingOf(of(...tabs), home) } as unknown as Runtime, folder), reader = (await next.fetch(new Request("http://pc/v1/events")))!.body!.getReader();
+      let text = "";
+      while (!text.includes("\n\n")) text += new TextDecoder().decode((await reader.read()).value);
+      await reader.cancel();
+      await next.stop();
+      return (JSON.parse(text.slice("data: ".length)) as { entities: Pane[] }).entities.flatMap((one) => one.kind === "pane" ? [one.installs] : []);
+    };
+    expect([await told([null, "b"]), await told([null, "b"], [null, "mine"]), await told([null, "mine"])]).toEqual([["claude"], [undefined, undefined], [undefined]]);
+  } finally { rmSync(folder, { recursive: true, force: true }); }
 });
