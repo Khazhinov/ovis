@@ -1,11 +1,11 @@
 import { ArchiveRestore, Bot, CircleHelp, Ellipsis, FolderOpen, GitBranch, GitCompare, GitPullRequest, Globe, Link, type LucideIcon, Menu, MessageCircle, Monitor, Search, SquareTerminal } from "lucide-react";
-import { type ComponentType, type MouseEvent, type ReactNode, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ComponentType, type MouseEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { panesIn } from "../../protocol/shape.ts";
-import { COLLIE, type Pane } from "../../protocol/v1-first.ts";
+import { isCollie, type Pane } from "../../protocol/v1-first.ts";
 import { AlertButton, useAlerts } from "../alert-switch.tsx";
 import { fixed, linkToFile, nameOf } from "../box/first.ts";
 import type { Beside } from "../box/agent.tsx";
-import { agentAt, BROWSER, change, type Open, opens, placeOf, same, useOpen, withOpen } from "../box/open.ts";
+import { agentAt, BROWSER, change, type Open, opens, placeOf, same, SHOWN, useOpen, withOpen } from "../box/open.ts";
 import { useChanges } from "../box/use-changes.ts";
 import { Awaited } from "../awaited.tsx";
 import { copyTold } from "../copy.ts";
@@ -31,6 +31,7 @@ import { standOf } from "../read.ts";
 import { Restarted } from "../restarted.tsx";
 import { settings, settingsVersion, subscribeSettings, touch } from "../settings.ts";
 import { countOf, isAnother } from "../run.ts";
+import { around } from "../tiles/around.ts";
 import { shows, use, used, viewed } from "../used.ts";
 import { HOME, isOwn, screenAt, today } from "../way.ts";
 import { None, useAway } from "../why.tsx";
@@ -39,6 +40,7 @@ import { nameOf as spaceOf, onOf } from "../workspaces.ts";
 import { Head } from "./head.tsx";
 import { Panes } from "./split.tsx";
 import { Strip, useLayout } from "./tabs.tsx";
+import type { Does } from "./talks.tsx";
 
 /** What a right click has for a tab and a pane; main.tsx fetches it after the first picture. */
 export const usePaneMenu = later(() => import("./pane-menu.tsx"));
@@ -49,16 +51,16 @@ const useLoad = later(() => import("../load.tsx"));
 const useSteps = later(() => import("../steps.ts"));
 
 /** It has no room for a head over one pane, also where it is held on its side and is as wide as a tablet. */
-const PHONE = Math.min(screen.width, screen.height) < 500 && matchMedia("(pointer: coarse)").matches;
+export const PHONE = Math.min(screen.width, screen.height) < 500 && matchMedia("(pointer: coarse)").matches;
 
 /** What a face of a pane is given. `front`: it is the one shown of the pane the address names, and so what somebody types into. `behind`: the other face covers it. `offer` puts what else can be done with it into the pane's menu. `ends` is told how to ask whether the end of what its agent said is in sight, anew whenever that may have changed, and null where nothing is there to be read. */
 export interface FaceProps extends ScreenProps { pc: PcView; pane: Pane; front: boolean; behind: boolean; terminalStatus?: (text: string) => void; /** Where its terminal says what is wrong: null for nowhere now, and left out where that lies over the terminal. */ noticeAt?: HTMLElement | null | undefined; offer: ((choices: readonly Choice[]) => void) | undefined; ends: ((inSight: (() => boolean) | null) => void) | undefined }
 
 /** The engine that draws a terminal is as large as all the rest: it comes with the first terminal somebody opens. It is asked for with its letters as they begin to press: to read them takes about as long as a press. */
-export const useTerminal = later(() => import("../terminal/face.tsx"));
+export const useTerminal = later(() => import("../terminal/face.tsx"), "next");
 addEventListener("pointerdown", ({ target }) => { if ((target as Element).closest?.("a[href$='/terminal']:not([target])")) useTerminal.get().then(({ fontsReady }) => fontsReady(), () => {}); });
 /** What reads and draws a conversation. The list alone does without it; main.tsx fetches it at once where the page opens at a chat, and else after the list. */
-export const useChat = later(() => import("../chat/face.tsx"));
+export const useChat = later(() => import("../chat/face.tsx"), "next");
 /** A face that comes later. What stands there until then is where the chat says that it is read. */
 const arriving = <T,>(part: Later<T>, faceIn: (part: T) => ComponentType<FaceProps>, says: () => string) => function Arriving(given: FaceProps) {
   const here = part(), Face = here && faceIn(here);
@@ -84,7 +86,7 @@ export function PaneScreen(props: ScreenProps) {
   const address = at["pc"]!;
   const pc = pcs.find((pc) => pc.address === address), pane = pc && paneOf(pc, at["pane"]!);
   /** Collie has a chat and nothing else: no terminal, no files of a project, and no workspace whose tabs could stand over it. */
-  const collie = pane?.id === COLLIE, talks = useTalks(collie && pane.earlier !== undefined), shown = pane && isShell(address, pane) ? "terminal" : named(collie ? "" : at["face"]).face;
+  const collie = pane !== undefined && isCollie(pane.id), talks = useTalks(collie && pane.earlier !== undefined), shown = pane && isShell(address, pane) ? "terminal" : named(collie ? "" : at["face"]).face;
   const begins = pane?.agent === null && beginsFor(address, pane.id) > 0, [, look] = useState(0);
   useEffect(() => {
     if (!begins) return;
@@ -132,8 +134,8 @@ export function PaneScreen(props: ScreenProps) {
   });
 
   const last = !pane && isOn(pc ?? ownOf(pcs)) ? lastLooked(pcs, false) : undefined;
-  const away = pc !== undefined && isAway(pcs, pc), elsewhere = waitingAfter(pcs, `${address}|${at["pane"]}`);
-  const waiting = elsewhere.length + (pane?.agent && !collie && halts(pane) && !away ? 1 : 0);
+  const away = pc !== undefined && isAway(pcs, pc), elsewhere = waitingAfter(pcs, `${address}|${at["pane"]}`, shown);
+  const waiting = elsewhere.length + (pc && pane?.agent && !collie && halts(pane) && !away && elsewhere[0] !== linkTo(pc, pane.id, "") ? 1 : 0);
   /** The PC answers, but not what runs the terminals there: with the list folded away nothing else tells that. */
   const [terminalStatus, tellTerminal] = useState(""), [places, tellPlace] = useState<NoticePlaces>({});
   const stuck = pc && isOn(pc) ? (why?.troubleOf(pc) || (shown === "terminal" && terminalStatus)) : "";
@@ -141,23 +143,24 @@ export function PaneScreen(props: ScreenProps) {
   const count = narrow && !covered ? elsewhere.length : 0;
   const workspace = pc && pane && workspacesOf(pc).find(({ panes }) => panes.includes(pane.id)), pulls = workspace?.pulls;
   const tab = pc && workspace && tabsOf(pc, workspace).find(({ shape }) => panesIn(shape).includes(pane!.id));
-  const home = pc && workspace ? `${pc.address}|${workspace.id}` : "", kept = useOpen(home), busy = useRef(new Set<number>()), loaded = useBoxes(!narrow), boxFailed = useBoxes.useFailed(), noBoxes = useRef(false);
+  const home = pc && workspace ? `${pc.address}|${workspace.id}` : "", kept = useOpen(home), out = useOpen(home, SHOWN), busy = useRef(new Set<number>()), loaded = useBoxes(!narrow), boxFailed = useBoxes.useFailed(), noBoxes = useRef(false);
   if (boxFailed) noBoxes.current = true;
   // a device that may only watch is given no files: what it had open comes back once it may, and what somebody writes in one stays. What a helper says is of its own pane alone, and so is the page in the browser of the PC
-  /** One that was put beside this pane, while it is there and not in the open tab itself. */
+  /** One that is only shown, while it is there and not in the open tab itself. */
   const agentIn = ({ at, run }: Pick<Open, "at" | "run">): { pc: PcView; pane: Pane } | undefined => {
     const place = agentAt(at), on = place && pcs.find((one) => one.address === place.address), one = on && paneOf(on, place.pane);
     return one && !isAnother(on, run) && !(on === pc && tab && panesIn(tab.shape).includes(one.id)) ? { pc: on, pane: one } : undefined;
   };
-  const open = kept.filter(({ id, at, pane, run }) => at.startsWith("agent/") ? agentIn({ at, run }) : at.startsWith("helper/") || at === BROWSER ? paneOf(pc!, pane) || at === BROWSER && isHeld(pc!, pane) : !pc?.watch || !/^(?:file\/|changes$)/.test(at) || busy.current.has(id));
+  const open = kept.filter(({ id, at, pane }) => at.startsWith("helper/") || at === BROWSER ? paneOf(pc!, pane) || at === BROWSER && isHeld(pc!, pane) : !pc?.watch || !/^(?:file\/|changes$)/.test(at) || busy.current.has(id));
   /** On a PC a link to a box of this workspace opens it beside, and the address stays. */
   function openBeside(event: MouseEvent): void {
     const link = (event.target as Element).closest<HTMLAnchorElement>(`a[href^='${HOME}/']`), place = link && placeOf(screenAt(link.href));
     if (narrow || !place || place.pc !== pc?.address || !workspace?.panes.includes(place.pane) || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     const { at } = place, of = paneOf(pc, place.pane);
-    const from = link.closest<HTMLElement>("[data-box]")?.dataset["box"];
+    const from = link.closest<HTMLElement>("[data-box]")?.dataset["box"], stays = link.dataset["replace"] !== undefined || link.dataset["within"] !== undefined;
     const to = { pane: place.pane, at: of ? fixed(of, at) : at };
+    if (settings.opensLarge && !stays && to.at.startsWith("file/")) return go(`${HOME}${pc.address}/${to.at}`);
     change(home, (all) => {
       const then = withOpen(all, to, { from: from === undefined ? undefined : Number(from), busy: [...busy.current], instead: link.dataset["replace"] !== undefined, within: link.dataset["within"] !== undefined });
       if (from === undefined) opens(link, then.find((box) => same(box, to))?.id);
@@ -171,12 +174,13 @@ export function PaneScreen(props: ScreenProps) {
 
   const changes = useChanges(pc, pc?.watch || covered || collie ? undefined : pane, ""), changed = changes && "files" in changes ? changes.files.length : 0;
   const other = FACES.find(({ face }) => face !== shown)!;
-  const boxed = !narrow && open.length > 0 && (loaded !== null || !noBoxes.current);
+  const hasBoxes = !narrow && (loaded !== null || !noBoxes.current), boxed = hasBoxes && open.length > 0;
   const showPulls = useOpens(), openPulls = (asked: Asked): void => { showPulls(asked); if (isOwn(address)) used("pull_requests_open"); };
   const layout = useLayout(ownOf(pcs), pc, workspace, pane, drafts);
   const steps = useSteps(), strip = pc && pane && workspace && <Strip pc={pc} away={away} workspace={workspace} pane={pane} read={read} layout={layout} asks={menu !== null} />;
   const toOther = pc && pane && !collie && !isShell(address, pane) && linkTo(pc, pane.id, other.face), kind = (face: string) => face === "terminal" ? "terminal" as const : "chat" as const;
   useKey("face", toOther && !covered ? () => { go(toOther, true); if (isOwn(address)) used(...viewed(kind(other.face), "shortcut", pane.agent)); } : undefined);
+  useKey("reopen", !narrow && !covered && pc && loaded?.canReopen(home) ? () => loaded.reopen(home, (id) => paneOf(pc, id) !== undefined, [...busy.current]) : undefined);
   /** For what opens another face: which one, and whose. */
   const views = (face: string, of = pane) => of && use(...viewed(kind(face), "header", of.agent));
   /** Each pane has a head of its own. A phone on its side has no room for that over a single one. */
@@ -188,6 +192,9 @@ export function PaneScreen(props: ScreenProps) {
     const it = agentIn(box), space = it && workspacesOf(it.pc).find(({ panes }) => panes.includes(it.pane.id));
     return it && { key: `${it.pc.address}|${it.pane.id}`, pane: it.pane, where: [space && spaceOf(space), it.pc !== pc && it.pc.name].filter(Boolean).join(" · "), shell: isShell(it.pc.address, it.pane), face: faceIn(it.pc, it.pane), turns: (face) => { for (const one of [faceIn(it.pc, it.pane), face]) seenWith(it.pc.address, it.pane.id, one); }, draw: (face) => drawn(it.pc, it.pane, face, false) };
   };
+  /** What is only shown around the tab, by `address|pane`, and how all of it stands there. */
+  const beside = new Map((hasBoxes ? out : []).flatMap((box) => { const it = agentOf(box); return it ? [[it.key, { box, it }] as const] : []; })), keys = [...beside.keys()].join("\n");
+  const whole = useMemo(() => around(out.find((box) => box.around)?.around, keys ? keys.split("\n") : []), [out, keys]);
   /** From one face of the pane one is in to the other. Where the head is narrow `turnOf` stands for it, and the tabs keep their room. */
   const switchOf = (one: Pane) => !isShell(address, one) && (
     <nav {...shows("view_switch_header")} className="hidden min-w-0 gap-0.5 rounded-md bg-key p-0.5 @min-[38rem]:flex shadow-[inset_0_0_0_1px_var(--hair)]">{FACES.map(({ face, icon: Icon, label }) => { const on = face === faceShown(one); return (
@@ -212,6 +219,8 @@ export function PaneScreen(props: ScreenProps) {
   const files = pc && pane && !collie && !pc.watch ? { icon: FolderOpen, label: t.files, href: linkToFile(pc, pane.id, pane.folder || "."), uses: isOwn(address) && use(narrow ? "files_by_menu" : "files_by_button") } : null;
   // with nothing uncommitted as well: from there the whole branch is compared
   const changesOf: Choice[] = pc && pane && !pc.watch && !collie ? [{ id: "changes", icon: GitCompare, label: changed > 0 ? t.changedFiles(changed) : t.changes, href: linkTo(pc, pane.id, "changes") }] : [];
+  /** What somebody does with a Collie, and with which: its window goes over to no other one. */
+  const [does, setDoes] = useState<{ of: string; what: Does } | null>(null);
   const more = pc && pane && <More label={t.more} head={collie ? undefined : pane.folder} trigger={<><Ellipsis size={18} />{count > 0 && <b className="absolute top-0.5 right-0.5 min-w-4 rounded-full bg-blocked px-1 text-center text-xs/4 font-semibold text-bg">{count}</b>}</>}
     choices={[
       ...elsewhere[0] ? [{ icon: CircleHelp, label: t.nextWaiting, hint: String(elsewhere.length), keys: written("waiting"), href: elsewhere[0] }] : [],
@@ -222,6 +231,7 @@ export function PaneScreen(props: ScreenProps) {
       ...narrow ? [] : changesOf,
       ...!collie && settings.pulls && isOn(pc) && !pc.watch ? [{ icon: GitPullRequest, label: t.pullRequests, act: () => openPulls({ of: `${pc.address}|` }) }] : [],
       { icon: Link, label: t.copyLink, act: () => void copyTold(location.href, "link") },
+      ...collie && talks && isOn(pc) && !pc.watch ? talks.choicesFor(pane, (what) => setDoes({ of: `${address}|${pane.id}`, what })) : [],
       ...!roomy && alerts.can ? [{ icon: alerts.icon, label: t.alerts, hint: t.alertsNow(alerts.is), act: alerts.turn }] : [],
       // up to here as in the earlier screens, and then what is new
       ...narrow ? changesOf : [],
@@ -248,11 +258,12 @@ export function PaneScreen(props: ScreenProps) {
           <span className={`contents ${narrow ? TO_TWO : ""} wide:*:order-2`}>{pc && pane && !collie && (narrow
             ? !isShell(address, pane) && FACES.map(({ face, icon: Icon, label }) => face !== shown && <a key={face} className={TOOL} href={linkTo(pc, pane.id, face)} data-replace {...shows("view_switch_header")} {...views(face)} aria-label={label} title={label}><Icon size={18} /></a>)
             : <>{switchOf(pane)}{turnOf(pane, `${TOOL} @min-[38rem]:hidden`, 16)}{files && <a {...files.uses} className={TOOL} href={files.href} aria-label={files.label} title={files.label}><FolderOpen size={16} /></a>}</>)}
-          {talks && collie && pc && pane.earlier && !pc.watch && <talks.Talks key={address} address={address} pane={pane} />}
+          {talks && collie && pc && pane.earlier && !pc.watch && <talks.Talks key={`${address}|${pane.id}`} address={address} pane={pane} />}
           {roomy && <AlertButton {...alerts} />}</span>
           <span className={`contents ${narrow ? TO_ACTS : ""} wide:*:order-2`}>{more}</span>
         </div>
       </header>
+      {collie && does && does.of === `${address}|${pane.id}` && talks && pc && <talks.Doing key={does.of} does={does.what} pc={pc} pane={pane} onClose={() => setDoes(null)} />}
       {menu && pc && pane && workspace && <menu.PaneMenu key={`menu ${home} ${countOf(pc)}`} {...{ pc, workspace, layout, offered }} shown={pane} />}
       {steps && !covered && pc && pane && workspace && <steps.Steps {...{ pcs, pc, workspace, pane, layout }} />}
       <Restarted pcs={pcs} />
@@ -261,13 +272,14 @@ export function PaneScreen(props: ScreenProps) {
       {narrow && pc && pane && shown !== "terminal" && why && <why.Trouble pcs={pcs} pc={pc} />}
       {layout.said}
       {gone && (/restarted|unkept/.test(gone) || holdsUnsent) && left && <left.Gone kind={gone} look={() => askUnsent(`${address}|${at["pane"]}`)} close={() => drafts.readLeft(address)} />}
-      {pc && pane ? <div data-beside={!narrow && home ? home : undefined} data-panes={(tab ? panesIn(tab.shape) : [pane.id]).map((id) => `${address}|${id}`).join("\n")} className="flex min-h-0 flex-1 wide:bg-chrome">
+      {pc && pane ? <div className="flex min-h-0 flex-1 wide:bg-chrome">
         <div className="flex min-w-0 flex-1 flex-col wide:bg-chrome wide:px-0.75"><Panes key={address} pc={pc} tab={tab} shown={pane} layout={layout}
-          beside={boxed ? { from: open.map(({ pane }) => pane), draw: (size, resize) => loaded && <loaded.Boxes pc={pc} pane={pane} workspace={home} boxes={open} agent={agentOf} busy={busy} size={size} resize={resize} /> } : null}
+          beside={boxed ? { from: open.map(({ pane }) => pane), draw: (size, resize) => loaded && <loaded.Boxes pc={pc} pane={pane} workspace={home} boxes={open} busy={busy} size={size} resize={resize} /> } : null}
+          around={{ home: hasBoxes && home || undefined, shape: whole, share: (between, share) => void /* the lines may be here before it is */ useBoxes.get().then((boxes) => boxes.share(home, between, share), () => {}), draw: (key) => { const { box, it } = beside.get(key)!; return loaded && <loaded.Shown workspace={home} box={box} beside={it} stays={(was) => agentIn(was) !== undefined} />; } }}
           head={headed ? (one) => <Head tell={touch ? tellPlace : undefined} pc={pc} workspace={workspace!} tab={tab!} pane={one} on={one === pane} layout={layout} asks={menu !== null} turn={turnOf(one)}
             status={!one.agent || away ? null : standOf(seen, `${address}|${one.id}`, one)} /> : undefined}
           face={(one) => <><Restarted key={`stopped ${address}|${one.id}`} pcs={[pc]} pane={one.id} />{drawn(pc, one, faceShown(one), one === pane && !covered, touch ? places[headed ? one.id : one === pane ? "" : "none"] ?? null : undefined)}</>} /></div>
-      </div> : <p className="m-auto p-8 text-center text-dim"><None pcs={pcs} pc={pc} />{pc?.connection === "update" && <> <a className="text-accent" href={today(address, at["pane"], shown || "chat")}>{t.openInOld}</a></>}{last && <> <a className="text-accent" href={last} data-replace>{t.toLast}</a></>}</p>}
+      </div> : <p className="m-auto p-8 text-center text-dim"><None pcs={pcs} pc={pc} />{pc?.connection === "update" && why && <> <why.Older pc={pc} earlier={today(address, at["pane"], shown || "chat")} /></>}{last && <> <a className="text-accent" href={last} data-replace>{t.toLast}</a></>}</p>}
       {!narrow && pc && <footer ref={stands} {...shows("status_bar")} className="flex h-7 flex-none items-center gap-3 bg-chrome px-3 text-xs text-text">
         <span className="flex min-w-0 items-center gap-1"><Monitor size={14} className="flex-none text-dim" /><b className="truncate font-medium">{pc.name}</b>{workspace && <span className="truncate">› {workspace.name}</span>}</span>
         {workspace && onOf(workspace) && <span className="flex min-w-0 items-center gap-1"><GitBranch size={12} className="flex-none text-dim" /><span className="truncate" title={onOf(workspace)}>{onOf(workspace)}</span></span>}

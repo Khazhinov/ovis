@@ -1,6 +1,16 @@
 {
   "limit": 1500,
-  "roles": ["web", "host", "shared", "hc", "scripts", "site", "native", "relay", "pushRelay", "telemetry"],
+  "roles": [
+    "web",
+    "host",
+    "shared",
+    "hc",
+    "scripts",
+    "native",
+    "relay",
+    "pushRelay",
+    "telemetry"
+  ],
   "files": {
     "apps/mobile/ios/App/App/HerdrBridgeViewController.swift": 1908
   },
@@ -18,28 +28,13 @@
       "apps/host/panes/prompt-read.ts": 75678,
       "apps/host/panes/session-history.ts": 72226,
       "apps/mobile/android/app/src/main/java/sh/ovis/app/MainActivity.java": 85788,
-      "apps/mobile/ios/App/App/HerdrBridgeViewController.swift": 104799,
-      "apps/web/src/App.tsx": 92331,
-      "apps/web/src/components/AgentSidebar.tsx": 94538,
-      "apps/web/src/components/ChatView.tsx": 80442,
-      "apps/web/src/components/PaneTerminal.tsx": 90952,
-      "apps/web/src/components/Sidebar.tsx": 96159,
-      "apps/web/src/components/TabStrip.tsx": 88856,
+      "apps/mobile/ios/App/App/HerdrBridgeViewController.swift": 104957,
       "next/bridge/lib/relay/transport.ts": 88175,
       "packages/mux/relay-mux-engine.ts": 73299,
       "packages/protocol/protocol.ts": 72158,
       "scripts/chat-size-regression.ts": 94415,
-      "scripts/chat-virtual-browser-qa.ts": 89089,
       "scripts/check.ts": 83886,
-      "scripts/prompt-dock-demo-regression.ts": 90160,
-      "scripts/repo-diff-browser-qa.ts": 110293,
-      "scripts/settings-rows-demo-regression.ts": 95165,
-      "scripts/setup-dialog-demo-regression.ts": 78975,
-      "scripts/sidebar-activity-demo-regression.ts": 88335,
-      "scripts/sidebar-filter-demo-regression.ts": 74035,
-      "scripts/split-view-regression.ts": 74741,
-      "scripts/terminal-keyboard-demo-regression.ts": 72829,
-      "scripts/ui-workspaces-regression.ts": 81618
+      "scripts/split-view-regression.ts": 74741
     }
   }
 }

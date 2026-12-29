@@ -1,8 +1,8 @@
 import { panesIn } from "../protocol/shape.ts";
-import { COLLIE } from "../protocol/v1-first.ts";
+import { isCollie, OWN_CHROME } from "../protocol/v1-first.ts";
 import type { Pane, Pc, Pin, Question, Stopped, Tab, Workspace } from "../protocol/v1.ts";
 import { onClosed } from "./closed.ts";
-import { keep } from "./kept.ts";
+import { inTime, writeAll } from "./kept.ts";
 import { isSaid, PcConnection, type PcKept, type PcView } from "./pc.ts";
 import { standing } from "./placing.ts";
 import { LAST, oldName, oldPane, recall, remember } from "./remember.ts";
@@ -57,16 +57,19 @@ export class Pcs {
     clearTimeout(this.#keeping);
     this.#keeping = undefined;
     // also what is held from the others for a moment
-    const views = this.#known();
+    const views = this.#known(), all = new Map<string, PcKept | undefined>(), /** As of when each is told here. */ seenAt = new Map<string, number>();
     for (const { address, entities, seen, watch } of views) {
       if (seen === null || seen === this.#written.get(address)) continue;
       this.#written.set(address, seen);
-      void keep(`pc:${address}`, { entities: [...entities.values()].map((entity) => entity.kind === "question" ? { ...entity, screen: undefined } : entity), seen, watch } satisfies PcKept);
+      seenAt.set(`pc:${address}`, seen);
+      all.set(`pc:${address}`, { entities: [...entities.values()].map((entity) => entity.kind === "question" ? { ...entity, screen: undefined } : entity), seen, watch });
     }
-    for (const address of this.#written.keys()) if (!views.some((view) => view.address === address)) {
+    for (const [address, seen] of this.#written) if (!views.some((view) => view.address === address)) {
       this.#written.delete(address);
-      if (!isElsewhere(address)) void keep(`pc:${address}`, undefined);
+      if (!isElsewhere(address)) { seenAt.set(`pc:${address}`, seen); all.set(`pc:${address}`, undefined); }
     }
+    // another window may have heard from it later
+    void inTime(writeAll(all, (key, now) => ((now as PcKept | undefined)?.seen ?? 0) <= seenAt.get(key)!));
   };
 
   #open = (): void => {
@@ -121,6 +124,7 @@ function arranged(pcs: readonly PcView[]): PcView[] {
   });
 }
 
+
 /** The PC the page belongs to. */
 export const ownOf = (pcs: readonly PcView[]): PcView => pcs.find(({ id }) => id === null) ?? pcs[0]!;
 /** The PC of a place, as `address|pane`. */
@@ -153,6 +157,8 @@ export const goneOf = (id: string): Pane => ({ kind: "pane", id, agent: null, st
 /** The id by which the pane is told that herdr itself has as `own`, where that is another one: it went to another workspace. */
 export const toldBy = ({ entities }: PcView, own: string): string | undefined => [...entities.values()].find((entity): entity is Pane => entity.kind === "pane" && entity.own === own)?.id;
 export const panesOf = (pc: PcView, workspace: Workspace): Pane[] => workspace.panes.flatMap((id) => paneOf(pc, id) ?? []);
+/** The Collies of a PC, which stand in no workspace. */
+export const dogsOf = ({ entities }: PcView): Pane[] => [...entities.values()].filter((entity): entity is Pane => entity.kind === "pane" && isCollie(entity.id));
 const named = ({ id }: { id: string }): string => id;
 export const workspacesOf = (pc: PcView): Workspace[] => standing(`${pc.address} workspaces`, (pcOf(pc)?.workspaces ?? []).flatMap((id) => pc.entities.get(`workspace:${id}`) as Workspace | undefined ?? []), named);
 export const tabOf = ({ entities }: PcView, { id }: Pane): Tab | undefined => [...entities.values()].find((entity): entity is Tab => entity.kind === "tab" && panesIn(entity.shape).includes(id));
@@ -226,7 +232,7 @@ export const agentsFace = (chosen: string | null = null): string => (chosen ?? s
 const firstFace = (pc: PcView, pane: string): string => paneOf(pc, pane)?.agent !== null || hadAgent(pc, pane) ? agentsFace(fits(pc.address, runOf(pc)) ? recall(CHOSEN + oldPane(`${pc.address}|${pane}`)) : null) : "terminal";
 
 /** Collie has a chat alone. */
-export const faceOf = (pc: PcView, pane: string): string => pane === COLLIE ? "" : faces().get(`${pc.address}|${pane}`) ?? firstFace(pc, pane);
+export const faceOf = (pc: PcView, pane: string): string => isCollie(pane) ? "" : faces().get(`${pc.address}|${pane}`) ?? firstFace(pc, pane);
 
 export const linkTo = (pc: PcView, pane: string, face = faceOf(pc, pane)): string => `${HOME}${pc.address}/pane/${encodeURIComponent(pane)}${face && `/${face}`}`;
 /** Where new work begins in a new tab of `workspace`. */
@@ -235,16 +241,20 @@ export const canBegin = (pcs: readonly PcView[], pc: PcView): boolean => !ownOf(
 export const linkToNew = (pc: PcView, workspace: string): string => `${HOME}${pc.address}/new/${encodeURIComponent(workspace)}`;
 /** Whether this device shows the web pages beside the panes of that PC. */
 export const showsPages = (pc: PcView): boolean => !pc.watch && pcOf(pc)?.browses === true && (!touch || pcOf(pc)?.glances === true);
+/** What its agent waits for stands in the chat alone: Ovis asks that itself, and no program does on its screen. */
+const isInChat = (pc: PcView, pane: string): boolean => questionIn(pc, pane)?.tool === OWN_CHROME;
+/** Where somebody sees what its agent waits for. */
+export const linkToAsked = (pc: PcView, pane: string): string => linkTo(pc, pane, isInChat(pc, pane) ? "" : undefined);
 /** Its agent waits for an answer, though it may go on meanwhile. */
 export const needs = ({ status, asks }: Pane): boolean => status === "blocked" || !!asks;
 /** It goes no further until somebody looks: it asks, or its turn failed. */
 export const halts = (pane: Pane): boolean => needs(pane) || pane.failed === true;
 /** How many agents go no further until somebody looks, as the title and the icon of the app say it: one that asks, and one whose turn failed. */
 export const inNeed = (pcs: readonly PcView[]): number => shownOf(pcs).filter((pc) => isOn(pc) || pc.connection !== "connecting" && !isAway(pcs, pc)).flatMap((pc) => workspacesOf(pc).flatMap((workspace) => panesOf(pc, workspace))).filter((pane) => pane.agent && halts(pane)).length;
-/** Where agents wait for an answer, and after those the ones whose turn failed, from `place` (`address|pane`) on and round again, so that one after the other has its turn. On a PC that is hidden they do while somebody is there. */
-export function waitingAfter(pcs: readonly PcView[], place: string | undefined): string[] {
+/** Where agents wait for an answer, and after those the ones whose turn failed, from `place` (`address|pane`) on and round again, so that one after the other has its turn. On a PC that is hidden they do while somebody is there. The very pane too, first of all, where what it asks is not on that `face` of it. */
+export function waitingAfter(pcs: readonly PcView[], place: string | undefined, face?: string): string[] {
   const there = pcs.find(({ address }) => place?.startsWith(`${address}|`)), other = there?.twin && !isAway(pcs, there) ? there.server : undefined, shown = shownOf(pcs).filter(({ server }) => !other || server !== other);
   const all = pcs.filter((pc) => (pc === there || shown.includes(pc)) && !isAway(pcs, pc)).flatMap((pc) => workspacesOf(pc).flatMap((workspace) => panesOf(pc, workspace)).map((pane) => ({ pc, pane }))), here = all.findIndex(({ pc, pane }) => `${pc.address}|${pane.id}` === place);
-  const round = [...all.slice(here + 1), ...all.slice(0, Math.max(0, here))].filter(({ pane }) => pane.agent && halts(pane));
-  return [...round.filter(({ pane }) => needs(pane)), ...round.filter(({ pane }) => !needs(pane))].map(({ pc, pane }) => linkTo(pc, pane.id));
+  const at = all[here], from = at && face === "terminal" && isInChat(at.pc, at.pane.id) ? here : here + 1, round = [...all.slice(from), ...all.slice(0, Math.max(0, here))].filter(({ pane }) => pane.agent && halts(pane));
+  return [...round.filter(({ pane }) => needs(pane)), ...round.filter(({ pane }) => !needs(pane))].map(({ pc, pane }) => linkToAsked(pc, pane.id));
 }

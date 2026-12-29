@@ -27,9 +27,12 @@ const BACK_MS = 10_000;
 
 await withLiveBrowser({ tempPrefix: "ovis-two-relays-", server: false }, async (live) => {
   const { root, browser } = live;
-  const shellDir = join(root, "shell"), repo = join(import.meta.dir, "..");
-  const built = Bun.spawnSync([process.execPath, "--bun", join(repo, "node_modules/.bin/vite"), "build", "apps/web", "--mode", "shell", "--outDir", shellDir, "--emptyOutDir", "--bypass-lock", "--logLevel", "warn"], { cwd: repo, stdout: "inherit", stderr: "inherit", env: { ...process.env, OVIS_NEXT_SHELL: "1", OVIS_NEXT_DOOR: "1" } });
-  if (built.exitCode !== 0) throw new Error(`the shell did not build (exit ${built.exitCode})`);
+  // the hosted shell that a lane built for this run; run by itself the script builds its own
+  const repo = join(import.meta.dir, ".."), laneShell = process.env["SHELL_DIR"], shellDir = laneShell || join(root, "shell");
+  if (!laneShell) {
+    const built = Bun.spawnSync([process.execPath, "--bun", join(repo, "node_modules/.bin/vite"), "build", "next/client", "--config", "next/bridge/shell.vite.config.ts", "--outDir", shellDir, "--emptyOutDir", "--bypass-lock", "--logLevel", "warn"], { cwd: repo, stdout: "inherit", stderr: "inherit" });
+    if (built.exitCode !== 0) throw new Error(`the shell did not build (exit ${built.exitCode})`);
+  }
   const limits = { perAddressPerMinute: 10_000, globalPerMinute: 10_000 };
   const relays = new Map<string, BunRelay>([[GLOBAL_RELAY, startBunRelay({ port: 0, limits })], [SEOUL_RELAY, startBunRelay({ port: 0, limits })]]);
   // port 1: refused at once, as a relay that is gone
@@ -53,7 +56,10 @@ await withLiveBrowser({ tempPrefix: "ovis-two-relays-", server: false }, async (
     assert.equal(offer.relay, SEOUL_RELAY);
     const workspace = await live.createWorkspace({ cwd: mkdtempSync(join(root, "files-")), label: "two-relays" });
     const pane = workspace.root_pane.pane_id;
-    const dialled: string[] = [];
+    /** The relays that the page has a line to now. */
+    const lines: string[] = [];
+    /** Until then the page reaches the regional one alone: where that is slow to answer it asks the other one as well, which may have the PC too. */
+    let isMoved = false;
 
     await withBrowserPage(browser, {
       viewport: { width: 1440, height: 900 },
@@ -62,8 +68,9 @@ await withLiveBrowser({ tempPrefix: "ovis-two-relays-", server: false }, async (
       url: encodeOffer({ ...offer, name: "Two relays PC" }, origin),
       beforeGoto: async (page, context) => {
         await context.routeWebSocket((url) => relays.has(url.origin) || url.origin === SEOUL_RELAY, (ws) => {
-          dialled.push(new URL(ws.url()).origin);
-          relayBrowserSocket(ws, () => local(ws.url()));
+          const { origin } = new URL(ws.url());
+          lines.push(origin);
+          relayBrowserSocket(ws, () => origin === SEOUL_RELAY || isMoved ? local(ws.url()) : "ws://127.0.0.1:1/", undefined, undefined, undefined, () => { const at = lines.indexOf(origin); if (at >= 0) lines.splice(at, 1); });
         });
         await context.addInitScript(() => localStorage.setItem("ovis:settings", JSON.stringify({ language: "en" })));
         page.on("pageerror", (error) => console.error("page error", error.stack));
@@ -91,11 +98,12 @@ await withLiveBrowser({ tempPrefix: "ovis-two-relays-", server: false }, async (
         await waitUntil(async () => (await text()).trim() !== "", "the terminal's prompt", 30_000);
         await type("through-the-regional-relay");
         await waitUntil(shows("through-the-regional-relay"), "what was typed through the regional relay", 30_000);
-        assert.deepEqual([...new Set(dialled)], [SEOUL_RELAY], "the page is on the regional relay alone");
+        await waitUntil(() => String(lines) === SEOUL_RELAY, "the page has a line to the regional relay and no other", 10_000);
         await page.evaluate(() => { document.documentElement.dataset["samePage"] = "yes"; });
 
         const regional = relays.get(SEOUL_RELAY)!;
         relays.delete(SEOUL_RELAY);
+        isMoved = true;
         await regional.stop();
         await waitUntil(() => onlineOn(GLOBAL_RELAY), "the PC on the global relay", 30_000);
         const pcBack = performance.now();

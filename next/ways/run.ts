@@ -2,6 +2,7 @@ import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { type Browser, chromium, type Page, webkit } from "playwright-core";
+import { lacksAway } from "./ahead.ts";
 import { waysOf } from "./all.ts";
 import { recorded, records } from "./record.ts";
 import { type ScriptedPc, serve } from "./server.ts";
@@ -41,6 +42,12 @@ async function firstLoad(): Promise<number> {
   const files = await sizes(/<(?:script|link rel="(?:stylesheet|modulepreload)")[^>]*(?:src|href)="([^"]+)"/g), words = Math.max(...await sizes(/<link rel="words"[^>]*href="([^"]+)"/g));
   return [...files, words].reduce((sum, size) => sum + size, gzipSync(page).length);
 }
+/** What a page that is opened without its PC would lack (ahead.ts). */
+async function lacks(): Promise<string[]> {
+  const assets = join(DIST, "next/assets"), names = [...new Bun.Glob("*").scanSync(assets)];
+  const files = new Map(await Promise.all(names.map(async (name) => [name, name.endsWith(".js") ? await Bun.file(join(assets, name)).text() : ""] as const)));
+  return lacksAway({ html: await Bun.file(join(DIST, "next/index.html")).text(), worker: await Bun.file(join(import.meta.dirname, "../client/sw.js")).text(), files });
+}
 const words = process.argv.slice(2), only = process.env["OVIS_WAYS_BROWSER"];
 if (!["chromium", "webkit", undefined].includes(only)) throw new Error("OVIS_WAYS_BROWSER is chromium, webkit, or both without it");
 const browsers = ([["chromium", chromium], ["webkit", webkit]] as const).filter(([name]) => (only ?? name) === name)
@@ -62,6 +69,8 @@ async function walk(browser: Browser, way: Ways[string]): Promise<void> {
     Object.defineProperty(navigator, "platform", { get: () => platform });
     Object.defineProperty(navigator, "maxTouchPoints", { get: () => touch });
   }, device);
+  // a browser writes down the first 250 of what a page loads and no more, and some ways see by that whether a part has come
+  await context.addInitScript("performance.setResourceTimingBufferSize(2_000)");
   await records(context);
   const faults: string[] = [];
   try {
@@ -106,5 +115,8 @@ await Promise.all(browsers.map(async ({ engine, type, queue }) => {
 const loads = await firstLoad();
 if (loads > FIRST_LOAD_MOST) failed += 1;
 console.log(`${loads > FIRST_LOAD_MOST ? "FAIL" : "ok  "} the first load is ${loads} bytes, at most ${FIRST_LOAD_MOST}`);
+const missing = await lacks();
+if (missing.length > 0) failed += 1;
+console.log(missing.length > 0 ? `FAIL without its PC a page lacks:\n${missing.map((line) => `  ${line}`).join("\n")}` : "ok   without its PC a page has all it needs");
 console.log(`${walked} walked, ${failed} failed, ${((performance.now() - began) / 1000).toFixed(1)} s`);
 process.exit(failed > 0 || walked === 0 ? 1 : 0);

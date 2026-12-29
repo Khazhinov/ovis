@@ -1,9 +1,11 @@
 import { Check, Copy, Laptop, LoaderCircle, Pencil, Plug, Plus, RefreshCw, Shield, Smartphone, Trash2, Unplug, UserRound, X } from "lucide-react";
 import { type FormEvent, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import qrcode from "qrcode-generator";
-import { stayOn, without } from "./alerts.ts";
+import { stayOn } from "./alerts.ts";
+import { without } from "./alerts-out.ts";
 import { copy } from "./copy.ts";
 import { drawn, go, removed } from "./go.ts";
+import { useStands } from "./later.ts";
 import { SMALL, TOOL, useNow } from "./parts.tsx";
 import type { PcView } from "./pc.ts";
 import { isAway, isOn, ownOf, pcOf } from "./pcs.ts";
@@ -16,9 +18,11 @@ import { dw } from "./settings-devices-words.ts";
 import { AlertBox, Badge, BTN, BTN_DANGER, BTN_PRIMARY, Card, Fold, formatBytes, formatCountdown, INPUT, pcApi, readError, Row, Sought, Toggle, Unreached } from "./settings-parts.tsx";
 import { hideOnly, onHidden, settings } from "./settings.ts";
 import { Sure } from "./sure.tsx";
-import { ACCOUNT, fetch, HOME, isReached, letOut } from "./way.ts";
+import { letOut } from "./let-out.ts";
+import { ACCOUNT, fetch, HOME, isReached } from "./way.ts";
 import { Window } from "./window.tsx";
-import { language, lasted, since, t } from "./words.ts";
+import { lasted, since } from "./times.ts";
+import { language, t } from "./words.ts";
 
 interface HealthAuth { required?: boolean; authenticated: boolean; via?: string; role?: "drive" | "watch"; bearer?: true; own_window?: true }
 interface BridgeHealth { auth?: HealthAuth; security?: { token_configured: boolean; pairing_gate: string; bind_scope?: string; observed_ingress?: string }; relay?: RelayStatus }
@@ -98,6 +102,8 @@ export function DevicesSettings({ pcs, watchOnly, ofAccount, load, children }: {
   /** Whether this device may do more than watch: as the PC has said since the page was opened, or the last time where it is off. */
   const [heard, setHeard] = useState<string | null>(null), isKnown = heard === own.address || (!own.brief && (own.connection === "off" || own.connection === "lost") && own.seen !== null);
   useEffect(() => { if (own.connection === "live") setHeard(own.address); }, [own.connection, own.address]);
+  // whoever may only watch is told nothing of the account, and where the PC is away nobody may be
+  useStands(ofAccount && (watchOnly || (own.connection !== "live" && own.connection !== "connecting")));
   const [devices, setDevices] = useState<PairedDevice[] | null>(null), [revokeAllLocal, setRevokeAllLocal] = useState(false);
   const [devError, setDevError] = useState<string | null>(null), [checking, setChecking] = useState(false), [pairedNote, setPairedNote] = useState<string | null>(null), [pairingSelf, setPairingSelf] = useState(false);
   const [renamingDev, setRenamingDev] = useState<Renaming | null>(() => typed);

@@ -18,7 +18,7 @@ await runOnOwnHerdr("the new screens over a relay", async () => {
   const { pagePolicy, shellContentSecurityPolicy } = await import("../packages/protocol/web-policy.ts"), policies = { page: shellContentSecurityPolicy(), render: pagePolicy(null).replace("base-uri 'none'", "base-uri about:") };
   const { relayServerTree } = await import("./relay-browser-bridge.ts"), { bounded, deferred, relayShellHarness } = await import("./relay-shell-qa-harness.ts");
   const { startFakePushService } = await import("../apps/host/services/notify/push.fake.ts"), { decodeOffer } = await import("../packages/mux/relay-offer.ts");
-  const h = await relayShellHarness(await relayServerTree(), { next: true });
+  const h = await relayShellHarness(await relayServerTree());
   const folder = mkdtempSync(join(tmpdir(), "ovis-relay-private-folder-"));
   /** What `context` opens past the relay, and each document that comes without the very policy it has to have. A socket to the relay is the harness's own, and no page tells of it. */
   const watch = (context: BrowserContext): { beside: string[]; bare: string[] } => {
@@ -90,6 +90,17 @@ await runOnOwnHerdr("the new screens over a relay", async () => {
       if (name.endsWith("within.pdf")) headers.set("content-type", !isShown ? "application/pdf" : name.startsWith("page") ? "text/html" : "image/svg+xml");
       if (isShown) harmful.push(name);
       return new Response(answer.body, { status: answer.status, headers });
+    };
+    // half an hour of silence in 14 MB, of which a device needs only what is played
+    const seconds = 1_800, rate = 8_000, wave = Buffer.alloc(44 + seconds * rate, 128), parts: { range: string | null; status: number }[] = [];
+    wave.write("RIFF", 0); wave.writeUInt32LE(wave.length - 8, 4); wave.write("WAVEfmt ", 8); wave.writeUInt32LE(16, 16); wave.writeUInt16LE(1, 20); wave.writeUInt16LE(1, 22);
+    wave.writeUInt32LE(rate, 24); wave.writeUInt32LE(rate, 28); wave.writeUInt16LE(1, 32); wave.writeUInt16LE(8, 34); wave.write("data", 36); wave.writeUInt32LE(wave.length - 44, 40);
+    writeFileSync(join(folder, "talk.wav"), wave);
+    const handleAll = requestLog.handle.bind(requestLog);
+    requestLog.handle = async (request, dispatch) => {
+      const answer = await handleAll(request, dispatch);
+      if (answer && new URL(request.url).searchParams.get("path")?.endsWith("talk.wav")) parts.push({ range: request.headers.get("range"), status: answer.status });
+      return answer;
     };
     const hears = (): void => { if (window !== window.top) return; const heard: unknown[] = []; Object.assign(window, { heard }); addEventListener("message", ({ data }) => { if (typeof data === "object" && data !== null && "harm" in data) heard.push(data.harm); }); };
     await context.addInitScript(hears);
@@ -170,6 +181,18 @@ await runOnOwnHerdr("the new screens over a relay", async () => {
         try { return (await asked(db.transaction("devices").objectStore("devices").get(id)) as { private_key: CryptoKey }).private_key.extractable; } finally { db.close(); }
       }, id), false, "the key of this device can be taken out of its store");
 
+      // a sound is begun and wound on without all before it, which takes a part of the file over the relay
+      await page.goto(`${at}/file/talk.wav`);
+      const sound = page.locator("audio");
+      await until("the sound never said how long it is", () => sound.evaluate((one) => (one as HTMLAudioElement).readyState >= 1 && (one as HTMLAudioElement).duration > 0));
+      assert.equal(Math.round(await sound.evaluate((one) => (one as HTMLAudioElement).duration)), seconds);
+      parts.length = 0;
+      const wound = await sound.evaluate((one, to) => new Promise<number>((done, fail) => { const sound = one as HTMLAudioElement; sound.onseeked = () => { done(sound.currentTime); }; sound.onerror = () => { fail(new Error(`the sound broke: ${sound.error?.message}`)); }; sound.currentTime = to; }), seconds - 60);
+      assert.equal(Math.round(wound), seconds - 60);
+      const far = parts.find(({ range }) => Number(/^bytes=(\d+)-/.exec(range ?? "")?.[1] ?? 0) > wave.length / 2);
+      assert.equal(far?.status, 206, `the PC was not asked for a part near the end: ${JSON.stringify(parts)}`);
+      console.log("A sound over the relay is wound on to its end by a part of the file.");
+
       await harms(page, "worker");
       assert.deepEqual([beside, bare], [[], []], "something of a harmful file went past the relay, or a page came without the policy");
       // a browser without a worker, as in the apps, gets a file in another way. One with a worker from before the new
@@ -200,7 +223,7 @@ await runOnOwnHerdr("the new screens over a relay", async () => {
       const before = bridge.sockets.length;
       await page.goto("about:blank");
       await page.goto(`${at}/terminal`);
-      // it ends on the page that lets a device in, and not on its way there. Its key went while the PC was open, so that page may know of no PC
+      // it ends on the page that lets a device in, and not on its way there
       await page.getByRole("heading", { name: "Connect your PC" }).or(page.getByRole("alert").getByText("That PC has removed this device.")).first().waitFor();
       assert.ok(!(await page.locator("body").innerText()).includes("Private Plans"), "a revoked device still sees the PC");
       // the pages of the two PCs below are looked at by themselves

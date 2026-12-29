@@ -1307,9 +1307,9 @@ export const BROWSER_WAYS: Ways = {
   } },
 
   "the last press on a web page is the person's until they say otherwise in the settings, of a PC that shows such a page": { ...PC, async walk({ page, pc, open }) {
-    const row = page.getByRole("switch", { name: "I press the last button myself" }), here = page.getByRole("switch", { name: "OpenCode · Run without asking" });
+    const row = page.getByRole("switch", { name: "I press the last button myself" }), here = page.getByRole("radiogroup", { name: "Agents on a web page" });
     pc.gone("question:q1");
-    await open("/settings/permissions");
+    await open("/settings/browser");
     await see(here);
     equal(await row.count(), 0);
     browses(pc);
@@ -1470,6 +1470,28 @@ export const BROWSER_WAYS: Ways = {
     mini.held = [{ id: "page1", url: "https://jobs.example.com/thanks", title: "Thank you" }];
     await page.locator(".agents").getByRole("link", { name: "결제 중복 막기" }).click();
     await see(row("Thank you"));
+  } },
+
+  "a web page beside a chat: a menu that somebody opens before the page has come stays open, and the address has the keyboard once that is closed": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    browses(pc);
+    const browser = pc.browser("pay"), opens = browser.open.bind(browser), late: (() => void)[] = [], menu = page.getByRole("menu"), has = (one: Locator): Promise<void> => until(() => one.evaluate((one) => one.contains(one.ownerDocument.activeElement)));
+    browser.open = (wire) => { late.push(() => opens(wire)); };
+    for (const goes of ["by Escape", "to its row"]) {
+      late.length = 0;
+      await open(PLACE);
+      await until(() => late.length > 0);
+      await page.getByRole("button", { name: "More", exact: true }).first().click();
+      await has(menu);
+      for (const one of late) one();
+      await see(page.getByText("No page is open here yet"));
+      // the address would have the keyboard some frames later
+      await page.evaluate("new Promise((done) => { let n = 0; const next = () => { if (++n > 15) done(); else requestAnimationFrame(next); }; next(); })");
+      await has(menu);
+      if (goes === "by Escape") await page.keyboard.press("Escape"); else await menu.getByRole("menuitem", { name: "Web page" }).click();
+      await gone(menu);
+      await has(address(page));
+    }
   } },
 
   "a web page beside a chat: a PC with an older Ovis says that it shows none, and a device that only watches keeps what it had": { ...PC, async walk({ page, pc, open }) {
