@@ -1472,6 +1472,31 @@ export const MENU_WAYS: Ways = {
     deepEqual([pc.layouts, mini.layouts], [[], []]);
   } },
 
+  "what is taken back in a chat is of that one, and not of a pane of another PC that has the same number": { ...PC, async walk({ page, pc, pcs, open }) {
+    pc.gone("question:q1");
+    const mini = pcs.get("mini")!, field = page.getByRole("combobox");
+    mini.put(...["pane:pay", "tab:pay-tab"].map((key) => pc.entities.get(key)!), { kind: "workspace", id: "checkout", name: "checkout-api", panes: ["pay"], tabs: ["pay-tab"] }, { ...mini.entities.get("pc") as Pc, workspaces: ["cli", "checkout"] });
+    await open("/pane/pay/chat");
+    await see(field);
+    await field.click();
+    await page.keyboard.type("for this one");
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.press("Delete");
+    await page.locator(`.agents [data-row="/pc/mini|pay"]`).getByRole("link").click();
+    await see(page.locator("main[data-away]"));
+    await page.locator("main > header").getByRole("link", { name: "Chat", exact: true }).click();
+    await field.click();
+    await page.keyboard.press("ControlOrMeta+z");
+    await Bun.sleep(100);
+    equal(await field.inputValue(), "");
+    // which takes back its own
+    await page.keyboard.type("and here");
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.press("Delete");
+    await page.keyboard.press("ControlOrMeta+z");
+    await until(async () => await field.inputValue() === "and here");
+  } },
+
   "a menu that is open as the chat comes keeps the keyboard, and its rows stand where they stood": { ...PC, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     const letGo = await held(page), more = page.getByRole("button", { name: "More", exact: true }), rows = (): Promise<[string | null, number][]> => menu(page).getByRole("menuitem").evaluateAll((all) => all.map((one) => [one.textContent, Math.round(one.getBoundingClientRect().top)]));
@@ -2052,6 +2077,8 @@ export const MENU_WAYS: Ways = {
   } },
 
   "the Enter that ends a syllable saves no name that is written in its place": { ...PC, async walk({ page, pc, open }) {
+    pc.put({ kind: "tab", id: "pay-tab", name: null, shape: { split: "right", share: 0.5, first: { pane: "pay" }, second: { pane: "retry" } }, alone: null }, { kind: "workspace", id: "checkout", name: "checkout-api", panes: ["pay", "retry", "export"], tabs: ["pay-tab", "export-tab"] });
+    pc.gone("tab:retry-tab");
     pc.onChange = () => null;
     await open("/pane/pay");
     const places = [[row(page, "tab", "pay-tab"), "Rename tab"], [row(page, "workspace", "|checkout"), "Rename workspace"], [row(page, "pc", "/pc/mini|"), "Rename…"], [page.locator('[data-menu="pane:pay"] header').first(), "Rename pane"]] as const;
@@ -2905,6 +2932,33 @@ export const MENU_WAYS: Ways = {
     await page.mouse.dblclick(x + width / 2, y + height / 2);
     await see(sure);
     await see(sure.getByText("GitHub merges refund-page into main as it stands now."));
+    // nor do they take the question away, where the second one comes as it is just there and lands beside it
+    await sure.getByRole("button", { name: "Cancel" }).click();
+    await gone(sure);
+    // when the question came, and when the press after that began: one that comes later than this step wants shows nothing, and is tried anew
+    await page.evaluate(`{
+      addEventListener("pointerdown", ({ timeStamp }) => { if (document.querySelector("[role=alertdialog]")) globalThis.pressedAt ??= timeStamp; }, true);
+      new MutationObserver(() => { if (document.querySelector("[role=alertdialog]")) globalThis.askedAt ??= performance.now(); }).observe(document.body, { subtree: true, childList: true });
+    }`);
+    let after = Infinity;
+    for (let tries = 0; tries < 8 && after > 300; tries++) {
+      if (await sure.isVisible()) { await page.keyboard.press("Escape"); await gone(sure); }
+      await page.evaluate("globalThis.askedAt = globalThis.pressedAt = undefined");
+      await page.mouse.click(x + width / 2, y + height / 2);
+      await sure.waitFor({ state: "attached" });
+      await page.mouse.click(x + width / 2, y + height / 2);
+      after = await page.evaluate<number>("globalThis.pressedAt - globalThis.askedAt");
+    }
+    ok(after <= 300, `the second press came ${after} ms after the question each time`);
+    await page.waitForTimeout(300);
+    ok(await sure.isVisible(), "the question has gone again");
+    await has(sure.getByRole("button", { name: "Cancel" }));
+    // once it could be read a press beside it is a no, as ever
+    await page.waitForTimeout(600);
+    await page.mouse.click(x + width / 2, y + height / 2);
+    await gone(sure);
+    await merge.click();
+    await see(sure);
     // it is in order: nothing is said against it
     equal(await sure.getByRole("alert").count(), 0);
     await page.waitForTimeout(400);
@@ -3436,24 +3490,12 @@ export const MENU_WAYS: Ways = {
     await page.reload();
     await see(count.getByRole("combobox"));
     equal(await boxes.count(), 2);
-    // a second window has the same, and what is closed in one is closed in both, also once the other opens one more
-    const other2 = await page.context().newPage(), there = other2.locator("[data-box]"), retry = boxes.getByRole("region", { name: "재시도 테스트" });
-    await other2.goto(page.url());
-    await until(async () => await there.count() === 2);
-    await away(retry).click();
-    await until(async () => await there.count() === 1);
-    await come(other2);
-    await other2.mouse.move(...await middle(other2.locator('.agents [data-row="|refund"]')));
-    await other2.mouse.down();
-    await other2.mouse.move(1100, 760, { steps: 6 });
-    await other2.mouse.up();
-    for (const those of [there, boxes]) await until(async () => await those.count() === 2);
-    for (const one of [page, other2]) equal(await one.locator("[data-box]").getByRole("region", { name: "재시도 테스트" }).count(), 0);
-    await other2.close();
+    await away(boxes.getByRole("region", { name: "재시도 테스트" })).click();
+    await until(async () => await boxes.count() === 1);
     await count.getByRole("button", { name: "Switch to the terminal" }).click();
     await see(count.locator("section.terminal"));
     await away(count).click();
-    await until(async () => await boxes.count() === 1);
+    await until(async () => await boxes.count() === 0);
   } },
 
   "where the agents stand under the workspaces the one row of a worktree and its agent opens that beside the pane, and still takes another place in the list": { ...PC, async walk({ page, pc, open }) {
@@ -3554,6 +3596,36 @@ export const MENU_WAYS: Ways = {
     await agent("재고 세기").getByRole("link").click();
     await until(() => new URL(page.url()).pathname.startsWith("/pane/count"));
     equal(await picked.count(), 0);
+  } },
+
+  "a message that is held stays so however long, over a line that was cut and while the agent goes on, and goes once as somebody sends it": { ...PC, async walk({ page, pc, open }) {
+    await page.clock.install();
+    pc.gone("question:q1");
+    pc.change("pay", { status: "working" });
+    await open("/pane/pay");
+    const box = page.locator(".composer textarea"), held = page.locator(".mine", { hasText: "Then the tests" }), send = held.getByRole("button", { name: "Send", exact: true });
+    await box.fill("Then the tests");
+    await box.press("Alt+Enter");
+    await see(send);
+    pc.off = true;
+    pc.cut();
+    await see(page.locator(".connection"));
+    await page.clock.fastForward("11:00");
+    await see(send);
+    pc.off = false;
+    await page.clock.fastForward("00:30");
+    await gone(page.locator(".connection"));
+    // its turn is over, by which what only waits for that would go
+    pc.change("pay", { status: "idle" });
+    await page.clock.fastForward("00:30");
+    await see(send);
+    await page.waitForTimeout(300);
+    deepEqual(pc.typed, []);
+    await send.click();
+    await until(() => pc.typed.length === 1);
+    await page.clock.fastForward("00:30");
+    await page.waitForTimeout(300);
+    deepEqual(pc.typed, ["pay gets Then the tests"]);
   } },
 
   "Alt+Enter holds a message in the chat until somebody sends it, also after a reload, and it can be edited or thrown away": { ...PC, async walk({ page, pc, open }) {

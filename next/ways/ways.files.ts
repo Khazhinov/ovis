@@ -1,8 +1,9 @@
-import { deepEqual, equal, ok } from "node:assert/strict";
+import { deepEqual, equal, match, ok } from "node:assert/strict";
 import type { Locator, Page } from "playwright-core";
 import type { Way } from "./run.ts";
 import type { Pane, Workspace } from "../protocol/v1.ts";
 import { talk } from "./shop.ts";
+import { held } from "./ways.menus.ts";
 import { gone, see, until, type Ways } from "./ways.ts";
 
 /** What a person does with one file: reads a long one, goes to a heading in it, takes a picture along. */
@@ -193,6 +194,98 @@ export const FILE_WAYS: Ways = {
     await page.getByRole("link", { name: "the next one" }).click();
     await until(() => path().startsWith(`/file/${SHOP}/docs/b.md`));
   } },
+  "a folder that is asked for before what draws it is here has its room at once, and on the whole page nobody waits for that": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const comes = await held(page, /\/assets\/boxes-[^/]+\.js$/), files = page.getByRole("link", { name: "Files", exact: true }), path = (): string => decodeURIComponent(new URL(page.url()).pathname);
+    const large = (is: boolean): Promise<void> => page.evaluate((is) => { localStorage.setItem("ovis:file-open", is ? '"popup"' : '"split"'); }, is), wide = async (of = "pay"): Promise<number> => (await page.locator(`[data-pane="${of}"]`).boundingBox())!.width;
+    await open("/pane/pay/chat");
+    const whole = await wide();
+    await large(true);
+    await files.click();
+    await until(() => path() === `/file/${SHOP}`);
+    await page.goBack();
+    await see(files);
+    equal(await wide(), whole);
+    // what changed is no file, and comes beside its pane whatever was chosen
+    await page.locator("main > header").getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("menuitem", { name: /^Changed files/ }).click();
+    await until(async () => await wide() < whole * .6);
+    ok(path().startsWith("/pane/pay"), path());
+    // another workspace has none of it
+    await page.evaluate(() => { history.pushState(null, "", "/pane/count"); dispatchEvent(new PopStateEvent("popstate")); });
+    await until(async () => await page.locator('[data-pane="count"]').count() === 1 && await wide("count") === whole);
+    await page.goBack();
+    await until(async () => await page.locator('[data-pane="pay"]').count() === 1 && await wide() < whole * .6);
+    // where it goes was chosen as it was pressed
+    await large(false);
+    await files.click();
+    await large(true);
+    await comes();
+    const box = page.locator("[data-box]:not([hidden])");
+    await see(box.getByRole("searchbox", { name: "Find a file by its name" }));
+    // and so it stays there from one folder to the next
+    await box.getByRole("link", { name: "Folder above" }).click();
+    await see(box.locator("header").getByText("me", { exact: true }));
+    ok(path().startsWith("/pane/pay"), path());
+    await box.getByRole("button", { name: "Close", exact: true }).click();
+    await see(box.locator("header").getByText("Changed files 3"));
+    await box.getByRole("button", { name: "Close", exact: true }).click();
+    await until(async () => await wide() === whole);
+    await files.click();
+    await until(() => path() === `/file/${SHOP}`);
+  } },
+  "a folder has its address say that what draws it does not come, for who still waits for it, and opens beside its pane once it does": { ...PC, noise: /boxes-|Failed to (?:load|fetch)|did not come/, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.lacks = /\/boxes-/;
+    const comes = await held(page, /\/assets\/boxes-[^/]+\.js$/), files = page.getByRole("link", { name: "Files", exact: true }), failed = page.waitForResponse((answer) => /\/boxes-/.test(answer.url()) && !answer.ok()), path = (): string => new URL(page.url()).pathname;
+    await open("/pane/pay/chat");
+    await files.click();
+    await page.locator("[data-tab]").filter({ hasText: "내보내기 버튼" }).getByRole("link").click();
+    await until(() => path().startsWith("/pane/export"));
+    await comes();
+    await failed;
+    await Bun.sleep(300);
+    match(path(), /^\/pane\/export(?:\/(?:chat|terminal))?$/);
+    await files.click();
+    await see(page.getByText("This part of Ovis did not load."));
+    match(path(), /^\/pane\/export\/file\//);
+    pc.lacks = null;
+    // the page asks for it again by itself too, and may have it before that is pressed
+    await page.getByRole("button", { name: "Try again" }).click({ timeout: 1_000 }).catch(() => {});
+    await see(page.locator("[data-box]").getByRole("searchbox", { name: "Find a file by its name" }));
+    match(path(), /^\/pane\/export(?:\/(?:chat|terminal))?$/);
+  } },
+  "of two things that were pressed before what draws them fails to come, the address is that of the later one": { ...PC, noise: /boxes-|Failed to (?:load|fetch)|did not come/, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.lacks = /\/boxes-/;
+    pc.files.set(`${SHOP}/docs/a.md`, "# Guide");
+    pc.chats.set("pay", talk({ type: "text", text: "See [the guide](docs/a.md)." }));
+    const comes = await held(page, /\/assets\/boxes-[^/]+\.js$/);
+    await open("/pane/pay/chat");
+    await page.getByRole("log").getByRole("link", { name: "the guide" }).click();
+    await page.getByRole("link", { name: "Files", exact: true }).click();
+    await comes();
+    await see(page.getByText("This part of Ovis did not load."));
+    match(new URL(page.url()).pathname, /^\/pane\/pay\/file\/(?!.*a\.md)/);
+  } },
+  "whoever writes in a file goes on, wherever a link leads in it": { ...PC, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.files.set(`${SHOP}/docs/a.md`, "# Guide\n\nOne\n\nTwo").set(`${SHOP}/docs/b.md`, "# Second");
+    pc.chats.set("pay", talk({ type: "text", text: "See [the guide](docs/a.md), [its end](docs/a.md#L5) and [the other](docs/b.md)." }));
+    await open("/pane/pay/chat");
+    const box = page.locator("[data-box]:not([hidden])"), field = box.getByRole("textbox", { name: "a.md" }), press = (name: string): Promise<void> => page.getByRole("log").getByRole("link", { name }).click();
+    await press("the guide");
+    await box.getByRole("button", { name: "Edit", exact: true }).click();
+    await field.fill("half a thought");
+    await field.evaluate((field) => { (field as unknown as Element).setAttribute("data-mine", ""); });
+    await press("the other");
+    await see(box.getByRole("heading", { name: "Second" }));
+    await press("its end");
+    // the very same, with its cursor and what can be undone
+    await see(box.locator("[data-mine]"));
+    equal(await field.inputValue(), "half a thought");
+    equal(await page.locator("[data-box]").count(), 2);
+  } },
   "what was closed last opens again by its key, and from the menu of the files": { size: { width: 1280, height: 800 }, async walk({ page, pc, open }) {
     pc.files.set(`${SHOP}/docs/a.md`, "# Guide");
     await page.addInitScript(`localStorage.setItem("ovis:settings", JSON.stringify({ shortcutOverrides: { "reopen-panel": "ctrl+alt+r" } }))`);
@@ -255,6 +348,35 @@ export const FILE_WAYS: Ways = {
     await menu.click();
     await page.getByRole("menuitem", { name: "Part 2", exact: true }).click();
     await until(async () => (await page.getByRole("heading", { name: "Part 2", exact: true }).boundingBox())!.y < 100);
+  } },
+  "a file of 120,000 lines never holds the page for a second, and is copied whole also where the browser gives no clipboard": { size: { width: 1280, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    const path = `${SHOP}/long.log`, text = `${Array.from({ length: 120_000 }, (_, i) => `line ${i + 1}`).join("\n")}\n`;
+    pc.files.set(path, text);
+    await page.addInitScript(`{
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: () => Promise.reject(new Error("refused")), write: () => Promise.reject(new Error("refused")) } });
+      const { setData } = DataTransfer.prototype;
+      DataTransfer.prototype.setData = function (type, text) { if (type === "text/plain") globalThis.copied = text; return setData.call(this, type, text); };
+      let last = performance.now(); globalThis.longest = 0;
+      const beat = () => { const now = performance.now(); longest = Math.max(longest, now - last); last = now; requestAnimationFrame(beat); };
+      requestAnimationFrame(beat);
+    }`);
+    await open(`/pane/pay/file/${encodeURIComponent(path)}`);
+    const lines = page.locator("pre.lines");
+    await see(lines.locator("[data-n='1']"));
+    await page.evaluate("longest = 0");
+    for (const part of [0.25, 0.5, 0.75, 1]) {
+      await lines.evaluate((box, part) => { box.scrollTop = (box.scrollHeight - box.clientHeight) * part; }, part);
+      await page.waitForTimeout(250);
+    }
+    await until(() => lines.evaluate((box) => { const last = box.querySelector("[data-n='120000']"); return last !== null && last.getBoundingClientRect().top < box.getBoundingClientRect().bottom; }));
+    await page.getByRole("button", { name: "More" }).last().click();
+    await page.getByRole("menuitem", { name: "Copy all of it", exact: true }).click();
+    await until(async () => await page.evaluate("globalThis.copied?.length ?? 0") !== 0);
+    ok(await page.evaluate<string>("copied") === text, "something else was copied");
+    await see(page.getByText("Copied").first());
+    await page.waitForTimeout(100);
+    const longest = await page.evaluate<number>("longest");
+    ok(longest < 1_000, `the page stood still for ${Math.round(longest)} ms`);
   } },
   "the files of a folder are gone through by the keys of a tree": { size: { width: 1280, height: 800 }, async walk({ page, pc, open }) {
     pc.files.set(`${SHOP}/tree/deep/b.ts`, "b"); pc.files.set(`${SHOP}/tree/zz.ts`, "z");

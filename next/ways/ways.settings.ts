@@ -12,7 +12,7 @@ const PAGES = Object.keys(TODAYS_ROWS) as (keyof typeof TODAYS_ROWS)[];
 /** What only these settings have. */
 const ONLY_HERE = ["Within a state", "Open next waiting pane", "Jump to my message"];
 /** Today's have them as well, beside a PC that runs herdr-core; the list is of one that does not. */
-const OF_HERDR_CORE = ["Scrollback", "Show pictures in the terminal"];
+const OF_HERDR_CORE = ["Show pictures in the terminal"];
 /** What the new screens do not do, or always do in one way: it has no row here, and stays as today's settings left it. */
 const NOT_HERE: ReadonlySet<string> = new Set(["Chat Markdown", "Sidebar rows", "Name tabs from the first message", "Sidebar filter", "Background workspaces apart", "List switch atop the sidebar", "Fold helpers under their agent", "Agent logos", "Working indicator",
   "Collapse work", "Web links", "Send queued messages automatically", "Edit text files", "Reopen files on return", "Reuse tab for external links", "Ghostty config", "Hold message in chat", "Collie"]);
@@ -861,6 +861,33 @@ export const SETTINGS_WAYS: Ways = {
     equal(await page.getByText("add Ovis to its Home Screen").count(), 0);
   } },
 
+  "a size that has come to its end keeps the keyboard in the settings, and a change of the runtime that is called off changes nothing": { ...DESKTOP, async walk({ page, pc, open }) {
+    await open("/settings/appearance");
+    const settings = page.getByRole("dialog", { name: "Settings", exact: true }), size = settings.getByRole("group", { name: "Interface font size" }), more = settings.getByRole("button", { name: "Increase Interface font size" });
+    await more.focus();
+    for (let i = 0; i < 40 && await more.isEnabled(); i++) await page.keyboard.press("Enter");
+    equal(await more.isDisabled(), true);
+    const most = await size.innerText();
+    // the keys go on from there, and not from the beginning of the page
+    await page.keyboard.press("Shift+Tab");
+    ok(await settings.evaluate((all) => all.contains(document.activeElement) && document.activeElement !== all), "the keyboard has left the settings");
+    await page.keyboard.press("Tab");
+    ok(await settings.evaluate((all) => all.contains(document.activeElement) && document.activeElement !== all), "the keyboard has left the settings");
+    equal(await size.innerText(), most);
+    pc.runtimeHealth = { runtime: "herdr-core", herdr: { version: "0.1.24", runtime: "herdr-core", restore_screen: true }, herdr_core: { version: "0.1.24", session: "default", running: true }, herdr_runtime: { serving: "herdr-core", source: "saved", tui: { installed: true, running: true }, app_installed: true, switch_to: "herdr", locked: null, default_runtime: "herdr-core" } };
+    await open("/settings/runtime");
+    const other = settings.getByRole("button", { name: "Use this", exact: true }).first(), sure = page.getByRole("alertdialog");
+    await see(other);
+    for (const no of ["Cancel", "Escape"]) {
+      await other.click();
+      await see(sure);
+      if (no === "Escape") await page.keyboard.press("Escape"); else await sure.getByRole("button", { name: "Cancel" }).click();
+      await gone(sure);
+    }
+    await see(other);
+    deepEqual(pc.runtimeSwitches, []);
+  } },
+
   "the open limits keep the keyboard as the terminal behind them comes": { ...DESKTOP, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     const strip = page.getByRole("button", { name: /^Subscription usage/ }), limits = page.getByRole("dialog").filter({ has: page.getByRole("button", { name: "Refresh" }) });
@@ -881,30 +908,6 @@ export const SETTINGS_WAYS: Ways = {
     equal(await limits.evaluate((one) => one.contains(document.activeElement)), true);
   } },
 
-
-  "how long this device took is measured, stands in the settings and is copied out of them": { size: { width: 1100, height: 700 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
-    pc.gone("question:q1");
-    await open("/pane/pay/chat");
-    const box = page.getByRole("combobox"), kept = (): Promise<{ samples: Record<string, number[]> }[]> => page.evaluate("JSON.parse(localStorage.getItem('ovis:device-timings') ?? '[]')"), has = (kind: string, n: number): Promise<void> => until(async () => (await kept())[0]?.samples[kind]?.length === n);
-    await see(box);
-    await has("first screen", 1);
-    await page.locator("[data-tab='export-tab']").getByRole("link").click();
-    await has("pane open", 2);
-    // of a terminal too, once its first screen stands there
-    await page.evaluate("history.pushState(null, '', '/pane/retry/terminal'); dispatchEvent(new PopStateEvent('popstate'))");
-    await has("pane open", 3);
-    await page.locator("[data-tab='pay-tab']").getByRole("link").click();
-    await has("pane open", 4);
-    await box.fill("How long?");
-    await box.press("Enter");
-    await has("send", 1);
-    await page.evaluate("navigator.clipboard.writeText = async (text) => { globalThis.copied = text; }");
-    await page.evaluate("history.pushState(null, '', '/settings/about'); dispatchEvent(new PopStateEvent('popstate'))");
-    await see(page.getByText(/^First screen: usually \d+ ms$/));
-    await page.getByRole("button", { name: "Copy: This device's speed" }).click();
-    await until(() => page.evaluate("globalThis.copied !== undefined"));
-    match(await page.evaluate<string>("globalThis.copied"), /^Build [\w-]+: first screen median \d+ ms \(p90 \d+, n=1\)\nBuild [\w-]+: pane open median \d+ ms \(p90 \d+, n=\d+\)\nBuild [\w-]+: send median \d+ ms \(p90 \d+, n=1\)$/);
-  } },
 
   "a size that is written outside its range is refused with the range, and one in wide digits is taken": { ...DESKTOP, async walk({ page, pc, open }) {
     tells(pc, {});

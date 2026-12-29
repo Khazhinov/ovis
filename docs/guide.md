@@ -6,8 +6,9 @@ Install, connect and use Ovis on your desktop and phone.
 
 ## The new screens in 0.6
 
-Open the same PC address, bookmark or home screen icon as before. A new install starts with
-**New work** and **Install an agent** in the list. On a PC you can also choose **Connect your phone**:
+Open the same PC address, bookmark or home screen icon as before. Where nothing is open the
+place beside the list is empty: **+** over the list opens a terminal. Agents are installed in
+**Settings → Agents**. On a PC, **Connect your phone** in **Settings → PCs & devices** leads a phone here:
 it shows a QR code where this PC has an address that a phone can open or its relay is on (in a
 browser on another device that is not paired yet, choose **Get a pairing code** first). Where it has
 neither, it offers to [turn on the Ovis relay](#through-the-ovis-relay), and **Use Tailscale or Wi-Fi
@@ -104,7 +105,7 @@ You need herdr 0.9.3+, running, and Bun 1.5+, and for attached terminals the Rus
 
 **2. Open it** at **http://127.0.0.1:7317**. The installed app belongs to that exact address: `localhost:7317` is another address to the browser. Every workspace of your herdr session is a row in the sidebar, as in herdr's own; its tabs are a strip over the pane area, and the active tab shows all its split panes together. Start an agent with **New workspace**, or add a tab with **New tab** (the strip's `+` or a tab's right-click menu). Right-click a tab, a pane or an agent's row for its actions (rename, move, split, zoom, swap, **Bring pane here…**, close); on a phone, the selected tab's **⋯** has them. Drag a tab to reorder it, and drag the line between two panes to resize them. A tab's menu also has **Pin tab**, which keeps the tab first in the strip as its icon and status alone on every device of this server, and **Close other tabs** and **Close tabs to the right**, which ask first, close only the tabs that were there when the menu opened, and leave pinned tabs and tabs holding a locked agent open. Closing a pinned tab asks first too. Each pane keeps its own Chat/Terminal view and unsent draft.
 
-To see something beside the open tab, drag its name onto the pane area: an **Agents** row, a worktree, a workspace or a tab, also of another PC. A light shows the side it goes to: left, right, above or below. In the middle of one that is shown already it takes that one's place, and the arrow in its title leads back. Up to three are shown around a tab. Each stays where it is in herdr, and only this browser shows it there: drag its title to another side, drag the lines between them to resize them, and **Take away** ends nothing. On a tablet, rest a finger on a name in the list first. An agent's menu has **Open beside** for the same.
+To see something beside the open tab, drag its name onto the pane area: an **Agents** row, a worktree, a workspace or a tab, also of another PC. A light shows the side it goes to: left, right, above or below. In the middle of one that is shown already it takes that one's place, and the arrow in its title leads back. Up to three are shown around a tab. They stay there whichever tab you open, until you choose **Take away**, which ends nothing. Each stays where it is in herdr, and only this browser window shows it there: drag its title to another side, and drag the lines between them to resize them. Press in one, or click its title, to work in it: its title is lit then, **Chat** and **Terminal** at the top turn that one, and the next name you press in the list, or the key for the next agent, comes to its place instead of opening its own tab. On a tablet, rest a finger on a name in the list first to drag it. An agent's menu has **Open beside** for the same.
 
 To close several agents at once, Cmd-click (Ctrl-click off a Mac) or Shift-click their rows in the
 **Agents** list, then right-click one of them and choose **Close N agents**: it asks once, saying
@@ -261,7 +262,7 @@ Codex's `update_plan`) and its done count (`2/5`). A turn that ends while such w
 | **Follow every agent** | Live Working / Needs you / Done / Ready / Background status for all panes, and alerts when an agent needs input, finishes, stops on an error or its terminal ends. A plain shell that ends alerts nobody. |
 | **Open what agents make** | A file path in an answer opens in a viewer (images, video, audio, PDF, text), or find it under **Files**, which the pane's folder button opens, and download it to your phone. A link with `:line` or `#L12` opens at that line. |
 | **Edit a text file** | A UTF-8 text file below the pane's folder, up to 1 MB, has a pencil, **Edit**, in its header. **Save** writes nothing over a file that changed on the PC since you opened it: it asks which one shall stay. Only a device that drives the PC can edit, never a file outside the pane's folder or in `.git`. |
-| **Keep files open** | The files you open stand beside the pane as tabs, up to eight, and **Keep it here** pins one. **Reopen what was closed last** brings one back. |
+| **Keep files open** | The files you open stand beside the pane as tabs, up to eight, and **Keep it here** pins one. **Reopen what was closed last** brings one back. A page there that takes the keyboard while you type gives it back at once; only while your mouse rests over a site you work on, and you have pressed no key for a moment, does it keep it, as if you had clicked in it. |
 | **See what changed** | **Files → Changes** lists what changed in the pane's git repository (the **Working tree**, what is **Staged**, two **Commits**, or the **Branch** against another one) with each file's diff, **One below the other** or **Side by side**. |
 | **Manage sessions** | Start an agent in a folder you type or pick with **Browse**, add a tab (as herdr's prefix+c), rename and reorder workspaces (drag a row; Alt+Up/Down on a focused one). |
 | **Start agents again after a restart** | A restart of the PC, herdr or herdr-core ends every agent. Ovis then says how many it stopped, with **Restore all**, **Choose…** and **Not now**. A restore starts the same agent new in its own pane and folder. It never reopens a conversation by itself: pick one with **Earlier sessions…**. |
@@ -299,6 +300,31 @@ Where Claude Code has not read a follow-up yet, **Read now** under it has the ag
 With an empty input box, press **Stop** to stop the agent. With a draft, press **Escape**.
 
 See [Control an agent in an Ovis pane](sdk-sessions.md) for the SDK, CLI and MCP commands.
+
+### An agent in your own Chrome
+
+In the new screens an agent can work in your own Chrome, with the sites you are signed in to. That Chrome
+is on this PC, or on another computer that this PC reaches over SSH without a password. Each of them has to
+be a Mac or run Linux.
+
+1. Open **Settings → Browser → My Chrome**, press **Connect** and choose the computer. Ovis puts nothing on it.
+2. The Chrome there shows its store: add **Playwright Extension**, by Microsoft. Choose no tab in the window
+   that opens next, and press **Allow** in it.
+3. Tell an agent to do something "in my Chrome", and answer **Yes**. Ovis asks once for each conversation, or
+   once for each turn where it cannot tell the agent's conversations apart. After a restart of Ovis it asks
+   once more.
+
+The agent gets only the tabs that Ovis opened for it, in a window of their own: no other tab, no cookies, no
+files, and nothing but sites of the internet. What it does there is done as you: what a site lets you do without
+asking again, it lets the agent do. **Take over** gives you the page, and the agent sees nothing of it until you
+press **Give back**. In the settings, **Take back** ends it for one conversation and **Disconnect** for all of
+them.
+
+An agent runs as you on its PC, so all this is a rule that Ovis keeps, not a lock: a program that runs there as you
+could get at that Chrome without Ovis, on the same PC or over the same SSH.
+
+Sign in to a site in that Chrome yourself before an agent works there. A password manager that opens its menu
+beside a field makes Chrome let go of the tab, and the page ends in Ovis.
 
 ## Subscription usage
 

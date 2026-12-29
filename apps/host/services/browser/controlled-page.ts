@@ -115,6 +115,9 @@ export interface ControlledPage extends PageWindow {
   view(view: PageView | null): Promise<void>;
 }
 
+/** Why nobody may work any more in a page of the person's own Chrome (own-gate.ts): something came there that is `near` that and no site of the internet, or Chrome `warned` of its site. */
+export type Barred = "near" | "warned";
+
 export interface PageEvents {
   /** each frame the browser draws of the one in front, the address that this had then and the `document` it is of, or null while it has drawn none yet */
   readonly onFrame: (frame: ControlFrame | null, at?: string, document?: string) => void;
@@ -122,8 +125,8 @@ export interface PageEvents {
   readonly onChange?: (() => void) | undefined;
   /** The page opened a window. Whoever is to see it begin has it wait for that at once (waitsFor). */
   readonly onWindow?: ((window: PageWindow) => void) | undefined;
-  /** The page or its browser ended without being closed. `strayed`: it had come where none may be (own-gate.ts). */
-  readonly onExit: (strayed?: boolean) => void;
+  /** The page or its browser ended without being closed. */
+  readonly onExit: (barred?: Barred) => void;
 }
 
 export interface PageOptions {
@@ -137,7 +140,7 @@ const LOAD_WAIT_MS = 30_000;
 /**
  * How long the acknowledgement of a frame is held back. Chrome sends FRAMES_AHEAD frames that wait for theirs and drops
  * what it draws meanwhile: at 100 ms three came at once and then none for a tenth of a second, 22 a second, and a page
- * that moved was seen to jerk. So it is shown at about 45 a second, and a film of 30 whole. A letter in a terminal beside
+ * that moved was seen to jerk. So it is shown at up to 45 a second, on a Mac at some 20 to 25. A letter in a terminal beside
  * it comes as fast as beside a page that rests; at Chrome's own rate (up to 60) it once took twice as long.
  */
 const FRAME_GAP_MS = 33;
@@ -737,7 +740,7 @@ export async function openTab(browser: Browser, { onFrame, onChange, onWindow, o
   const offs: (() => void)[] = [];
   const pages = new Map<string, Driven>(), known = new Set<string>();
   let closed = false;
-  const exit = (strayed?: boolean): void => { if (!closed) onExit(strayed); };
+  const exit = (barred?: Barred): void => { if (!closed) onExit(barred); };
   const teardown = (): void => {
     if (closed) return;
     closed = true;
@@ -800,18 +803,19 @@ export async function openTab(browser: Browser, { onFrame, onChange, onWindow, o
       onChange?.();
     };
     /** A window is closed: by itself, by whoever has the page, or as it crashed. */
-    const goes = ({ targetId, strayed }: { targetId: string; strayed?: boolean }): void => {
+    const goes = ({ targetId, barred }: { targetId: string; barred?: Barred }): void => {
       const window = pages.get(targetId);
       if (window === undefined) return;
       // there is no page left to drive
-      if (window === main) return exit(strayed);
+      if (window === main) return exit(barred);
       pages.delete(targetId);
       void window.ends();
+      if (barred) notes.tells({ kind: barred });
       // what it opened last may still come
       setTimeout(() => known.delete(targetId), ASKED_MS);
       turns();
     };
-    const ended = (params: Record<string, unknown>): void => goes(params as { targetId: string; strayed?: boolean });
+    const ended = (params: Record<string, unknown>): void => goes(params as { targetId: string; barred?: Barred });
     offs.push(cdp.on("Target.targetDestroyed", ended), cdp.on("Target.targetCrashed", ended));
     browser.tabs.add(tab);
     offs.push(() => browser.tabs.delete(tab));

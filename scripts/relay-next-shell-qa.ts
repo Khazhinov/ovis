@@ -28,6 +28,9 @@ await runOnOwnHerdr("the new screens over a relay", async () => {
     context.on("request", (request) => { if (/^https?:/.test(request.url()) && new URL(request.url()).origin !== h.origin) beside.push(request.url()); });
     context.on("response", (response) => { if (response.request().resourceType() !== "document" || !response.url().startsWith(h.origin)) return;
       const { pathname } = new URL(response.url()), is = response.headers()["content-security-policy"] ?? "";
+      // a real PDF goes to the browser's own viewer: of what the worker gave it only who may frame it is told here, and then the viewer's own document, by no worker and with no header.
+      // That the host of the shell was not asked for it, and what came with it, is looked at where it is opened
+      if (/^\/s\/[^/]+\/~\//.test(pathname) && response.url().includes("plan.pdf") && (response.fromServiceWorker() ? is === "frame-ancestors 'self'" : Object.keys(response.headers()).length === 0)) return;
       // a file of a PC has the worker's own
       if (/^\/s\/[^/]+\/~\//.test(pathname) ? !is.includes("default-src 'none'; script-src 'none'; ") : is !== (/(?:~render|\/render)$/.test(pathname) ? policies.render : policies.page)) bare.push(`${response.url()}: ${is || "none"}`);
     });
@@ -84,7 +87,8 @@ await runOnOwnHerdr("the new screens over a relay", async () => {
       const answer = await handle(request, dispatch), { searchParams } = new URL(request.url), name = basename(searchParams.get("path") ?? ""), isShown = searchParams.has("v");
       if (!answer?.ok || !/^(?:page|drawing)/.test(name)) return answer;
       const headers = new Headers(answer.headers);
-      headers.delete("content-security-policy");
+      // and says of a page that nearly all is allowed there, of a drawing nothing
+      if (name.startsWith("page")) headers.set("content-security-policy", "frame-ancestors 'self'"); else headers.delete("content-security-policy");
       headers.delete("x-content-type-options");
       // it is a PDF as somebody opens it, and something else for the frame that is to show it
       if (name.endsWith("within.pdf")) headers.set("content-type", !isShown ? "application/pdf" : name.startsWith("page") ? "text/html" : "image/svg+xml");
@@ -96,12 +100,21 @@ await runOnOwnHerdr("the new screens over a relay", async () => {
     wave.write("RIFF", 0); wave.writeUInt32LE(wave.length - 8, 4); wave.write("WAVEfmt ", 8); wave.writeUInt32LE(16, 16); wave.writeUInt16LE(1, 20); wave.writeUInt16LE(1, 22);
     wave.writeUInt32LE(rate, 24); wave.writeUInt32LE(rate, 28); wave.writeUInt16LE(1, 32); wave.writeUInt16LE(8, 34); wave.write("data", 36); wave.writeUInt32LE(wave.length - 44, 40);
     writeFileSync(join(folder, "talk.wav"), wave);
+    const papers: { status: number; type: string }[] = [], paper = ["<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Count 1/Kids[3 0 R]>>", "<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 400]>>"];
+    writeFileSync(join(folder, "plan.pdf"), `%PDF-1.4\n${paper.map((object, n) => `${n + 1} 0 obj\n${object}\nendobj\n`).join("")}trailer<</Root 1 0 R>>\n%%EOF`);
     const handleAll = requestLog.handle.bind(requestLog);
     requestLog.handle = async (request, dispatch) => {
       const answer = await handleAll(request, dispatch);
       if (answer && new URL(request.url).searchParams.get("path")?.endsWith("talk.wav")) parts.push({ range: request.headers.get("range"), status: answer.status });
+      if (answer && new URL(request.url).searchParams.get("path")?.endsWith("plan.pdf")) papers.push({ status: answer.status, type: answer.headers.get("content-type") ?? "" });
       return answer;
     };
+    // a picture of 12 MB, whose colours cannot be packed, and a real PDF of one page
+    const side = 2_000, bits = Buffer.alloc(54 + side * side * 3);
+    crypto.getRandomValues(bits.subarray(54, 54 + 65_536));
+    for (let at = 54 + 65_536; at < bits.length; at += 65_536) bits.copyWithin(at, 54, 54 + Math.min(65_536, bits.length - at));
+    bits.write("BM", 0); bits.writeUInt32LE(bits.length, 2); bits.writeUInt32LE(54, 10); bits.writeUInt32LE(40, 14); bits.writeInt32LE(side, 18); bits.writeInt32LE(side, 22); bits.writeUInt16LE(1, 26); bits.writeUInt16LE(24, 28); bits.writeUInt32LE(side * side * 3, 34);
+    writeFileSync(join(folder, "large.bmp"), bits);
     const hears = (): void => { if (window !== window.top) return; const heard: unknown[] = []; Object.assign(window, { heard }); addEventListener("message", ({ data }) => { if (typeof data === "object" && data !== null && "harm" in data) heard.push(data.harm); }); };
     await context.addInitScript(hears);
     const until = async (what: string, is: () => boolean | Promise<boolean>): Promise<void> => { const end = Date.now() + 20_000; while (!await is()) { assert.ok(Date.now() < end, what); await Bun.sleep(100); } };
@@ -180,6 +193,26 @@ await runOnOwnHerdr("the new screens over a relay", async () => {
         const db = await asked(indexedDB.open("ovis-relay"));
         try { return (await asked(db.transaction("devices").objectStore("devices").get(id)) as { private_key: CryptoKey }).private_key.extractable; } finally { db.close(); }
       }, id), false, "the key of this device can be taken out of its store");
+
+      // a large picture comes whole
+      await page.goto(`${at}/file/large.bmp`);
+      await until("the large picture was not drawn", () => page.locator('img[alt="large.bmp"]').evaluate((one) => (one as HTMLImageElement).complete && (one as HTMLImageElement).naturalWidth === 2_000 && (one as HTMLImageElement).naturalHeight === 2_000));
+      // and each part of it is as it was made: its lines stand there from the last to the first, in blue, green and red
+      const points = [[0, 0], [1_999, 0], [777, 1_000], [0, 1_999], [1_999, 1_999]] as const;
+      assert.deepEqual(await page.locator('img[alt="large.bmp"]').evaluate((one, points) => { const pen = Object.assign(document.createElement("canvas"), { width: 2_000, height: 2_000 }).getContext("2d")!; pen.drawImage(one as HTMLImageElement, 0, 0); return points.map(([x, y]) => [...pen.getImageData(x, y, 1, 1).data.slice(0, 3)]); }, points),
+        points.map(([x, y]) => { const at = 54 + ((side - 1 - y) * side + x) * 3; return [bits[at + 2], bits[at + 1], bits[at]]; }), "the picture has other colours than its file");
+      console.log("A picture of 12 MB comes over the relay.");
+
+      // and a real PDF is drawn, page by page
+      await page.goto(`${at}/file/plan.pdf`);
+      const inPdf = (): ReturnType<Page["frames"]>[number] | undefined => page.frames().find((one) => one !== page.mainFrame() && one.url().includes("plan.pdf"));
+      await until("the PDF was not shown", async () => inPdf() !== undefined || await page.locator("canvas").count() > 0);
+      await until("the PC was never asked for the PDF as it is shown", () => papers.length > 0);
+      assert.ok(papers.every(({ status, type }) => status < 300 && type.startsWith("application/pdf")), JSON.stringify(papers));
+      const guards = await page.evaluate(async (url) => (await fetch(url)).headers.get("content-security-policy"), inPdf()!.url());
+      assert.match(guards ?? "", /default-src 'none'; script-src 'none'; /, "a PDF came without the worker's policy");
+      assert.deepEqual(h.hostHeard.filter((said) => said.includes("plan.pdf")), [], "the host of the shell was asked for the PDF, and told its name");
+      console.log("A PDF comes over the relay, under the worker's policy.");
 
       // a sound is begun and wound on without all before it, which takes a part of the file over the relay
       await page.goto(`${at}/file/talk.wav`);
