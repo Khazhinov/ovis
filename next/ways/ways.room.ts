@@ -123,7 +123,8 @@ async function lookAtBegin({ page, pc, open }: Way): Promise<string[]> {
   const at = async (where: string, does = async (): Promise<void> => {}): Promise<void> => {
     for (const width of [320, 390, 769, 1440]) {
       await page.setViewportSize({ width, height: 844 });
-      await see(place);
+      // on a phone it stands in the list, and in a wide window it is another one beside that, in which all is folded again
+      await until(() => place.evaluate((one) => (one.closest("[role=dialog]") !== null) === innerWidth < 769));
       await does();
       await Bun.sleep(150);
       const wide = await place.evaluate((one) => one.scrollWidth > one.clientWidth + 1 || [...one.querySelectorAll("button, a")].some((each) => each.getBoundingClientRect().right > document.documentElement.clientWidth));
@@ -148,7 +149,6 @@ async function lookAtBegin({ page, pc, open }: Way): Promise<string[]> {
   await page.reload();
   await see(place.locator("textarea"));
   await at("ready");
-  /** As wide as a PC it is another form than on a phone, in which all is folded again. */
   const unfold = async (nth: number, field: string): Promise<void> => {
     const pill = place.locator("button[aria-controls]").nth(nth);
     if (await pill.getAttribute("aria-expanded") === "false") await pill.tap();
