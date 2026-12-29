@@ -559,6 +559,7 @@ export const BEGIN_WAYS: Ways = {
     equal(await button(page, "Start").count(), 0);
     answers();
     await until(async () => await words(page).inputValue() === "Read the notes");
+    await see(place(page).getByText("There is no room for another terminal."));
     equal(pc.layouts.length, 1);
     pc.refuses = null;
     await button(page, "Start").tap();
@@ -618,6 +619,15 @@ export const BEGIN_WAYS: Ways = {
     await until(() => button(page, "Start").isEnabled());
     equal(await words(page).inputValue(), "Read the notes here");
     await hasKeyboard(words(page));
+    // the device may only watch from now on, and then more again
+    for (const watches of [true, false]) {
+      pc.watch = watches;
+      pc.cut();
+      await until(async () => await button(page, "Start").isDisabled() === watches);
+      await Bun.sleep(300);
+      equal(await button(page, "Start").isDisabled(), watches);
+      equal(await words(page).inputValue(), "Read the notes here");
+    }
     // whoever takes their words back is led to what is open
     await words(page).fill("");
     await until(() => path(page).startsWith("/pane/log"));

@@ -271,8 +271,8 @@ export class ScriptedPc {
   async #comes(path: string): Promise<void> { for (const [file, until] of this.#late) if (file.test(path)) await until; }
   /** GET agent-catalog: what a way has put there, or that all its agents are installed. Whoever may only watch is told nothing of the installs (apps/host/routes/agent-catalog-routes.ts). */
   catalogAnswer(watches = this.watch): Response {
-    const has: AgentCatalogResponse = this.catalog ?? { platform: "linux", agents: this.agents.map(({ id, name }) => ({ id, name, detect: { binaries: [id] }, sign_in: null, install: null, no_install: null, min_version: null, state: { installed: true, binary: `/usr/local/bin/${id}`, on_path: true, version: "1.0.0", version_error: null, meets_min_version: true } })) };
-    return Response.json({ ...has, ...this.begun && !watches && { installs: this.begun } } satisfies AgentCatalogResponse);
+    const { installs, ...has }: AgentCatalogResponse = this.catalog ?? { platform: "linux", agents: this.agents.map(({ id, name }) => ({ id, name, detect: { binaries: [id] }, sign_in: null, install: null, no_install: null, min_version: null, state: { installed: true, binary: `/usr/local/bin/${id}`, on_path: true, version: "1.0.0", version_error: null, meets_min_version: true } })) };
+    return Response.json({ ...has, ...!watches && (this.begun ?? installs) && { installs: this.begun ?? installs! } } satisfies AgentCatalogResponse);
   }
   /** POST agent-catalog/install as the host answers it (apps/host/panes/agent-catalog-install.ts). */
   async install(request: Request): Promise<Response> {

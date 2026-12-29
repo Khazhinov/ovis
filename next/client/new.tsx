@@ -29,7 +29,7 @@ import { type Outbox, uuid, within } from "./outbox.ts";
 import { OverDialog } from "./over-dialog.tsx";
 import { Mark, matching, shortOf, TOOL, useNarrow as useOnPhone } from "./parts.tsx";
 import { isSaid, type PcView } from "./pc.ts";
-import { agentsFace, beginsFor, beginsIn, isOn, linkTo, linkToNew, ownOf, paneOf, pcOf, panesOf, shownOf, workspacesOf } from "./pcs.ts";
+import { agentsFace, beginsFor, beginsIn, canBegin, isOn, linkTo, linkToNew, ownOf, paneOf, pcOf, panesOf, shownOf, workspacesOf } from "./pcs.ts";
 import { recall, remember } from "./remember.ts";
 import { countOf } from "./run.ts";
 import { saved, settingsVersion, subscribeSettings, touch } from "./settings.ts";
@@ -177,8 +177,10 @@ const BUTTON = "h-8.5 flex-none rounded-md px-3 text-sm font-medium disabled:opa
 const Field = ({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) => <section className="flex min-w-0 flex-col gap-1"><h2 className="text-xs font-medium text-dim">{label}</h2>{children}{hint && <p className="text-xs text-dim">{hint}</p>}</section>;
 /** Two fields that go together beside each other, where there is room. */
 const PAIR = "grid grid-cols-2 gap-3 *:only:col-span-full sheet:grid-cols-1";
-/** By the PC, where a form that was gone by then has begun an agent last. */
-const left = new Map<string, string>();
+/** Where a form is with what it has begun. */
+interface State { sending?: true; /** What is done just now, where that takes several. */ step?: string; pane?: string; /** Not every PC tells at once that an agent runs there. */ agent?: boolean; /** The start that what was typed since is for. */ as?: string | undefined; failed?: string; /** The pane that stands open though nothing was started in it: once more would make a second one. */ open?: string | undefined; /** The count its id is of. */ run?: string | undefined; /** What that was made for. */ made?: Change; maybe?: Change }
+/** By the PC, what came last of something that a form had begun which was gone by then. */
+const left = new Map<string, State>();
 
 function Form({ place, pcs, pc, own, workspace, link, earlier, tree: wants, setTree, outbox, open, decided, chose, setBusy, short, children }: Around & { /** It stands where nothing is open. */ short?: AsShort; link: Linked | null; /** Somebody has chosen its PC here. */ chose: boolean; /** What the address names. */ place: string; outbox: Outbox; tree: Making; setTree: (tree: Making) => void; pcs: readonly PcView[]; pc: PcView; own: PcView; workspace: Workspace | undefined; /** Somebody came for a conversation there was before. */ earlier: boolean; children?: ReactNode }) {
   const known = recent(pc), narrow = useOnPhone();
@@ -200,7 +202,7 @@ function Form({ place, pcs, pc, own, workspace, link, earlier, tree: wants, setT
   /** What of a short form is unfolded. */
   const [unfolded, unfold] = useState<Unfolds | null>(null);
   // `maybe`: what nobody answered for. It is begun once more only as it was, and by somebody who was told
-  const [state, setState] = useState<{ sending?: true; /** What is done just now, where that takes several. */ step?: string; pane?: string; /** Not every PC tells at once that an agent runs there. */ agent?: boolean; /** The start that what was typed since is for. */ as?: string | undefined; failed?: string; /** The pane that stands open though nothing was started in it: once more would make a second one. */ open?: string | undefined; /** The count its id is of. */ run?: string | undefined; /** What that was made for. */ made?: Change; maybe?: Change }>({});
+  const [state, setState] = useState<State>(short?.was ?? {});
   /** What was begun here before may have been: whoever begins now is told so first, also in a form that was opened anew. */
   const unsure = useSyncExternalStore(hear, () => ofForm(begun).some((one) => isOut(one) && one.of === subject(writtenIn(begun)))), before = useSyncExternalStore(hear, () => ofForm(begun).some((one) => isOut(one) && !one.told));
   /** Somebody waits in it for the answer, and so writes nothing else there. null: it is gone. */
@@ -309,10 +311,11 @@ function Form({ place, pcs, pc, own, workspace, link, earlier, tree: wants, setT
   const sends = async (taken: Taken, drafted: Tree | undefined, wanted: Change | { failed: string }, again: { maybe?: Change } = {}, as?: string): Promise<void> => {
     const gone = groups ? goneIn(pcs) : [], outcome: Awaited<ReturnType<typeof ask>> = "failed" in wanted ? wanted : await ask(pc.address, wanted), change = wanted as Change;
     if (as && !("pane" in outcome && outcome.pane)) letGo(as);
+    const came: State = "unsure" in outcome ? { maybe: change } : "failed" in outcome ? { failed: treeWords.whyNot[outcome.code ?? ""] ?? outcome.failed, ...outcome.open !== undefined && { open: outcome.open, run: countOf(pc), made: change }, ...again } : { pane: outcome.pane ?? "", agent: "start" in change && change.start !== undefined, as };
+    // nobody is led there any more, and what stands in the place of this form waits for it, or says why it did not come to be
+    if (waiting.current === null) { left.set(pc.address, came); if (came.pane && came.agent) beginsIn(pc.address, came.pane); }
     if ("pane" in outcome) {
       if ((asks || git !== null) && "folder" in change && change.folder) rememberFolder(pc, change.folder);
-      // nobody is led there any more, and what stands in the place of this form waits for it
-      if (waiting.current === null && outcome.pane && "start" in change && change.start) { beginsIn(pc.address, outcome.pane); left.set(pc.address, outcome.pane); }
       if (outcome.pane && groups && change.do !== "open_worktree") {
         keepGroup(pc.address, "folder" in change && change.folder || inFolder, group);
         // also into none: its id may have been that of another one before
@@ -329,7 +332,7 @@ function Form({ place, pcs, pc, own, workspace, link, earlier, tree: wants, setT
     // but for what was written since, by somebody who came back meanwhile
     const kept = "pane" in outcome && draftOf(begun);
     if (kept && change.do === "new_worktree" && git === null) { if (kept.branch.trim() === change.branch) keepDraft(begun, null); } else if (kept && kept === drafted) keepDraft(begun, { ...kept, agent: undefined });
-    setState("unsure" in outcome ? { maybe: change } : "failed" in outcome ? { failed: treeWords.whyNot[outcome.code ?? ""] ?? outcome.failed, ...outcome.open !== undefined && { open: outcome.open, run: countOf(pc), made: change }, ...again } : { pane: outcome.pane ?? "", agent: "start" in change && change.start !== undefined, as });
+    setState(came);
   };
   /** Nobody said there that it is to be one more workspace: in the folder of one that is open it is a tab of that. */
   const into = workspace ?? (short && git === null ? workspacesOf(pc).find((one) => workFolder(pc, one) === folder && !areInstallers(pc, one)) : undefined);
@@ -365,7 +368,7 @@ function Form({ place, pcs, pc, own, workspace, link, earlier, tree: wants, setT
   const who = (look: string): ReactNode => <AgentChoice label={WORDS.agent} plain={WORDS.onlyTerminal} waits={WORDS.lookingForAgents} agents={agents} value={agent} className={look} onChange={setPicked} add={{ label: WORDS.addAgent, go: () => { pin(); toAgents(); } }} />;
   const whoField = <Field label={WORDS.agent} {...one && !one.models && Object.keys(runs).length > 0 && { hint: WORDS.startsWith([runs.model, runs.effort].filter(Boolean).join(" · ")) }}>{who(FIELD)}</Field>;
 
-  const mayStart = !starting && live && (state.open !== undefined || !(long || /* its settings are not known yet */ own.connection === "connecting" || unmade || (!folder && asks) || (git !== null && !at.found) || agent === null || (tree === "make" && !(from && planned.branch.trim()))));
+  const mayStart = !starting && live && canBegin(pcs, pc) && (state.open !== undefined || !(long || /* its settings are not known yet */ own.connection === "connecting" || unmade || (!folder && asks) || (git !== null && !at.found) || agent === null || (tree === "make" && !(from && planned.branch.trim()))));
   const begins = {
     onInput: () => { untouched.current = false; },
     onSubmit: (event: FormEvent) => {
@@ -466,18 +469,18 @@ export const draftAt = ({ address }: PcView): string => JSON.stringify([writtenI
 
 type Unfolds = "folder" | "how";
 /** What the place where nothing is open gives to the form that stands in it. */
-interface AsShort { /** Which there are: it has asked for them already. */ agents: Agents["agents"]; /** Those with which nobody is signed in. */ out: readonly string[]; /** What is to be said over the words of this one, null for a plain terminal. */ above: (agent: { id: string; name: string } | undefined) => ReactNode; w: BeginWords }
+interface AsShort { /** Which there are: it has asked for them already. */ agents: Agents["agents"]; /** Those with which nobody is signed in. */ out: readonly string[]; /** What is to be said over the words of this one, null for a plain terminal. */ above: (agent: { id: string; name: string } | undefined) => ReactNode; w: BeginWords; /** Why what was begun before this one stood here did not come to be. */ was?: State | undefined }
 /** New work in a new workspace, where nothing is open: only the words, who is to do it and where, and the rest folded away. */
-export function ShortForm({ pcs, pc, outbox, open, setBusy, ...short }: AsShort & Pick<ScreenProps, "pcs" | "outbox"> & Pick<Around, "open" | "setBusy"> & { pc: PcView }) {
+export function ShortForm({ pcs, pc, outbox, open, setBusy, ...short }: Omit<AsShort, "was"> & Pick<ScreenProps, "pcs" | "outbox"> & Pick<Around, "open" | "setBusy"> & { pc: PcView }) {
   // it stands in another place as a phone is turned, and the form that has begun something is gone: this one comes at once where the PC refuses that, with what it gives back, and else only if no agent has come of it
-  const goes = useSyncExternalStore(hear, () => ofForm(`${pc.address}||`).some(({ state }) => state === "goes")), comes = (): number => beginsFor(pc.address, left.get(pc.address) ?? ""), [waits, setWaits] = useState(goes || comes() > 0);
+  const goes = useSyncExternalStore(hear, () => ofForm(`${pc.address}||`).some(({ state }) => state === "goes")), comes = (): number => beginsFor(pc.address, left.get(pc.address)?.pane ?? ""), [waits, setWaits] = useState(goes || comes() > 0), [waited] = useState(goes), was = waited ? left.get(pc.address) : undefined;
   useEffect(() => {
     if (goes) return;
     const timer = setTimeout(() => setWaits(false), comes());
     return () => clearTimeout(timer);
   }, [goes]);
   return waits ? <p className="py-6 text-center text-sm text-dim" role="status">{WORDS.starting}</p> :
-    <Form place={placeOf({ pc: pc.address })} own={ownOf(pcs)} link={null} workspace={undefined} earlier={false} tree={null} setTree={() => {}} decided={false} chose {...{ pcs, pc, outbox, open, setBusy, short }} />;
+    <Form place={placeOf({ pc: pc.address })} own={ownOf(pcs)} link={null} workspace={undefined} earlier={false} tree={null} setTree={() => {}} decided={false} chose {...{ pcs, pc, outbox, open, setBusy }} short={{ ...short, was: was?.failed === undefined ? undefined : was }} />;
 }
 
 const PILL = "h-8.5 min-w-0 rounded-full bg-pill px-3 text-xs text-text hover:text-strong aria-expanded:text-strong touch:h-11 touch:text-sm";

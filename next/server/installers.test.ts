@@ -1,5 +1,5 @@
-import { expect, it } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { expect, it, spyOn } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { homedir } from "../agents/homes.ts";
@@ -63,6 +63,22 @@ it("takes no terminal for an installer's that came into its workspace later, wha
   expect(now()).toEqual([]);
   expect(now([null, "a"], [null, "mine"])).toEqual([]);
   expect(now([null, "mine"])).toEqual([]);
+  // nor into the tab that has its name
+  expect(now()).toEqual([]);
+  expect(now(["Install Codex", "b"])).toEqual([["b", "codex"]]);
+  expect(now(["Install Codex", "b", "mine"])).toEqual([]);
+  expect(now(["Install Codex", "mine"])).toEqual([]);
+});
+
+it("writes that down once it can again, and tells of it once", () => {
+  const folder = mkdtempSync(join(tmpdir(), "installers-")), file = join(folder, "new", "next-installers.json"), installers = new Installers(file), warn = spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const now = () => has({ "Install Claude Code": [[null, "a"]] }, homedir(), undefined, installers);
+    expect([now(), now()]).toEqual([[["a", "claude"]], [["a", "claude"]]]);
+    mkdirSync(join(folder, "new"));
+    now();
+    expect([warn.mock.calls.length, existsSync(file)]).toEqual([1, true]);
+  } finally { warn.mockRestore(); rmSync(folder, { recursive: true, force: true }); }
 });
 
 it("knows after a restart which terminal was the installer's, and goes by the first reading where nobody can tell", async () => {

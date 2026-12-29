@@ -168,7 +168,7 @@ export const Pane = z.object({
   term: z.optional(id),
   /** The agent that runs in it; null for a plain terminal. */
   agent: z.nullable(z.object({ id, name: z.string() })),
-  /** The agent whose own installer this PC opened it for, while nobody has gone on in it since: it is nobody's work. */
+  /** The agent whose own installer this PC opened it for, while it is as that left it: no agent in it, no other terminal beside it, and its shell where it was opened. It is nobody's work. */
   installs: z.optional(id),
   status: Status,
   /** Told with `working`: its turn has ended, and what it started in the background goes on, which wakes it when it ends. It has not finished before that. */
