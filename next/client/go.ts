@@ -14,7 +14,7 @@ let since: { over: string | undefined; is: string } | undefined;
 let closes: string | undefined;
 let opener: Element | null = null, openedAt = SETTINGS;
 /** What had the keyboard when they were opened. Safari leaves it on the page when a link is pressed, and then it is that link. Where that has gone it is what somebody writes in there. */
-export const openedFrom = (): HTMLElement | null => opener instanceof HTMLElement && opener.isConnected && opener !== document.body ? opener : document.querySelector<HTMLElement>(`a[href="${openedAt}"],[data-writes]`);
+export const openedFrom = (): HTMLElement | null => opener instanceof HTMLElement && opener.isConnected && opener !== document.body ? opener : document.querySelector<HTMLElement>(`a[href="${openedAt}"]`) ?? document.querySelector<HTMLElement>("[data-writes]");
 /** Whether the address is of what lies over a screen. */
 export const isOver = (): boolean => liesOver(screenAt(location.href));
 /** The screen that is drawn: the one of the address, or the one under what lies over it. Whoever opened that by its address has the list there. */

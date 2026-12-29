@@ -79,6 +79,8 @@ export function beginNextAt(pc: PcView, git: string): void {
   turnTo(`${pc.address}||`, git);
   keepChosen(`${pc.address}|`, { pc: pc.address, tree: null });
 }
+/** Has it begin in that workspace with this agent the next time, as if somebody had chosen it there. */
+export const beginNextWith = (pc: PcView, { id, name }: Workspace, agent: string): void => write(`${pc.address}|${id}|${name}`, { agent });
 /** The PCs that were asked for their agents since this page was loaded, or since somebody went to add one. */
 let askedSince = new Set<string>();
 const placeOf = (at: Record<string, string>): string => `${at["pc"] ?? ""}|${at["workspace"] ?? ""}`;
@@ -218,7 +220,8 @@ function Form({ place, pcs, pc, own, workspace, link, earlier, tree: wants, setT
   const allowed = permits(agent, may?.agent === agent ? may!.permission : kept.permission);
   // a conversation that is gone on with keeps its own, unless somebody chose here what it may do
   const chosen: { model?: string; effort?: string } = how.agent === agent ? how : {}, wish = { model: chosen.model ?? kept.model, effort: chosen.effort ?? kept.effort };
-  const named = LaunchModel.safeParse(wish.model).success ? wish.model : undefined, listed = useAnswer<Models>(pc, one?.models ? `/v1/agents/${encodeURIComponent(one.id)}/models` : null)?.models, model = listed?.find(({ id }) => id === named);
+  // the PC starts the agent's own program for the list: where a form stands by itself only once somebody wants it, or has chosen one of them
+  const named = LaunchModel.safeParse(wish.model).success ? wish.model : undefined, asksModels = one?.models && (!short || unfolded === "how" || named !== undefined), listed = useAnswer<Models>(pc, asksModels ? `/v1/agents/${encodeURIComponent(one.id)}/models` : null)?.models, model = listed?.find(({ id }) => id === named);
   // of a model that nobody lists, as an alias, it is not known which it has
   const efforts = one?.efforts?.filter((effort) => !model || model.efforts.includes(effort)) ?? [];
   const runs = { ...named !== undefined && { model: named }, ...efforts.includes(wish.effort) && { effort: wish.effort } }, hears = one?.first === true, long = hears && first.trimEnd().length > MOST;

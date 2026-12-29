@@ -2,13 +2,14 @@ import { expect, it } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { installersOf } from "./installers.ts";
+import { homedir } from "../agents/homes.ts";
+import { Installers } from "./installers.ts";
 import type { Reading } from "./runtime.ts";
 
 const HOME = process.platform === "win32" ? "USERPROFILE" : "HOME";
 type Tab = [name: string | null, ...panes: string[]];
-/** Workspaces by their names, each with its tabs. Every shell stands in `folder`, and `agent` is the pane that has one. */
-const has = (workspaces: Record<string, Tab[]>, folder: string | undefined, agent?: string): [pane: string, agent: string][] => [...installersOf({
+/** Workspaces by their names, each with its tabs. Every shell stands in `folder`, and `agent` is the pane that has one. `installers`: what has read the same PC before. */
+const has = (workspaces: Record<string, Tab[]>, folder: string | undefined, agent?: string, installers = new Installers()): [pane: string, agent: string][] => [...installers.of({
   workspaces: Object.entries(workspaces).map(([name, tabs]) => ({ kind: "workspace", id: name, name, panes: tabs.flatMap(([, ...panes]) => panes), tabs: tabs.map((_, at) => `${name}:${at}`) })),
   tabs: Object.entries(workspaces).flatMap(([workspace, tabs]) => tabs.map(([name, first, second]) => ({ kind: "tab" as const, id: `${workspace}:${name}`, name, shape: second ? { split: "right" as const, share: .5, first: { pane: first! }, second: { pane: second } } : { pane: first! }, alone: null }))),
   panes: Object.values(workspaces).flat().flatMap(([, ...panes]) => panes).map((id) => ({ kind: "pane", id, agent: id === agent ? { id: "claude", name: "Claude Code" } : null, status: "idle", given: null, titled: null, terminal: id, folder: "/tmp/of-the-installer", ...folder !== undefined && { shellIn: folder } })),
@@ -38,4 +39,23 @@ it("knows a terminal as an installer's only while it is as that left it", () => 
     if (had === undefined) delete process.env[HOME]; else process.env[HOME] = had;
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+it("takes no terminal for an installer's that came into its workspace later, whatever is closed there", () => {
+  const home = homedir(), installers = new Installers(), now = (...tabs: Tab[]) => has(tabs.length > 0 ? { "Install Claude Code": tabs } : {}, home, undefined, installers);
+  expect(now([null, "a"])).toEqual([["a", "claude"]]);
+  // somebody opens one beside it, and closes that of the installer
+  expect(now([null, "a"], [null, "mine"])).toEqual([]);
+  expect(now([null, "mine"])).toEqual([]);
+  // beside another installer's too
+  expect(now([null, "a"], ["Install Codex", "b"])).toEqual([["b", "codex"], ["a", "claude"]]);
+  expect(now(["Install Codex", "b"])).toEqual([["b", "codex"]]);
+  expect(now(["Install Codex", "b"], [null, "mine"])).toEqual([["b", "codex"]]);
+  // a runtime gives a number again: what is opened once that is gone is another one
+  expect(now()).toEqual([]);
+  expect(now([null, "c"])).toEqual([["c", "claude"]]);
+  // whose it is cannot be told where several stood there from the first
+  expect(now()).toEqual([]);
+  expect(now([null, "a"], [null, "mine"])).toEqual([]);
+  expect(now([null, "mine"])).toEqual([]);
 });

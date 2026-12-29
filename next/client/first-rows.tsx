@@ -2,6 +2,7 @@ import { Plus, Smartphone } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { Agents } from "../protocol/v1.ts";
 import { useAnswer } from "./answer.ts";
+import { beginNextWith } from "./new.tsx";
 import { Mark } from "./parts.tsx";
 import type { PcView } from "./pc.ts";
 import { isBare, linkToNew, panesOf, workspacesOf } from "./pcs.ts";
@@ -33,6 +34,6 @@ export function FirstAgent({ pc, chosen }: { pc: PcView; chosen: string | undefi
   const agents = useAnswer<Agents>(pc, waited && workspace ? "/v1/agents" : null)?.agents ?? [], last = recall("ovis:new-session-agent"), agent = agents.find(({ id }) => id === last) ?? agents[0];
   return agent && workspace && <section className="flex-none border-t border-line pb-2" aria-label={t.agents}>
     <h2 className="flex h-9 items-center px-4 text-[.885em] text-dim touch:h-12">{t.agents}</h2>
-    <div className="px-2"><a href={linkToNew(pc, workspace.id)} className={`${LEADS} touch:min-h-11`}><Mark agent={agent} size={16} tint="text-text" /><span className="min-w-0 flex-1 truncate">{w.start(agent.name)}</span><Plus size={14} className="flex-none text-dim" aria-hidden /></a></div>
+    <div className="px-2"><a href={linkToNew(pc, workspace.id)} onClick={() => beginNextWith(pc, workspace, agent.id)} className={`${LEADS} touch:min-h-11`}><Mark agent={agent} size={16} tint="text-text" /><span className="min-w-0 flex-1 truncate">{w.start(agent.name)}</span><Plus size={14} className="flex-none text-dim" aria-hidden /></a></div>
   </section>;
 }

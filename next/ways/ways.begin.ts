@@ -94,6 +94,29 @@ export const BEGIN_WAYS: Ways = {
     await until(() => chat);
   } },
 
+  "where nothing is open the PC lists the models of an agent only once somebody looks there, or has chosen one": { ...DESKTOP, async walk({ page, pc, open }) {
+    empty(pc, { ...CLAUDE, models: true, efforts: ["low", "high"] });
+    pc.offers.set("claude", { models: [{ id: "opus", name: "Opus 5.6", efforts: ["low", "high"], usual: "high" }] });
+    // it starts a program of the agent for that
+    const asked = (): number => pc.came.filter((one) => one.endsWith("/v1/agents/claude/models")).length;
+    await open("/");
+    await hasKeyboard(words(page));
+    await page.keyboard.type("Read the notes");
+    await Bun.sleep(500);
+    equal(asked(), 0);
+    await button(page, "Permissions and model").click();
+    await place(page).getByRole("combobox", { name: "Model" }).selectOption({ label: "Opus 5.6" });
+    await button(page, "Permissions and model: Opus 5.6").click();
+    await gone(place(page).getByRole("combobox", { name: "Model" }));
+    await see(button(page, "Permissions and model: Opus 5.6"));
+    // that of the settings is called by its name too
+    await words(page).fill("");
+    pc.put({ ...pc.entities.get("pc") as Pc, settings: { claudeLaunchModel: "opus", claudeLaunchEffort: "low" } });
+    await page.evaluate("sessionStorage.clear()");
+    await page.reload();
+    await see(button(page, "Permissions and model: Opus 5.6 · low"));
+  } },
+
   "on a phone the first work begins in the list with one press, and that place is gone on every device once an agent works": { ...PHONE, async walk({ page, pc, open }) {
     empty(pc, CLAUDE);
     await open("/");
@@ -290,6 +313,56 @@ export const BEGIN_WAYS: Ways = {
     await see(why);
   } },
 
+  "an agent that comes just as the page asks what there is can be started a moment later, and one that Ovis cannot start is not asked for on and on": { ...DESKTOP, async walk({ page, pc, open }) {
+    empty(pc);
+    pc.catalog = catalogOf();
+    const answers = pc.hold(/^agent-catalog$/);
+    await open("/");
+    await until(() => pc.parts.includes("agent-catalog"));
+    // which can be started was answered before that
+    pc.catalog = catalogOf("claude");
+    pc.agents = [CLAUDE];
+    answers();
+    await see(asks(page));
+    equal(await agent(page).innerText(), "Claude Code");
+    pc.catalog = catalogOf("letta");
+    pc.agents = [];
+    await page.clock.install();
+    await page.reload();
+    await see(place(page).getByRole("heading", { name: "New workspace", level: 1 }));
+    const asked = (): number => pc.came.filter((one) => one.includes("/v1/agents?")).length, before = asked();
+    await page.clock.fastForward(3_500);
+    await until(() => asked() === before + 1);
+    for (let i = 0; i < 4; i += 1) { await page.clock.fastForward(3_500); await Bun.sleep(100); }
+    equal(asked(), before + 1);
+  } },
+
+  "an install that takes too long says so, and another one that is begun elsewhere after it is seen here": { ...DESKTOP, async walk({ page, pc, open }) {
+    empty(pc);
+    pc.catalog = catalogOf();
+    pc.begun = {};
+    await page.clock.install();
+    await open("/");
+    await button(page, "Install Claude Code").click();
+    await until(() => pc.installs.length === 1);
+    opens(pc);
+    const runs = button(page, "Installing Claude Code… Open terminal"), long = place(page).getByRole("alert").getByText("It is not certain whether Claude Code is installed. It takes too long. Look at its terminal before you try again.");
+    await see(runs);
+    await page.clock.fastForward(10 * 60_000);
+    await see(long);
+    // it goes on being said of the same one
+    await page.clock.fastForward(10_000);
+    await Bun.sleep(300);
+    equal(await runs.count(), 0);
+    pc.ends("count");
+    terminal(pc, "again", "Install Claude Code", null, "/home/me", "claude");
+    pc.begun = { claude: { pane_id: "again", ended: false } };
+    await see(runs);
+    await gone(long);
+    await runs.click();
+    await until(() => path(page) === "/pane/again/terminal");
+  } },
+
   "an install that is refused says why there, and other agents and a plain terminal are one press away": { ...DESKTOP, async walk({ page, pc, open }) {
     empty(pc);
     pc.catalog = catalogOf();
@@ -411,6 +484,8 @@ export const BEGIN_WAYS: Ways = {
     empty(pc, CODEX);
     // an installer's terminal is no work
     opens(pc, CODEX);
+    // what was begun last on this device was a plain terminal, and the row says otherwise
+    await page.addInitScript("localStorage.setItem('ovis:new-session-agent', '')");
     await open("/pane/count/terminal");
     const row = page.locator(".list").getByRole("link", { name: "Start Codex" });
     await Bun.sleep(3_500);
@@ -468,6 +543,19 @@ export const BEGIN_WAYS: Ways = {
     await until(async () => await words(page).inputValue() === "Read them all");
     await hasKeyboard(words(page));
     equal(pc.layouts.length, 0);
+  } },
+
+  "in a narrow window whoever closes the settings is back at their link, and not in the words above it": { size: { width: 390, height: 844 }, device: DESKTOP.device, async walk({ page, pc, open }) {
+    empty(pc, CLAUDE);
+    await open("/");
+    await see(words(page));
+    // Safari leaves the keyboard on the page as a link is pressed
+    await page.evaluate("document.activeElement.blur(); document.querySelector(\"footer a[href$='/settings']\").click()");
+    const settings = page.getByRole("dialog", { name: "Settings", exact: true });
+    await see(settings);
+    await page.goBack();
+    await gone(settings);
+    await hasKeyboard(page.getByRole("link", { name: "Settings", exact: true }));
   } },
 
   "by the keyboard alone the folder and the permissions are chosen where nothing is open": { ...DESKTOP, async walk({ page, pc, open }) {

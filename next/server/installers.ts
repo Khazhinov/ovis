@@ -18,13 +18,21 @@ function isHome(folder: string): boolean {
  * no agent in them, and the shell where it was opened. Whoever puts another one beside it, starts an agent in it or goes
  * elsewhere with it works there.
  */
-export function installersOf({ workspaces, tabs, panes }: Pick<Reading, "workspaces" | "tabs" | "panes">): ReadonlyMap<string, string> {
-  const alone = new Map<string, string>();
-  // the workspace that was opened for the first one has the tabs of those after it too
-  for (const { name, panes } of [...tabs.map(({ name, shape }) => ({ name, panes: panesIn(shape) })), ...workspaces]) {
-    const agent = NAMES.get(name ?? ""), [pane, ...others] = panes.filter((id) => !alone.has(id));
-    if (agent !== undefined && pane !== undefined && others.length === 0) alone.set(pane, agent);
+export class Installers {
+  /** By the workspace that was opened for one, the terminal that stood alone in it as it was read first; null for none. What comes into it later is somebody's own, also once that one is closed. */
+  readonly #first = new Map<string, string | null>();
+
+  of({ workspaces, tabs, panes }: Pick<Reading, "workspaces" | "tabs" | "panes">): ReadonlyMap<string, string> {
+    const alone = new Map(tabs.flatMap(({ name, shape }) => { const agent = NAMES.get(name ?? ""), [pane, ...others] = panesIn(shape); return agent !== undefined && others.length === 0 ? [[pane!, agent] as const] : []; }));
+    // the workspace that was opened for the first one has the tabs of those after it too
+    const opened = workspaces.flatMap(({ id, name, panes }) => { const agent = NAMES.get(name); return agent === undefined ? [] : [{ id, agent, own: panes.filter((pane) => !alone.has(pane)) }]; });
+    for (const id of this.#first.keys()) if (!opened.some((one) => one.id === id)) this.#first.delete(id);
+    for (const { id, agent, own } of opened) {
+      const pane = own.length === 1 ? own[0]! : null;
+      if (!this.#first.has(id)) this.#first.set(id, pane);
+      if (pane !== null && this.#first.get(id) === pane) alone.set(pane, agent);
+    }
+    for (const { id, agent, shellIn } of alone.size > 0 ? panes : []) if (agent || (shellIn !== undefined && !isHome(shellIn))) alone.delete(id);
+    return alone;
   }
-  for (const { id, agent, shellIn } of alone.size > 0 ? panes : []) if (agent || (shellIn !== undefined && !isHome(shellIn))) alone.delete(id);
-  return alone;
 }

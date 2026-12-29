@@ -5,7 +5,7 @@ import { type Ended, type Entity, type Event, keyOf, OWN_CHROME, type Pane, type
 import { Refusal } from "./ask.ts";
 import { Called } from "./called.ts";
 import { Chats } from "./chats.ts";
-import { installersOf } from "./installers.ts";
+import { Installers } from "./installers.ts";
 import { Names } from "./names.ts";
 import type { Limits } from "./limits.ts";
 import { Locks } from "./locks.ts";
@@ -51,6 +51,7 @@ export class List {
   #repos = new Repos();
   #pulls: Pulls;
   #names = new Names();
+  readonly #installers = new Installers();
   readonly #called: Called;
   /** By pane, until when it is looked at because something was typed into it. */
   #expected = new Map<string, number>();
@@ -183,7 +184,7 @@ export class List {
       const [placed, rested, chats] = await Promise.all([this.runtime.elsewhere ? workspaces.map((workspace) => ({ ...workspace, worktrees: undefined })) : this.#repos.place(workspaces), this.#ask(this.#called.of(named, bare, turns), marks).then((panes) => this.rests.of(panes, turns)), this.chats.marks(found.map(({ id }) => id))]), first = this.#pc.version === null;
       this.#pc = { ...this.#pc, version, problem: null, off: undefined, workspaces: workspaces.map(({ id }) => id), logout, lost, front, ended: this.#endings(), ...this.told() };
       this.locks.reads(found, (id) => [...tabs.filter(({ shape }) => panesIn(shape).includes(id)), ...workspaces.filter(({ panes }) => panes.includes(id))].map((one) => one.id));
-      const here = new Set(found.map(({ id }) => id)), installers = this.runtime.elsewhere ? null : installersOf({ workspaces, tabs, panes: found });
+      const here = new Set(found.map(({ id }) => id)), installers = this.runtime.elsewhere ? null : this.#installers.of({ workspaces, tabs, panes: found });
       const heard = new Map(rested.map(({ id }) => [id, this.#hears(id)]));
       // herdr tells of a closed tab, not of its panes: the host may still name one that ended with it
       const known = (pane: Pane): Partial<Pane> => {

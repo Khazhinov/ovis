@@ -142,6 +142,13 @@ it("tells of a terminal that is only an installer's which agent that brings, and
     return (list.all() as Event & { type: "all" }).entities.flatMap((entity) => entity.kind === "pane" ? [entity.installs] : []);
   };
   expect([await told(opened), await told(opened, { elsewhere: "laptop" }), await told({ ...opened, panes: reading.panes }), await told(reading)]).toEqual([["codex"], [undefined], [undefined], [undefined]]);
+  // what is opened beside it is somebody's own, also once it is closed
+  const held = { reading: opened }, list = new List(fake(held), "desk", 1_000), marks = async (...ids: string[]): Promise<unknown> => {
+    held.reading = { ...opened, workspaces: [{ ...opened.workspaces[0]!, panes: ids, tabs: ids }], tabs: ids.map((id) => ({ ...opened.tabs[0]!, id, shape: { pane: id } })), panes: ids.map((id) => ({ ...pane, id })) };
+    await list.refresh();
+    return ids.map((id) => list.pane(id)?.installs);
+  };
+  expect([await marks("p"), await marks("p", "mine"), await marks("mine")]).toEqual([["codex"], [undefined, undefined], [undefined]]);
 });
 
 it("tells who started a pane, by the runtime's word before the host's", async () => {

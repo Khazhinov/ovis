@@ -120,10 +120,11 @@ async function lookThrough({ page, open }: Way): Promise<string[]> {
 /** What stands where nothing is open: no agent, one that is being installed, one that nobody is signed in with, and one that is ready with all that unfolds. */
 async function lookAtBegin({ page, pc, open }: Way): Promise<string[]> {
   const faults: string[] = [], place = page.locator("section:has(> h1), section:has(> header h1)").filter({ visible: true }).last(), claude = { id: "claude", name: "Claude Code", first: true as const, permissions: ["acceptEdits", "plan"], models: true as const, efforts: ["low", "high"] };
-  const at = async (where: string): Promise<void> => {
+  const at = async (where: string, does = async (): Promise<void> => {}): Promise<void> => {
     for (const width of [320, 390, 769, 1440]) {
       await page.setViewportSize({ width, height: 844 });
       await see(place);
+      await does();
       await Bun.sleep(150);
       const wide = await place.evaluate((one) => one.scrollWidth > one.clientWidth + 1 || [...one.querySelectorAll("button, a")].some((each) => each.getBoundingClientRect().right > document.documentElement.clientWidth));
       faults.push(...[...wide ? ["sideways"] : [], ...await wrong(page, "section:has(> h1), section:has(> header h1)")].map((one) => `${where}, ${width}: ${one}`));
@@ -147,9 +148,20 @@ async function lookAtBegin({ page, pc, open }: Way): Promise<string[]> {
   await page.reload();
   await see(place.locator("textarea"));
   await at("ready");
-  for (const nth of [0, 1]) { await place.locator("button[aria-controls]").nth(nth).tap(); await Bun.sleep(300); await at(nth === 0 ? "the folder" : "the permissions"); }
-  for (const each of await place.locator("select").all()) await each.selectOption({ index: await each.locator("option").count() - 1 });
-  await at("all that can be chosen");
+  /** As wide as a PC it is another form than on a phone, in which all is folded again. */
+  const unfold = async (nth: number, field: string): Promise<void> => {
+    const pill = place.locator("button[aria-controls]").nth(nth);
+    if (await pill.getAttribute("aria-expanded") === "false") await pill.tap();
+    await see(place.locator(field));
+  };
+  await at("the folder", () => unfold(0, "input.font-mono"));
+  await at("the permissions", () => unfold(1, "select"));
+  await at("all that can be chosen", async () => {
+    await unfold(1, "select");
+    const all = await place.locator("select").all();
+    ok(all.length >= 2, `only ${all.length} can be chosen`);
+    for (const each of all) await each.selectOption({ index: await each.locator("option").count() - 1 });
+  });
   return faults;
 }
 

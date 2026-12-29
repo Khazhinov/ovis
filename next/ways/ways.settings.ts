@@ -2,7 +2,7 @@ import { deepEqual, equal, match, ok } from "node:assert/strict";
 import type { Locator, Page } from "playwright-core";
 import type { AgentCatalogResponse } from "../protocol/settings-agents.ts";
 import type { MovePlanResponse, MoveStatus } from "../protocol/runtime-move.ts";
-import type { Pc } from "../protocol/v1.ts";
+import type { Pane, Pc, Workspace } from "../protocol/v1.ts";
 import type { ScriptedPc } from "./server.ts";
 import { TODAYS_ROWS } from "./settings-rows.ts";
 import { gone, see, until, type Ways } from "./ways.ts";
@@ -290,7 +290,15 @@ export const SETTINGS_WAYS: Ways = {
     await press("Try installing Codex again").click();
     await see(unsure("An install of it was running on this PC already."));
     equal(mini.installs.length, 2);
-    // its terminal is known by the name that the PC gave to the tab
+    // its terminal is known by the name that the PC gave to the tab, and none that somebody opened in the workspace it was given
+    const own = { kind: "pane", id: "own", title: "sh", agent: null, folder: "/home/me", status: "idle" } as Pane;
+    mini.put(own, { kind: "tab", id: "own-tab", name: null, shape: { pane: "own" }, alone: null }, { kind: "workspace", id: "own-home", name: "Install Codex", folder: "/home/me", panes: ["own"], tabs: ["own-tab"] } as Workspace);
+    await Bun.sleep(300);
+    await gone(press("Open terminal"));
+    // unless the PC says that it is the installer's
+    mini.put({ ...own, installs: "codex" });
+    await see(press("Open terminal"));
+    mini.put(own);
     await gone(press("Open terminal"));
     mini.put({ kind: "tab", id: "installs", name: "Install Codex", shape: { pane: [...mini.entities.values()].flatMap((one) => one.kind === "pane" ? one.id : [])[0]! }, alone: null });
     await see(press("Open terminal"));
@@ -312,6 +320,33 @@ export const SETTINGS_WAYS: Ways = {
     mini.catalog = catalogOf(["claude", "codex", "pi"]);
     await gone(press("Installing pi… Open terminal"));
     await gone(sheet(page).getByText("It is on this PC, but it does not start."));
+  } },
+
+  "an install that is begun elsewhere is seen in settings that are open, and is asked for no longer than it runs": { ...DESKTOP, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.catalog = catalogOf(["claude"]);
+    pc.begun = {};
+    await open("/settings/agents");
+    const press = (name: string) => sheet(page).getByRole("button", { name, exact: true }), asked = (): number => pc.parts.filter((path) => path === "agent-catalog").length;
+    await sheet(page).getByText("Install another agent (2)", { exact: true }).click();
+    // its terminal stays as it ends
+    pc.begun = { codex: { pane_id: "count", ended: false } };
+    pc.put({ ...pc.entities.get("pane:count") as Pane, installs: "codex" });
+    await see(press("Installing Codex… Open terminal"));
+    deepEqual(pc.installs, []);
+    pc.catalog = catalogOf(["claude", "codex"]);
+    await see(sheet(page).getByText("Install another agent (1)", { exact: true }));
+    const before = asked();
+    await Bun.sleep(3_500);
+    equal(asked(), before);
+    // whoever may only watch is told nothing of it, and does not ask for it either
+    pc.catalog = catalogOf(["claude"]);
+    pc.watch = true;
+    await page.reload();
+    await see(sheet(page).getByRole("button", { name: /^Claude/ }));
+    const watched = asked();
+    await Bun.sleep(3_500);
+    equal(asked(), watched);
   } },
 
   "an install that takes long keeps the way to its terminal": { ...DESKTOP, async walk({ page, pc, open }) {

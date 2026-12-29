@@ -79,14 +79,15 @@ function Place({ pcs, pc, outbox, newSpace, covered, setBusy }: Given) {
   const { closed, seen, written } = useBacks(pc, covered), [asked, askAgain] = useState(0), fresh = `${closed} ${seen} ${asked}`, told = useAnswer<Agents>(pc, "/v1/agents?fresh=1", fresh), agents = told?.agents ?? [], isNone = told?.takes === true && agents.length === 0;
   const { catalog, failed, take } = useCatalog(pc, false, isNone), words = useAgentsWords(isNone);
   /** One that was installed while this stood here. */
-  const [came, setCame] = useState<{ id: string; tries: number } | null>(null), comes = isNone && came !== null && came.tries < TRIES ? came : null;
+  const [came, setCame] = useState<string | null>(null), [tries, setTries] = useState(0), lacks = isNone && tries < (came ? TRIES : 1) && catalog?.agents.some(agentRuns) === true, comes = lacks ? came : null;
   const { out, not } = useSignedOut(pc, isOwn(pc.address) && (!told || agents.some(({ id }) => FIRST.includes(id))), fresh), [late, setLate] = useState(false), [signs, sign] = useState<{ id: string; name: string } | null>(null), signIn = useSignIn(signs !== null), place = useRef<HTMLElement>(null);
   const again = (): void => askAgain((times) => times + 1);
+  // it may also have come between the two answers, of which the first alone says what can be started: once more is enough then
   useEffect(() => {
-    if (!comes) return;
-    const timer = setTimeout(() => { setCame({ ...comes, tries: comes.tries + 1 }); again(); }, TRY_MS);
+    if (!lacks) return;
+    const timer = setTimeout(() => { setTries(tries + 1); again(); }, TRY_MS);
     return () => clearTimeout(timer);
-  }, [comes]);
+  }, [lacks, tries]);
   useEffect(() => {
     if (!told || out) return;
     const timer = setTimeout(() => setLate(true), SOON_MS);
@@ -97,7 +98,7 @@ function Place({ pcs, pc, outbox, newSpace, covered, setBusy }: Given) {
   const inside = (): ReactNode => {
     if (!told) return <Waits over={stands} />;
     // a plain terminal is left where nobody says what could be installed, and for an agent that is there and that Ovis does not start itself
-    if (isNone && !failed && (comes || !catalog || (catalog.agents.some(({ install }) => install) && !catalog.agents.some(agentRuns)))) return catalog && words ? <>{where}<Install {...{ pc, newSpace }} w={words} agents={catalog.agents} comes={comes?.id} came={(found, id) => { if (comes) return; take(found); setCame({ id, tries: 0 }); again(); }} /></> : <Waits over={stands} />;
+    if (isNone && !failed && (comes || !catalog || (catalog.agents.some(({ install }) => install) && !catalog.agents.some(agentRuns)))) return catalog && words ? <>{where}<Install {...{ pc, newSpace }} w={words} agents={catalog.agents} comes={comes ?? undefined} came={(found, id) => { if (comes) return; take(found); setCame(id); setTries(0); again(); }} /></> : <Waits over={stands} />;
     if (!out && !late) return <Waits over={stands} />;
     // what was written in the window of new work, which is the same, stands in it once that is closed
     return <>{where}<ShortForm key={written} open={!covered} {...{ pcs, pc, outbox, setBusy, agents, w }} out={out ?? []} above={(agent) => agent && out?.includes(agent.id) && <div className="flex items-center gap-2.5 border-b border-hair bg-well py-2 pr-2.5 pl-4 touch:pr-2 touch:pl-3.5">
@@ -120,10 +121,9 @@ function Place({ pcs, pc, outbox, newSpace, covered, setBusy }: Given) {
 const Command = ({ text }: { text: string }) => { const from = /https:\/\/([^\s|"')]+)/.exec(text)?.[1]; return <code className="block text-2xs/5 wrap-anywhere text-dim" title={text}><span className={from ? "max-wide:hidden" : ""}>{text}</span>{from && <span className="wide:hidden">{from.split("/").flatMap((part, at) => at > 0 ? ["/", <wbr key={at} />, part] : part)}</span>}</code>; };
 
 /** No agent is there: what installs one, and says before what it does. */
-function Install({ pc, newSpace, w: words, agents, comes, came }: { pc: PcView; newSpace: NewSpace; w: NonNullable<ReturnType<typeof useAgentsWords>>; agents: readonly AgentCatalogRow[]; /** One that is there, and is waited for until it can be started. */ comes: string | undefined; came: Parameters<typeof useInstalls>[1] }) {
+function Install({ pc, newSpace, w: words, agents, comes, came }: { pc: PcView; newSpace: NewSpace; w: NonNullable<ReturnType<typeof useAgentsWords>>; agents: readonly AgentCatalogRow[]; /** One that is there, and is waited for until it can be started. */ comes: string | undefined; came: Parameters<typeof useInstalls>[2] }) {
   const can = agents.filter(({ install }) => install), first = [...new Set([...can.filter(({ id }) => FIRST.includes(id)), ...can])].slice(0, 2);
-  // their installers have a terminal there, which another window may have opened, or this one before it was loaded again
-  const { of, begin } = useInstalls(pc, came, [...pc.entities.values()].flatMap((one) => one.kind === "pane" && one.installs ? one.installs : []));
+  const { of, begin } = useInstalls(pc, agents, came);
   const shown = [...new Set([...first, ...can.filter(({ id }) => of(id))])], runs = shown.find(({ id }) => { const is = of(id)?.is; return id === comes || is === "runs" || is === "asks"; }), others = can.length - shown.length;
   return <>
     <header className="mb-4 flex flex-col gap-1.5 wide:mb-5 wide:text-center max-wide:px-2" aria-live="polite">

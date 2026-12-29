@@ -47,7 +47,7 @@ function hear(pc: PcView, { agents, installs: told }: AgentCatalogResponse, aske
     if (agentRuns(row) || on?.is === "asks" || (on && on.since > asked)) continue;
     // somebody has closed its terminal, and the installer with it
     if (!its) { if (on?.pane && !paneOf(pc, on.pane)) keep(key, null); continue; }
-    const { pane_id: pane, ended } = its, since = on?.is === "unsure" ? on.since : asked;
+    const { pane_id: pane, ended } = its, since = on?.is === "unsure" && on.pane === pane ? on.since : asked;
     if (on?.is === (ended ? "failed" : "runs") && on.pane === pane) continue;
     if (ended) keep(key, { since, is: "failed", pane, why: (w) => row.state.installed ? w.agents.noStart : w.agents.ended });
     // one that takes too long goes on being said to
@@ -73,9 +73,11 @@ export function useCatalog(pc: PcView, watchOnly: boolean, wants = true) {
   return { catalog: data?.addr === pc.address ? data.res : null, failed, checking, recheck: () => setReads((n) => n + 1), take: (res: AgentCatalogResponse) => { setFailed(false); setData({ addr: pc.address, res }); } };
 }
 
-/** The installs of one PC. `there`: what the PC has now, with the agent that has come. `others`: agents whose installers have a terminal there, whoever began them, which are looked for too. */
-export function useInstalls(pc: PcView, there: (found: AgentCatalogResponse, agent: string) => void, others: readonly string[] = []): { of: (agent: string) => Install | undefined; begin: (agent: string) => void } {
+/** The installs of one PC. `agents`: what is known of those it can have. `there`: what the PC has now, with the agent that has come. */
+export function useInstalls(pc: PcView, agents: readonly AgentCatalogRow[], there: (found: AgentCatalogResponse, agent: string) => void): { of: (agent: string) => Install | undefined; begin: (agent: string) => void } {
   useSyncExternalStore(listen, () => version);
+  // their installers have a terminal there, which another window may have opened, or this one before it was loaded again
+  const others = agents.flatMap((row) => !agentRuns(row) && [...pc.entities.values()].some((one) => one.kind === "pane" && one.installs === row.id) ? row.id : []);
   const latest = useRef({ there, pc, others }), at = (agent: string): string => `${pc.address}|${agent}`, mine = (): [string, Install][] => [...installs].filter(([key]) => key.startsWith(at("")));
   latest.current = { there, pc, others };
   // of one that failed too, while its terminal may be there: somebody may put it right in it, or close it
@@ -146,8 +148,11 @@ export const InstallTile = (given: ComponentProps<typeof InstallButton>) => <div
   <InstallButton {...given} />
 </div>;
 
-/** The terminal that the PC opened for `agent`, also for another window: in the last tab that it named so, or the last workspace, where there was none for that (apps/host/panes/agent-catalog-install.ts). */
-const terminalOf = ({ entities }: PcView, { name }: AgentCatalogRow): string | undefined => [...entities.values()].flatMap((one) => one.kind === "tab" && one.name === `Install ${name}` ? panesIn(one.shape) : one.kind === "workspace" && one.name === `Install ${name}` ? one.panes : []).at(-1);
+/** The terminal that the PC opened for `agent`, also for another window: as it says itself, or in the last tab that it named so (apps/host/panes/agent-catalog-install.ts). */
+function terminalOf({ entities }: PcView, { id, name }: AgentCatalogRow): string | undefined {
+  const all = [...entities.values()];
+  return all.flatMap((one) => one.kind === "pane" && one.installs === id ? one.id : []).at(-1) ?? all.flatMap((one) => one.kind === "tab" && one.name === `Install ${name}` ? panesIn(one.shape) : []).at(-1);
+}
 /** Why they did not come, for each that somebody tried, and where to look. */
 export const NotInstalled = ({ pc, agents, of, w }: Given & { agents: readonly AgentCatalogRow[]; of: (agent: string) => Install | undefined }) => agents.map((agent) => {
   const on = of(agent.id);
