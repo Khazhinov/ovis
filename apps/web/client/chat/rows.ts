@@ -424,6 +424,22 @@ export function spent(sent: readonly Sent[], view: ChatView, resting: boolean, n
   return new Set(sent.filter(isOver).map(({ request }) => request));
 }
 
+/** So long after it was delivered nothing is said of the reply to a message, as most are told as working by then, and so long at most one is awaited. */
+const SLOW_MS = 2_000, AWAITED_MS = 60_000;
+/**
+ * From when and until when a chat says that the reply is awaited to a message from here, with which the record ends, while its agent is
+ * told to rest: of Hermes nothing tells for some seconds that it works. null where nobody can tell that one will come: a command may have
+ * none, and an agent that was at work after it had the message, last at `worked`, may have been stopped.
+ */
+export function awaited(sent: readonly Sent[], view: ChatView, has: Places, worked = 0): { from: number; until: number } | null {
+  const last = view.from === "record" && !view.writing ? lastTold(view.entries) : undefined;
+  if (last?.type !== "user") return null;
+  const name = nameIn(view)(last), item = sent.find(({ request, entry = has.get(request) }) => entry === name);
+  if (!item || isUnwritten(item)) return null;
+  const since = item.settled ?? item.made;
+  return worked >= since ? null : { from: since + SLOW_MS, until: since + AWAITED_MS };
+}
+
 /** The command that makes a conversation shorter. */
 const SHORTENS = /^\s*\/(?:compact|compress)(?!\S)/i;
 /**

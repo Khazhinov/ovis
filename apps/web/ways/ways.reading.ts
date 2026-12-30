@@ -135,6 +135,41 @@ export const READING_WAYS: Ways = {
       equal(seen[1], seen[0]);
     }
   } }] as const)),
+  "the reply to a message is told as awaited for as long as nothing tells that its agent works, and nothing moves for that": { async walk({ page, pc, open }) {
+    pc.change("count", { agent: { id: "hermes", name: "Hermes" }, status: "idle", since: Date.now() - 60_000 });
+    pc.another("count", talk({ type: "user", text: "count them" }, { type: "text", text: "There are 12." }));
+    await open("/pane/count");
+    const log = page.getByRole("log"), awaits = log.getByText("Waiting for a reply…"), works = log.getByText("Working…");
+    const say = async (text: string): Promise<number> => {
+      const n = pc.typed.length;
+      await box(page).fill(text);
+      await page.getByRole("button", { name: "Send", exact: true }).tap();
+      await until(() => pc.typed.length === n + 1);
+      pc.say("count", { type: "user", id: text, at: Date.now(), text, files: [] });
+      await gone(page.locator(".mine"));
+      return (await log.getByText(text, { exact: true }).boundingBox())!.y;
+    };
+    const at = await say("And the bolts?");
+    await see(awaits);
+    equal((await log.getByText("And the bolts?", { exact: true }).boundingBox())!.y, at);
+    pc.change("count", { status: "working", since: Date.now() });
+    await see(works);
+    equal(await awaits.count(), 0);
+    // stopped before it said a word: nothing comes any more
+    pc.change("count", { status: "idle", since: Date.now() });
+    await gone(works);
+    await Bun.sleep(2_500);
+    equal(await awaits.count(), 0);
+    await say("Count the bolts");
+    await see(awaits);
+    pc.say("count", { type: "text", id: "bolts", at: Date.now(), text: "There are 40 bolts.", ends: true });
+    await see(log.getByText("There are 40 bolts."));
+    equal(await awaits.count(), 0);
+    // nobody can tell whether anything comes of a command
+    await say("/model");
+    await Bun.sleep(2_500);
+    equal(await awaits.count(), 0);
+  } },
   "a chat that is only the text of its terminal says why, in every language, and leads there": { async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.unread.add("pay");

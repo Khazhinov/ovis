@@ -21,7 +21,7 @@ import { Carded, CollieHome, Elapsed, RowView, type Acts, type Live, Working } f
 import { NoteRow } from "./notes.tsx";
 import type { ChatReader } from "./reader.ts";
 import type { Place, Revealed } from "./search.tsx";
-import { aboveOf, begunAt, found, GONE_MS, isAbove, isAside, isBack, isEnd, isJoined, isMissing, isPersons, isUnwritten, lastTold, MANY, neverCame, printedBy, type Row, rowsOf, shown, spent, steady } from "./rows.ts";
+import { aboveOf, awaited, begunAt, found, GONE_MS, isAbove, isAside, isBack, isEnd, isJoined, isMissing, isPersons, isUnwritten, lastTold, MANY, neverCame, printedBy, type Row, rowsOf, shown, spent, steady } from "./rows.ts";
 import { usePassage } from "./comments.ts";
 import { putsKeyboardAway } from "./reads.ts";
 import { useFolds } from "./folds.ts";
@@ -72,6 +72,8 @@ const isAcross = (row: AnyRow): boolean => row.kind === "entry" && row.entry.typ
 const isAsked = (row: AnyRow | undefined): boolean => isOutside(row) || (row?.kind === "sent" ? isMine(row) && row.sent.state === "delivered" && !isUnwritten(row.sent) : row !== undefined && (isUnread(row) || (row.kind === "entry" && row.entry.type === "user")));
 /** By chat, the newest that was seen of it, and what went wrong there, which may go further up: what came while somebody was elsewhere is new too. */
 const seen = new Map<string, { newest: string | undefined; wrong: readonly string[] }>();
+/** By chat, when its agent was seen at work last, by the clock of this device. */
+const worked = new Map<string, number>();
 /** It waits for a person, and what the agent is at goes on above it. */
 const isHeld = (row: AnyRow): boolean => row.kind === "sent" && row.sent.waits !== undefined;
 const isWrong = (row: AnyRow): boolean => row.kind === "sent" && isTrouble(row.sent);
@@ -107,8 +109,8 @@ function heightOf(row: AnyRow, width: number): number {
 type OfPc = Pick<PcView, "connection" | "brief" | "cut" | "name" | "update" | "line">;
 export const useOfPc = ({ connection, brief, cut, name, update, line }: PcView): OfPc => useMemo(() => ({ connection, brief, cut, name, update, line }), [connection, brief, cut, name, update, line]);
 
-/** Says that the PC has something which is not here, once that has lasted, and for how long: else an agent would seem to stand still. It counts only while somebody can see it. */
-function Late({ reader }: { reader: ChatReader }) {
+/** Says that the PC has something which is not here, once that has lasted, and for how long: else an agent would seem to stand still. It counts only while somebody can see it. Where there is nothing like that, that it `awaits` a reply. */
+function Late({ reader, awaits }: { reader: ChatReader; awaits: boolean }) {
   const owed = useSyncExternalStore(reader.subscribe, reader.owed), [from] = useState(Date.now), since = owed === null ? null : Math.max(owed, from), [late, setLate] = useState(false);
   useLayoutEffect(() => {
     if (since === null || Date.now() - since < SOON_MS) setLate(false);
@@ -116,7 +118,19 @@ function Late({ reader }: { reader: ChatReader }) {
     const timer = setTimeout(() => setLate(true), since + LATE_MS - Date.now());
     return () => clearTimeout(timer);
   }, [since]);
-  return late && since !== null && <p data-late className="absolute inset-x-0 bottom-(--over,0px) flex h-5 items-center gap-1 px-safe-4 text-xs text-dim"><span role="status" className="truncate">{t.isLate}</span><Elapsed since={since} /></p>;
+  const isLate = late && since !== null;
+  return (isLate || awaits) && <p data-late={isLate || undefined} className="absolute inset-x-0 bottom-(--over,0px) flex h-5 items-center gap-1 px-safe-4 text-xs text-dim"><span role="status" className="truncate">{isLate ? t.isLate : t.awaitsReply}</span>{isLate && <Elapsed since={since} />}</p>;
+}
+
+/** Whether that moment has come, of which no news comes. */
+function useCome(at: number | undefined): boolean {
+  const [, passes] = useState<number>(), isPast = at !== undefined && Date.now() > at;
+  useEffect(() => {
+    if (at === undefined || isPast) return;
+    const timer = setTimeout(() => passes(at), Math.max(0, at - Date.now()) + 1);
+    return () => clearTimeout(timer);
+  }, [at, isPast]);
+  return isPast;
 }
 
 /** The conversation of a pane. `carded` is the question that stands below on its card, whose answer the card shows. */
@@ -413,13 +427,9 @@ export const ChatBox = memo(function ChatBox({ ref, reader, pc, pane, sent, card
   let part = "", turnAt = 0, unnamed = false;
   // an agent that its own background work wakes again and again is told as working for hours: this counts from what it works on now, as its end will say.
   // Right after it was woken nothing tells yet when that was
-  const said = lastTold(entries), wokenAt = status === "working" && said?.type === "text" && said.ends && said.at !== null ? said.at + WOKEN_MS : null, isWoken = wokenAt !== null && Date.now() > wokenAt, [, passes] = useState<number | null>(null);
-  // no news comes at that moment
-  useEffect(() => {
-    if (wokenAt === null || isWoken) return;
-    const timer = setTimeout(() => passes(wokenAt), Math.max(0, wokenAt - Date.now()) + 1);
-    return () => clearTimeout(timer);
-  }, [wokenAt, isWoken]);
+  const said = lastTold(entries), isWoken = useCome(status === "working" && said?.type === "text" && said.ends && said.at !== null ? said.at + WOKEN_MS : undefined);
+  if (key !== null && status) worked.set(key, Date.now());
+  const reply = known && resting && view && key !== null ? awaited(sent, view, has!, worked.get(key)) : null, isSlow = useCome(reply?.from), isLong = useCome(reply?.until);
   // without a word an agent at work would seem to be done. Before the first connection only that one has its line, or another chat would jump
   const { connection } = pc, cut = known || (connection === "connecting" && status !== "working") ? null
     : pc.update === "runs" ? t.updatesOvis : connection === "lost" || connection === "off" ? t.noPc : connection === "update" || connection === "refused" ? `${pc.name} · ${t.connection[connection]}` : t.connection[connection];
@@ -485,7 +495,7 @@ export const ChatBox = memo(function ChatBox({ ref, reader, pc, pane, sent, card
             {view?.from === "record" && view.runs?.recap && !live && !isTold && <div className="mt-3"><NoteRow note={{ type: "note", id: "recap", at: null, of: "recap", text: view.runs.recap }} /></div>}
           </div></CollieHome.Provider>
           {/* in the room below the rows: nothing moves for it. Without the PC, or where the chat could not be read, that is said already */}
-          {isSeen && connected && !failed && view && <Late reader={reader} />}
+          {isSeen && connected && !failed && view && <Late reader={reader} awaits={isSlow && !isLong} />}
         </div>
       </div>
       {!atEnd && <div ref={down} className={`pointer-events-none absolute inset-x-0 bottom-[calc(.75rem+var(--over,0px))] flex justify-center gap-2 ${fits ? "" : "invisible"}`}>

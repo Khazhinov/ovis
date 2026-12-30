@@ -3,7 +3,7 @@ import { fc } from "../../../../packages/protocol/property.test-helpers.ts";
 import type { Entry } from "../../../../packages/wire/v1.ts";
 import type { Sent } from "../outbox.ts";
 import type { ChatView } from "./reader.ts";
-import { found, neverCame, rowsOf, shown } from "./rows.ts";
+import { awaited, found, neverCame, rowsOf, shown } from "./rows.ts";
 
 /** What agents make of a person's words as they write them down. */
 const LETTERS = { "as they are": (text: string) => text, "without the icons of a font": (text: string) => text.replace(/[\ue000-\uf8ff]/g, ""), "with blanks for a tab": (text: string) => text.replaceAll("\t", "    "), "with a blank after the sign of a command": (text: string) => text.replace(/^!(?=\S)/, "! ") };
@@ -61,5 +61,44 @@ it("has each message once, whoever sent it, as it waits and once the agent has i
     [{ letters: "without the icons of a font", tells: false, ahead: 0, pause: 2_000, events: [{ mine: "\ue0b0 ls \ue0b1 -l" }, { takes: true }, { answers: true }] }],
     // and holds a message until its jobs are over
     [{ letters: "as they are", tells: false, ahead: 0, pause: ENDS, events: [{ mine: "go on" }, { reads: 20 }, { answers: true }, { reads: 20 }] }],
+  ] });
+});
+
+const LAST = { answers: { type: "text", text: "There are 12." }, looks: { type: "tool", name: "Read", summary: "bolts.csv", ok: true }, stops: { type: "note", of: "stop", text: "Stopped" }, lists: { type: "files", files: [] }, thinks: { type: "note", text: "Another model" } } as const;
+const happens = fc.oneof(
+  { weight: 4, arbitrary: fc.record({ mine: fc.constantFrom("And the bolts?", "go on", "/model", "!make") }) }, { weight: 1, arbitrary: fc.record({ theirs: fc.constantFrom("And the bolts?", "stop that") }) }, { weight: 4, arbitrary: fc.constant({ takes: true as const }) },
+  { weight: 3, arbitrary: fc.constantFrom({ status: "working" as const }, { status: "idle" as const }) }, { weight: 1, arbitrary: fc.constantFrom(...Object.keys(LAST) as (keyof typeof LAST)[]).map((adds) => ({ adds })) }, { weight: 4, arbitrary: fc.record({ passes: fc.constantFrom(300, 2_500, 30_000, 61_000) }) },
+);
+it("says that a reply is awaited from soon after an agent has a message from here until anything comes of it, for a minute at most, and not once the agent was seen at work (#7269)", () => {
+  fc.assert(fc.property(fc.array(happens, { maxLength: 16 }), (events) => {
+    let now = Date.UTC(2026, 11, 30), status: "working" | "idle" = "idle", worked: number | undefined, entries: Entry[] = [{ type: "text", id: "begin", at: now, text: "Hello.", ends: true }], sent: Sent[] = [], held: { text: string; since: number | null }[] = [];
+    /** When the message was delivered that the agent has and that nothing came of. */
+    let owed: number | null = null;
+    for (const [i, what] of events.entries()) {
+      now += 100;
+      const at = now, id = `e${i}`;
+      if ("mine" in what) {
+        held = [...held, { text: what.mine, since: /^[/!]/.test(what.mine) ? null : at }];
+        sent = [...sent, { request: `m${i}`, address: "", pane: "p", made: at - 50, settled: at, state: "delivered", what: { kind: "message", text: what.mine, files: [], conversation: "c", after: entries.at(-1)!.id } } as Sent];
+      } else if ("theirs" in what) held = [...held, { text: what.theirs, since: null }];
+      else if ("takes" in what) {
+        const [next, ...rest] = held;
+        held = rest;
+        // the same words of somebody else are never taken for this one here: that is the rule above
+        if (next) { entries = [...entries, { type: "user", id, at, text: next.text, files: [] }]; owed = next.since; }
+      } else if ("status" in what) ({ status } = what);
+      else if ("passes" in what) now += what.passes;
+      else { entries = [...entries, { id, at, ...LAST[what.adds] } as Entry]; if (what.adds !== "lists" && what.adds !== "thinks") owed = null; }
+      // as chat.tsx draws it: whatever is new
+      if (status === "working") worked = now;
+      const view = { from: "record", conversation: "c", before: null, after: String(entries.length), entries, ahead: 0 } as unknown as ChatView, has = found(sent, view), reply = awaited(sent, view, has, worked);
+      if (status === "working") continue;
+      expect(reply !== null && now > reply.from && now <= reply.until).toBe(owed !== null && now - owed > 2_000 && now - owed <= 60_000 && (worked ?? 0) < owed);
+    }
+  }), { examples: [
+    // Hermes has written it down, and is told to rest for some seconds more
+    [[{ mine: "And the bolts?" }, { takes: true }, { passes: 2_500 }]],
+    // somebody stopped it before it said anything
+    [[{ mine: "And the bolts?" }, { takes: true }, { status: "working" }, { status: "idle" }, { passes: 2_500 }]],
   ] });
 });
