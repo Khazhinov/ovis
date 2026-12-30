@@ -7,7 +7,7 @@ import { answerTo, type Outbox } from "./outbox.ts";
 import type { PcView } from "./pc.ts";
 import { isAway, isOn, type Pcs, paneOf, pcOf, questionIn, workspacesOf } from "./pcs.ts";
 import { alertsOf, settings, subscribeSettings } from "./settings.ts";
-import { tidy } from "./tray.ts";
+import { followLanguage, tidy } from "./tray.ts";
 
 /** Something somebody is told of a pane they do not look at: its question, the page it handed over, or else that it finished or stopped on an error. */
 export interface Told { key: string; address: string; pane: Pane; question: Question | undefined; ends?: never }
@@ -86,6 +86,7 @@ export class News {
     });
     this.#add(came);
     tidy(pcs);
+    followLanguage();
   }
 
   /** The first of them is the one to show. It stays the first until it goes. */

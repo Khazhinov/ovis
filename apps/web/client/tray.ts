@@ -1,9 +1,11 @@
 import { askedIn, onlyForPage } from "../../../packages/wire/plain.ts";
 import type { Question } from "../../../packages/wire/v1-first.ts";
-import { canAlert } from "./alerts.ts";
+import { canAlert, stayOn } from "./alerts.ts";
 import type { PcView } from "./pc.ts";
 import { paneOf, pcOf, type Pcs, questionIn } from "./pcs.ts";
+import { speaks, subscribeSettings } from "./settings.ts";
 import { SERVED } from "./way.ts";
+import { language } from "./words.ts";
 
 /** What the tag of an alert begins with that a page showed by itself (alone.ts). */
 export const ALONE = "alone ";
@@ -75,4 +77,18 @@ export function tidy(pcs: Pcs): void {
   navigator.serviceWorker.addEventListener("message", () => { later(LOOKS_MS); });
   // those of a page that is gone, which nobody takes back: whoever opens this one sees in it what waits
   if (!document.hidden) alerts().then((all) => { for (const one of all) if (one.tag.startsWith(ALONE)) one.close(); }).catch(warn);
+}
+
+/** Tells the PC when this device speaks another language: an open page keeps the words it began with, but its alerts are read without it. */
+export function followLanguage(): void {
+  let told: string = language;
+  const hear = (): void => {
+    const now = speaks();
+    if (now === told) return;
+    told = now;
+    stayOn().catch((error: unknown) => { console.warn(error); });
+  };
+  subscribeSettings(hear);
+  addEventListener("languagechange", hear);
+  hear();
 }
