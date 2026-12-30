@@ -7,7 +7,7 @@ import { topic } from "../pi/agent.ts";
 import { UNSEEN } from "../pi/records.ts";
 import { queued } from "../pi/screen.ts";
 import { records } from "./records.ts";
-import { activity, fails, input, press, question, unsaid, written } from "./screen.ts";
+import { activity, fails, input, press, question, typed, unsaid, written } from "./screen.ts";
 
 const OMO = /(?:^|[\\/])omo(?:\.(?:js|exe|cmd))?$/i, SCRIPTS = /(?:^|[\\/])(?:node|bun)(?:\.exe)?$/i;
 /** OmO is a program of its own, or a script, or what it puts into the engine it shares with pi: herdr takes all of them for pi. */
@@ -21,5 +21,5 @@ export const omo: Agent = {
   start: ({ model, resume }) => ["omo", ...model ? ["--model", model] : [], ...resume ? ["--session-id", resume] : []],
   first: [],
   permissions: option("--permission-preset", "ask", "read-only", "auto", "accept-edits", "workspace", "full-access"),
-  shell: UNSEEN, question, press, input, unsaid, namesAtOnce: true, fails, written, activity, queued, commands, queueKey: "alt+enter", topic, aside, records, models, runs: ran,
+  shell: UNSEEN, question, press, input, unsaid, namesAtOnce: true, fails, written, typed, activity, queued, commands, queueKey: "alt+enter", topic, aside, records, models, runs: ran,
 };

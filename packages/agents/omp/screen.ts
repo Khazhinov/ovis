@@ -149,12 +149,17 @@ const isRule = (line = ""): boolean => /^─{8,}$/.test(line);
  * It has eight shapes, with the status over it or under it. The right end of that may be docked on the rule over it.
  */
 function lineOn(lines: readonly string[]): { top: number; from: number; to: number } | null {
-  const bow = lines.findLastIndex((line) => /^╰─(?: |$)/.test(line)), last = lines.length - 1;
+  // near the end, or with nothing under it but the rest of a long text
+  const lowest = (begins: RegExp, end = lines.length): number => {
+    const at = lines.findLastIndex((line, at) => at < end && begins.test(line));
+    return at >= lines.length - 12 || lines.slice(at + 1, end).every((line) => !line || line.startsWith("  ")) ? at : -1;
+  };
+  const bow = lowest(/^╰─(?: |$)/), last = lines.length - 1;
   // the rows of a box over its last one stand between its sides
   if (bow > 0) return { top: lines.findLastIndex((line, at) => at < bow && !line.startsWith("│")), from: bow, to: last + 1 };
   const isTop = (at: number): boolean => isRule(lines[at]) || (/^─{4,}[^─].*─$/.test(lines[at] ?? "") && lines[at + 1]!.startsWith("❯"));
   const end = lines.findLastIndex((line, at) => at < last && line !== "");
-  let from = lines.findLastIndex((line, at) => at < last && /^[❯▎▐]/.test(line)), to = last, top = from;
+  let from = isRule(lines[end]) ? -1 : lowest(/^[❯▎▐]/, last), to = last, top = from;
   if (isRule(lines[end])) { top = lines.findLastIndex((_, at) => at < end && isTop(at)); from = top + 1; to = end; } else {
     // these two stand before each of its rows
     while (/^[▎▐]/.test(lines[from] ?? "") && lines[from - 1]?.[0] === lines[from]![0]) from--;
@@ -163,19 +168,34 @@ function lineOn(lines: readonly string[]): { top: number; from: number; to: numb
   return top >= 0 && (/ · .*\d%\/|◫/.test(lines[last]!) || (top < from && /\d%\/|◫/.test(lines[top]!))) ? { top, from, to } : null;
 }
 
-/** A hint of omp's own is at the right of its line, and what it proposes to say next has the faint colour of the `π` the status starts with. */
-export function input(screen: Screen): "empty" | "draft" | null {
+/** What it draws beside a row of its line: `│ │` or `╰─ ─╯` of a box, `▐ ▌`, or a sign. */
+const EDGES = /^(?:│(.*)│|▐(.*?)▌?|(?:╰─|[❯▎])(.*?)(?:─╯)?)$/;
+/**
+ * The rows of its line without what is omp's own there: a hint at the right, and what it proposes to say next, or how a word may
+ * go on, in the faint colour of the `π` the status starts with. null where the line is not on the screen.
+ */
+function rowsOn(screen: Screen): string[] | null {
   // a box that closes with a key has the keys
   const box = boxOn(linesOf(screen));
   if (box && (/^(?:Ask|Allow tool|Custom answer)\b/.test(box.title) || /⎋|\bEsc\b|\u{f12b7}/iu.test(box.parts.at(-1)!.at(-1) ?? ""))) return null;
-  const tail = screen.trimEnd().split(/\r?\n/).slice(-12).map((row) => cells(row).filter(({ dim }) => !dim));
-  const words = (row: readonly Cell[]) => row.map(({ char }) => char).join("").trimEnd(), at = lineOn(tail.map(words));
+  const rows = screen.trimEnd().split(/\r?\n/).map((row) => cells(row).filter(({ dim }) => !dim));
+  const words = (row: readonly Cell[]) => row.map(({ char }) => char).join("").trimEnd(), at = lineOn(rows.map(words));
   if (!at) return null;
-  const isUnder = at.to === tail.length;
-  if (isUnder && at.top < at.from - 1) return "draft";
-  const faint = tail.at(isUnder ? at.from - 1 : -1)!.find(({ char }) => !/[╭─ ]/.test(char));
-  const own = tail.slice(at.from, at.to).map((row) => words(faint?.char === "π" && faint.color ? row.filter(({ color }) => color !== faint.color) : row).replace(/^(?:╰─|[❯▎▐])|─╯$/g, ""));
-  return own.join("").replace(/^ {10,}\S.*$/, "").trim() ? "draft" : "empty";
+  const isUnder = at.to === rows.length, from = isUnder ? at.top + 1 : at.from, faint = rows.at(isUnder ? at.top : -1)?.find(({ char }) => !/[╭─ ]/.test(char));
+  const own = rows.slice(from, at.to).map((row) => words(faint?.char === "π" && faint.color ? row.filter(({ color }) => color !== faint.color) : row).replace(EDGES, "$1$2$3"));
+  // the hint is no word of theirs: it has another colour than the blanks before it
+  const first = rows[from] ?? [], hint = first.findIndex(({ char }, at) => at > 9 && char !== " ");
+  return /^ {10,}\S/.test(own[0] ?? "") && (!first[hint]?.color || first[hint].color !== first[hint - 1]!.color) ? [] : own;
+}
+export function input(screen: Screen): "empty" | "draft" | null {
+  const rows = rowsOn(screen);
+  return rows && (rows.join("").trim() ? "draft" : "empty");
+}
+/** For a long paste the line has a sign alone, `📄 #1`: a card of that name over the status tells how long it is. */
+export function typed(screen: Screen): string | null {
+  const text = rowsOn(screen)?.join("\n").trim() ?? null, lines = linesOf(screen), card = lines.findLastIndex((line) => /^(?:╭─+|\+-+) (\S.* #\d+) (?:─+╮|-+\+)$/.exec(line)?.[1] === text);
+  const size = card < 0 ? undefined : lines.slice(card).flatMap((line) => /^[╰+]-* (\+?\d+ (?:lines|chars)) /.exec(line)?.[1] ?? [])[0];
+  return size ? `[paste ${size}]` : text;
 }
 
 /** Its head ends with its number. */

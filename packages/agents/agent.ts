@@ -82,10 +82,17 @@ export interface Agent {
    */
   names?(path: string): string;
   /**
-   * All that stands in that line, without the sign before it; null where it is not on the screen, or takes an answer.
+   * All that stands in that line, without the sign before it; null where it is not on the screen, has more rows than are in
+   * sight, or takes an answer.
    * Ctrl+U takes out what stands before its cursor and Ctrl+K what stands behind it, a row for one or two of either.
    */
   written?(screen: Screen): string | null;
+  /**
+   * What stands there row by row, as far as it is in sight, where nobody has tried those keys or `written` does not tell all
+   * of it: to know words again that were just typed, and to take none there for the conversation's. A long paste reads
+   * `[paste #1 +30 lines]`, whatever its sign.
+   */
+  typed?(screen: Screen): string | null;
   /** When the new screen alone cannot identify the input, does the change from the empty line prove this exact paste?
    * Return false to withhold Enter, undefined to use the ordinary check for a paste that filled the terminal. */
   pasted?(before: Screen, screen: Screen, words: string): boolean | undefined;

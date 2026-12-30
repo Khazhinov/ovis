@@ -173,6 +173,9 @@ export function pasted(before: Screen, screen: Screen, words: string): boolean |
   // A paste can fill the pane. With a rule still visible, a matching suffix
   // could just be the model or effort in the footer.
   if (!now.some(line => RULE.test(line))) return undefined;
+  // or leave the lower rule alone in it, with nothing but its rows over that
+  const lowest = now.findIndex(line => RULE.test(line));
+  if (now.findLastIndex(line => RULE.test(line)) === lowest && now.slice(0, lowest).every((line, at) => /^(?: {2}|$)/.test(line) || (at === 0 && line.startsWith("> ")))) return undefined;
   const prior = linesOf(before), at = place(prior);
   if (!at || at.away || at.end !== at.from + 1 || prior[at.from] !== ">") return false;
   if (!prior.slice(0, at.from).every((line, i) => line === now[i])) return false;

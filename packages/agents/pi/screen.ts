@@ -112,8 +112,13 @@ function typedIn(screen: Screen): string {
   const { inner, isIn } = slot(screen)!, typed = inner.join("\n").trim();
   return isIn ? typed.replace(/^>\s*/, "") : typed;
 }
-/** All that stands in its line; null where that is not on the screen. */
-export const written = (screen: Screen): string | null => input(screen) && typedIn(screen);
+/** What stands in its line, as far as it is in sight; null where that is not on the screen. */
+export const typed = (screen: Screen): string | null => input(screen) && typedIn(screen);
+/** The same, where that is all of it: its rules say how many rows stand beyond them. */
+export function written(screen: Screen): string | null {
+  const lines = linesOf(screen), found = slot(screen);
+  return found && [found.from - 1, found.end].some((at) => / [↑↓] \d+ more ─+$/.test(lines[at]!)) ? null : typed(screen);
+}
 
 /** Nothing of pi's own stands in the line. */
 export function input(screen: Screen): "empty" | "draft" | null {
@@ -126,7 +131,7 @@ export function input(screen: Screen): "empty" | "draft" | null {
 }
 
 /** The line at its foot counts what it has read and written, and how much of the model's memory is full: nothing yet. What went wrong all the same is to be read, and what a command of the shell answered, of which it keeps no record before the first word. */
-export const unsaid = (terminal: string): string | null => written(terminal) !== null && !/^ *(?:Error|Warning): /m.test(terminal) && !linesOf(terminal).some((line, at, all) => /^ \$ \S/.test(line) && /^─{8,}/.test(all[at - 1] ?? ""))
+export const unsaid = (terminal: string): string | null => typed(terminal) !== null && !/^ *(?:Error|Warning): /m.test(terminal) && !linesOf(terminal).some((line, at, all) => /^ \$ \S/.test(line) && /^─{8,}/.test(all[at - 1] ?? ""))
   && /^ *(?:\$0\.000 \(sub\) )?0\.0%\//.test(linesOf(terminal).findLast((line) => /\d%\/\d/.test(line)) ?? "") ? terminal : null;
 
 /** How many messages wait. They stand together over the line that says how to edit them, each with its first line only. */
