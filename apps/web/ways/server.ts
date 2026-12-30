@@ -251,7 +251,7 @@ export class ScriptedPc {
   /** The fonts somebody put on it for its devices, each by its family, and what was asked of them. */
   readonly fonts = new Map<string, Blob>();
   readonly fontsAsked: string[] = [];
-  /** Those that were asked for, and those that come late, as also what changes the layout, the changed files and a Chrome of the person's own can: `hold` says until when. */
+  /** Those that were asked for, and those that come late, as also what changes the layout, its agents, the changed files and a Chrome of the person's own can: `hold` says until when. */
   readonly parts: string[] = [];
   readonly #late: [file: RegExp, until: Promise<void>][] = [];
   hold(file: RegExp): () => void {
@@ -516,7 +516,7 @@ export class ScriptedPc {
       behind.get(pc)!.change(pane, { quiet: on || undefined });
       return new Response(null, { status: 204 });
     }
-    if (path === "/v1/agents") return Response.json({ agents: this.agents } satisfies Agents);
+    if (path === "/v1/agents") { await this.#comes(path); return Response.json({ agents: this.agents } satisfies Agents); }
     const offers = /^\/v1\/agents\/([^/]+)\/models$/.exec(path)?.[1];
     if (offers) return this.offers.has(offers) ? Response.json(this.offers.get(offers)) : new Response(null, { status: 502 });
     if (path === "/v1/conversations") return Response.json({ conversations: this.earlier.get(query.get("folder")!) ?? [] } satisfies Conversations);

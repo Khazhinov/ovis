@@ -638,9 +638,18 @@ export const MENU_WAYS: Ways = {
     await page.keyboard.press("Escape");
     await gone(make(page));
     await menuOf(page, checkout);
+    // also before the PC has told of its agents, and the branch stays marked to be typed over as it does
+    const told = pc.hold(/^\/v1\/agents$/), marked = (): Promise<string> => branch.evaluate((input: HTMLInputElement) => input.value.slice(input.selectionStart ?? 0, input.selectionEnd ?? 0));
     await entry(page, "New worktree").click();
     await see(make(page));
+    ok(await make(page).isDisabled());
     deepEqual([await branch.inputValue(), await name.inputValue()], [`worktree/fix-login-error-${end}`, "Mine"]);
+    await has(branch);
+    equal(await marked(), `worktree/fix-login-error-${end}`);
+    told();
+    await see(first);
+    await until(() => make(page).isEnabled());
+    deepEqual([await branch.inputValue(), await name.inputValue(), await marked()], [`worktree/fix-login-error-${end}`, "Mine", `worktree/fix-login-error-${end}`]);
     await make(page).click();
     await until(() => /\/pane\/new\d+/.test(page.url()));
     const { start, ...made } = pc.layouts.at(-1) as unknown as { start: { first: { text: string } } };

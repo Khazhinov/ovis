@@ -219,7 +219,7 @@ function Form({ place, pcs, pc, own, workspace, link, earlier, tree: wants, setT
   const named = LaunchModel.safeParse(wish.model).success ? wish.model : undefined, listed = useAnswer<Models>(pc, one?.models ? `/v1/agents/${encodeURIComponent(one.id)}/models` : null)?.models, model = listed?.find(({ id }) => id === named);
   // of a model that nobody lists, as an alias, it is not known which it has
   const efforts = one?.efforts?.filter((effort) => !model || model.efforts.includes(effort)) ?? [];
-  const runs = { ...named !== undefined && { model: named }, ...efforts.includes(wish.effort) && { effort: wish.effort } }, hears = one?.first === true, long = hears && first.trimEnd().length > MOST, called = treeFor(planned, hears ? first : "");
+  const runs = { ...named !== undefined && { model: named }, ...efforts.includes(wish.effort) && { effort: wish.effort } }, hears = one?.first === true, long = hears && first.trimEnd().length > MOST, /* until the PC has told of its agents, what was written for the chosen one counts: the branch would change under whoever types over it */ called = treeFor(planned, hears || (agents === null && picked !== "") ? first : "");
   const setRuns = (now: { model?: string; effort?: string }): void => { const how = { agent: agent!, ...chosen, ...now }; setHow(how); write(begun, { how }); pin(); setState({}); };
   // nor is it begun as the settings said before, where somebody chose otherwise in them since
   const asked = state.maybe && "start" in state.maybe ? state.maybe.start : undefined, now: Partial<Start> = { ...allowed, ...runs };
