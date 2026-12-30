@@ -60,13 +60,18 @@ let rollback = new Map<string, Undo>(), timer: ReturnType<typeof setTimeout> | u
 let saving: Promise<void> | undefined, left = false;
 /** What a save was to bring that ended without an answer (LEAVES_MS), but for what was chosen anew since. */
 let unanswered = new Set<string>();
+/** What was sent past it, until all of that is answered or nobody waits for it any more; and whether anything was since the last save began: that has all of it, and what was chosen since. */
+let past: Promise<void> | undefined, passed = false;
+/** By these the PC tells the saves of this page from those of others, and of two the later one (`Saves` in packages/wire/preferences.ts). */
+const ME = Math.random().toString(36).slice(2);
+let saves = 0;
 let lastPc: { address: string; watch: boolean } | undefined, wasWatch: boolean | undefined, wasConn: string | undefined, readNext = 0;
 const watchers = new Set<() => void>(), update = (patch: Partial<SaveState>): void => { state = { ...state, ...patch }; for (const fn of watchers) fn(); };
 export const useSaveState = (): SaveState => useSyncExternalStore((fn) => { watchers.add(fn); return () => { watchers.delete(fn); }; }, () => state);
 export const saveStateNow = (): SaveState => state;
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v), stringList = (v: unknown): string[] | null => Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : null;
 const needsRevision = (batch: Record<string, unknown>): boolean => "customThemes" in batch || Object.values(batch).some(Array.isArray) || Object.keys(batch).some((k) => MAP_KEYS.has(k));
-const bodyOf = (batch: Record<string, unknown>): string => JSON.stringify({ settings: batch, ...(needsRevision(batch) && revision !== undefined ? { expected_revision: revision } : {}) });
+const bodyOf = (batch: Record<string, unknown>): string => JSON.stringify({ settings: batch, by: { page: ME, nr: saves += 1 }, ...(needsRevision(batch) && revision !== undefined ? { expected_revision: revision } : {}) });
 
 /** Whether the PC said what it has of it, or that it has nothing. */
 export const isHeard = (key: Shared): boolean => revision !== undefined || (said.byPc !== UNSAID && TOLD.has(key));
@@ -363,11 +368,14 @@ addEventListener(TOOK, () => {
 });
 /** Sends all that waits past whatever is under way, and so that it outlives the page. Nobody hears what becomes of it. */
 function sendOff(): void {
-  const made: Record<string, unknown> = {}, plain: Record<string, unknown> = {}, themes = edited(edits);
-  for (const [key, value] of Object.entries(unsent)) if (!MERGED.includes(key)) plain[key] = value; else if (isRead(key)) made[key] = value;
-  if (themes) made["customThemes"] = themes;
-  // what was made from what the PC had goes by itself and first: where that is another one by now it is refused, and is to take nothing else with it
-  for (const batch of [made, plain]) if (Object.keys(batch).length > 0) void fetch(`${lastPc?.address ?? ""}/api/preferences`, { method: "PUT", headers: { "content-type": "application/json" }, keepalive: true, body: bodyOf(batch) }).catch(() => {});
+  // without what the PC has, the themes of this device would take the place of all that other devices have brought there
+  const batch: Record<string, unknown> = { ...unsent }, themes = revision === undefined ? undefined : edited(edits);
+  for (const key of MERGED) if (!isRead(key)) delete batch[key];
+  if (themes) batch["customThemes"] = themes;
+  if (Object.keys(batch).length === 0) return;
+  passed = true;
+  const sent = fetch(`${lastPc?.address ?? ""}/api/preferences`, { method: "PUT", headers: { "content-type": "application/json" }, keepalive: true, body: bodyOf(batch) }).catch(() => {});
+  const all = past = Promise.all([past, Promise.race([sent, new Promise((late) => { setTimeout(late, REQ_MS); })])]).then(() => { if (past === all) past = undefined; });
 }
 addEventListener("pagehide", () => {
   if (left || !waits()) return;
@@ -469,6 +477,8 @@ async function send(base: string): Promise<void> {
         learn(await got.json() as SharedPreferencesDoc); rebase();
         if (left) return;
       }
+      // an older PC goes by whichever comes last
+      if (past) { await past; continue; }
       const themes = edited(edits, refuse);
       batch = { ...unsent }; mine = edits;
       if (themes && mine.length > 0) batch["customThemes"] = themes; else dropEdits(mine);
@@ -481,6 +491,8 @@ async function send(base: string): Promise<void> {
       await new Promise((done) => { setTimeout(done, LEAVES_MS); });
       // `pagehide` has sent it again
       if (left) return;
+      // or it went past this one as the page was put away
+      if (passed) continue;
       if (unanswered.size > 0) failBatch(Object.fromEntries(Object.entries(batch).filter(([key]) => unanswered.has(key))), mine, error instanceof Error ? error.message : "network");
     }
   }
@@ -491,6 +503,7 @@ async function send(base: string): Promise<void> {
 /** Saves `batch` at the PC; answers why it did not take it. */
 async function put(url: string, batch: Record<string, unknown>, mine: readonly ThemeEdit[]): Promise<string | null> {
   for (let attempt = 0; attempt < MAX_CONFLICTS; attempt++) {
+    passed = false;
     const body = bodyOf(batch), res = await fetch(url, { method: "PUT", headers: { "content-type": "application/json" }, signal: within(REQ_MS), keepalive: document.hidden && body.length < MOST_KEPT, body });
     if (res.ok) {
       const doc = await res.json() as SharedPreferencesDoc;
@@ -499,7 +512,8 @@ async function put(url: string, batch: Record<string, unknown>, mine: readonly T
       said.byPc = { ...said.byPc, ...doc.settings };
       for (const key of Object.keys(batch)) {
         if (key === "customThemes") dropEdits(mine);
-        else if (JSON.stringify(unsent[key]) === JSON.stringify(batch[key])) { delete unsent[key]; pending.delete(key); rollback.delete(key); }
+        // its answer says nothing of what went past it
+        else if (!passed && JSON.stringify(unsent[key]) === JSON.stringify(batch[key])) { delete unsent[key]; pending.delete(key); rollback.delete(key); }
         // changed again meanwhile: what was taken is what a refusal goes back to
         else if (rollback.has(key)) rollback.get(key)!.had = true;
       }
@@ -515,7 +529,8 @@ async function put(url: string, batch: Record<string, unknown>, mine: readonly T
       const body = await res.json().catch(() => null) as Partial<PreferencesConflictBody> | null;
       if (body?.error?.code === "revision_conflict" && typeof body.current?.revision === "number") {
         learn(body.current); rebase();
-        for (const key of MERGED) if (key in batch) batch[key] = unsent[key];
+        // also what was chosen anew meanwhile
+        for (const key of Object.keys(batch)) if (key in unsent) batch[key] = unsent[key];
         const themes = edited(mine, refuse);
         if (themes) batch["customThemes"] = themes;
         continue;
@@ -540,7 +555,7 @@ export const onlyWatches = (): void => { block(); };
 
 /** Resets module sync state between isolated unit tests. */
 export function resetSyncForTest(): void {
-  clearTimeout(timer); clearTimeout(asks); said.byPc = UNSAID; learned = 0; timer = undefined; saving = undefined; left = false; alertsDirty = false; alertSeq = 0; loadSeq = 0; revision = undefined; serverCustom = undefined; server = {}; pcPrefs = {}; listBases.clear(); mapBases.clear(); readNext = 0;
+  clearTimeout(timer); clearTimeout(asks); said.byPc = UNSAID; learned = 0; timer = undefined; saving = past = undefined; unanswered = new Set(); passed = left = false; alertsDirty = false; alertSeq = 0; loadSeq = 0; revision = undefined; serverCustom = undefined; server = {}; pcPrefs = {}; listBases.clear(); mapBases.clear(); readNext = 0;
   lastPc = undefined; wasWatch = undefined; wasConn = undefined; unsent = {}; retryable = {}; edits = []; failedEdits = []; lastEdit = undefined; keptThemes = undefined; pending.clear(); rollback.clear();
   state = { failed: null, retrying: false, blocked: false, saving: false, loaded: false };
 }
