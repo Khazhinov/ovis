@@ -196,6 +196,30 @@ export const READING_WAYS: Ways = {
       await until(async () => await leftBelow(scroller) < 1);
     }
   } }] as const)),
+  "the commands and skills that a message calls stand out in it and nothing else does, also as it goes, and at once where the chat is opened again": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.commands = [{ name: "review-cart", about: "Look at the cart", inside: true }, { name: "tidy", about: "Tidy up", sign: "$", inside: true }, { name: "model", about: "Choose a model" }];
+    pc.another("pay", talk({ type: "user", text: "/review-cart the totals, then $tidy them, not `/review-cart` or /review-cart/a.ts, for $5 and no /model" }, { type: "text", text: "I ran /review-cart." }, { type: "user", text: "/model opus" }, { type: "text", text: "Done." }));
+    const marks = (): Promise<string[]> => page.evaluate(() => [...CSS.highlights.get("called") ?? []].map(String)), all = ["/review-cart", "$tidy", "/model"];
+    const goes = (to: string): Promise<void> => page.evaluate((to) => { history.pushState(null, "", to); dispatchEvent(new PopStateEvent("popstate")); }, to);
+    await page.clock.install();
+    await open();
+    await until(async () => (await marks()).join() === all.join());
+    await box(page).fill("Now $tidy it");
+    await page.getByRole("button", { name: "Send", exact: true }).tap();
+    await until(async () => (await marks()).join() === [...all, "$tidy"].join());
+    pc.say("pay", { type: "user", id: "now", at: Date.now(), text: "Now $tidy it", files: [] });
+    await gone(page.locator(".mine"));
+    equal((await marks()).join(), [...all, "$tidy"].join());
+    await goes("/pane/count");
+    await until(async () => (await marks()).length === 0);
+    // by now it asks for them again, and hears nothing
+    await page.clock.fastForward("02:00");
+    await page.route("**/commands", () => {});
+    await goes("/pane/pay");
+    await see(page.getByText("Done."));
+    equal((await marks()).join(), [...all, "$tidy"].join());
+  } },
   "a chat that is only the text of its terminal says why, in every language, and leads there": { async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.unread.add("pay");
