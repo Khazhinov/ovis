@@ -472,8 +472,9 @@ export type Begun = z.infer<typeof Begun>;
  *   take           from whoever has the terminal open, where the runtime gives it to one only (`end`, "taken")
  *   watches        whoever looks may do no more than that, though the PC may that passes it on
  *   packed         whoever looks can read what is printed as a zstd stream
- *   behind         nobody is at its window: with "always" it takes the size from nobody, and whoever wants one has it before.
- *                  It gets it with "front" or the first that is typed there, or once the others have gone
+ *   behind         nobody is at its window: until somebody is, it takes the size from nobody, neither here nor on the PC itself,
+ *                  and whoever wants one has it before. With "always" it gets it with "front" or the first that is typed there;
+ *                  and in either way once nobody has it any more
  */
 export const TerminalQuery = z.object({
   viewer: id, seen: z.optional(z.coerce.number().check(z.int(), z.gte(0))),

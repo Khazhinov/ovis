@@ -47,8 +47,8 @@ interface Room { pane: string; terminal: Promise<Terminal>; places: Set<Place>; 
 
 /**
  * Where a `viewer` is. `sizes`: it wants to size it; `alone`: only as long as nobody else does, here or on the PC itself, which
- * `watching` sees. `behind`: nobody has been at its window since it came, so it takes the size from nobody, and whoever wants
- * one has it before: in `sizing` these come first.
+ * `watching` sees. `behind`: nobody has been at its window since it came. Until somebody is, it wants it no more than that
+ * either, and whoever else does has it before.
  */
 interface Place { viewer: Viewer; room: Room; grid: Grid; sizes: boolean; alone: boolean; behind: boolean; watching?: ReturnType<typeof setInterval>; showing: Showing; looks?: Looks }
 
@@ -173,8 +173,10 @@ export class Terminals {
     // what it wants of the size stays as it is, also where a whole new screen begins
     if (place && (goesOn || this.#rooms.get(pane) === place.room)) {
       place.grid = grid;
-      if (types && query.wish > viewer.wish) this.#wants(place, query.fit);
-      else if (place.behind && !query.behind) this.#isAt(place);
+      if (types && query.wish > viewer.wish) {
+        place.behind &&= query.behind !== undefined;
+        this.#wants(place, query.fit);
+      } else if (place.behind && !query.behind) this.#isAt(place);
       else if (place.room.sizing.at(-1) === place) this.#again(place.room);
       if (!goesOn) {
         place.showing.look?.leave();
@@ -210,6 +212,9 @@ export class Terminals {
     const before = this.#before.get(pane);
     if (!before) return;
     const room: Room = { pane, places: new Set(), sizing: [], terminal: Promise.resolve().then(async () => {
+      const had = room.sizing.find(({ behind }) => behind);
+      // somebody may be on the PC by now
+      if (had && await this.runtime.watched(pane, had.grid)) room.sizing = room.sizing.filter((other) => other !== had);
       const terminal = await this.#open(room, take);
       // only now: a runtime that is not up yet is asked again
       this.#before.delete(pane);
@@ -227,7 +232,7 @@ export class Terminals {
       this.#leave(viewer, true);
     }
     this.#rooms.set(pane, room);
-    for (const place of room.places) if (place.alone) this.#alone(place);
+    for (const place of room.places) if (yields(place)) this.#yields(place, place.alone);
   }
 
   /** Writes down who is there and who has the size, soon after it changed. */
@@ -238,7 +243,7 @@ export class Terminals {
       this.#keeping = undefined;
       const all = new Map(this.#before);
       for (const { pane, places, sizing } of this.#rooms.values()) {
-        const wanting = [...sizing, ...[...places].filter((place) => place.alone && !sizing.includes(place))];
+        const wanting = [...sizing, ...[...places].filter((place) => yields(place) && !sizing.includes(place))];
         if (wanting.length) all.set(pane, wanting.map((place) => ({ key: place.viewer.key, wish: place.viewer.wish, grid: place.grid, alone: place.alone, behind: place.behind, sizing: sizing.includes(place) })));
       }
       const now = JSON.stringify(Object.fromEntries(all));
@@ -259,49 +264,49 @@ export class Terminals {
   #place(viewer: Viewer, pane: string, grid: Grid, { fit, take, behind }: z.output<typeof TerminalQuery>, types: boolean): Place {
     const there = this.#rooms.get(pane);
     const room: Room = there ?? { pane, places: new Set(), sizing: [], terminal: Promise.resolve(this.#leaving.get(pane)).then(async () => {
-      const free = !place.sizes || fit === "always" || !await this.runtime.watched(pane, grid);
+      const free = !place.sizes || !yields(place) || !await this.runtime.watched(pane, grid);
       // before those who came while it was asked, and not if it said otherwise or left meanwhile
-      if (free && place.sizes && !room.sizing.includes(place)) room.sizing.splice(place.behind ? 0 : room.sizing.filter(({ behind }) => behind).length, 0, place);
+      if (free && place.sizes && !room.sizing.includes(place) && (!place.behind || room.sizing.length === 0 && this.#next(room) === place)) room.sizing.unshift(place);
       return this.#open(room, types && take !== undefined);
     }) };
-    const place: Place = { viewer, room, grid, sizes: types && fit !== undefined, alone: false, behind: types && fit === "always" && behind !== undefined, showing: newShowing() };
-    // what only windows have that nobody is at is there for whoever comes
-    const free = room.sizing.length > 0 && room.sizing.every(({ behind }) => behind);
+    const place: Place = { viewer, room, grid, sizes: types && fit !== undefined, alone: false, behind: types && fit !== undefined && behind !== undefined, showing: newShowing() };
+    const free = isFree(room);
     this.#rooms.set(pane, room);
     room.places.add(place);
     company(room);
-    if (there && place.behind && room.sizing.length) room.sizing.unshift(place);
-    else if (there) this.#size(place, place.sizes && (fit === "always" || free), undefined, place.behind);
-    if (types && fit === "alone") this.#alone(place);
+    if (there) this.#size(place, place.sizes && !place.behind && (fit === "always" || free), undefined, place.behind);
+    if (types && fit === "alone" || place.behind) this.#yields(place, fit === "alone");
     return place;
   }
 
-  /** The size it has goes to who looks on the PC, and it has one that nobody has any more, or only a window that nobody is at. herdr-core gives it to whoever types; a window of herdr 1 would show the pane as it is here. */
-  #alone(place: Place): void {
+  /** It takes the size from nobody: what it has goes to who looks on the PC, and it has one that nobody has any more, or only a window that nobody is at. herdr-core gives it to whoever types; a window of herdr 1 would show the pane as it is here. */
+  #yields(place: Place, alone: boolean): void {
     const { room } = place;
-    place.alone = true;
+    place.alone = alone;
     const look = (): void => {
-      const last = room.sizing.at(-1);
-      if (last === place ? this.runtime.kind !== "herdr" : last && !last.behind || this.#next(room) !== place) return;
+      const last = room.sizing.at(-1), isNext = (): boolean => (!last || last.behind && !place.behind) && this.#next(room) === place;
+      if (last === place ? this.runtime.kind !== "herdr" : !isNext()) return;
       void this.runtime.watched(room.pane, place.grid).then((watched) => {
-        if (!place.alone || room.sizing.at(-1) !== last) return;
+        if (!yields(place) || room.sizing.at(-1) !== last) return;
         if (last === place && watched) this.#toPc(place);
-        if (last !== place && !watched) this.#size(place, true);
+        if (last !== place && !watched && isNext()) this.#size(place, true, undefined, place.behind);
       }, () => {});
     };
+    clearInterval(place.watching);
     place.watching = setInterval(look, WATCH_MS);
     look();
   }
 
-  /** Who has the size when nobody else does: the last one who had it or came. One whose connection is lost may be this very page, before it was loaded again. */
+  /** Who has the size when nobody else does: the last one who had it or came, and a window that nobody is at only where there is no other. One whose connection is lost may be this very page, before it was loaded again. */
   #next({ places }: Room): Place | undefined {
-    return [...places].findLast(({ alone, viewer }) => alone && viewer.wire);
+    const all = [...places].filter((place) => yields(place) && place.viewer.wire);
+    return all.findLast(({ behind }) => !behind) ?? all.at(-1);
   }
 
-  /** Somebody uses it on the PC itself: it has their size from now on, and not that of a window here that nobody is at. */
+  /** Somebody uses it on the PC itself: it has their size from now on, and not that of another one here that would take it from nobody either. */
   #toPc(place: Place): void {
     const { room } = place;
-    room.sizing = room.sizing.filter((other) => other !== place && !other.behind);
+    room.sizing = room.sizing.filter((other) => !yields(other));
     room.places.delete(place);
     room.places.add(place);
     this.#again(room);
@@ -412,19 +417,22 @@ export class Terminals {
     return true;
   }
 
-  /** Somebody said so, whoever looks. With "alone" it takes the size from nobody. */
+  /** Somebody said so, whoever looks. With "alone" it takes the size from nobody, nor does a window that nobody is at. */
   #wants(place: Place, fit: z.output<typeof TerminalQuery>["fit"]): void {
+    const { behind } = place;
     stopWatching(place);
-    if (fit !== "alone") return this.#size(place, fit !== undefined);
-    this.#alone(place);
+    if (fit === undefined || fit === "always" && !behind) return this.#size(place, fit !== undefined);
+    this.#yields(place, fit === "alone");
     this.#keep();
-    if (place.room.sizing.at(-1) === place) this.#size(place, true);
+    if (place.room.sizing.at(-1) === place) this.#size(place, true, undefined, behind);
   }
 
-  /** Somebody is there: it has the size from now on, where it wants one. */
+  /** Somebody is there: it has the size from now on, where it wants one whoever looks. */
   #isAt(place: Place, terminal?: Terminal): void {
-    const { room: { sizing } } = place;
-    if (place.behind || (sizing.includes(place) && sizing.at(-1) !== place)) this.#size(place, true, terminal);
+    const { room, alone, behind } = place, had = room.sizing.includes(place);
+    place.behind = false;
+    if (behind && !alone) stopWatching(place);
+    if (behind ? !alone || had || isFree(room) : had && room.sizing.at(-1) !== place) this.#size(place, true, terminal);
   }
 
   /** It sizes the terminal from now on; or not any more, and the size goes back to who wanted one before, or to what it is without anybody here. */
@@ -433,7 +441,7 @@ export class Terminals {
     place.sizes = sizes;
     place.behind = behind;
     if (!sizes) stopWatching(place);
-    room.sizing = [...room.sizing.filter((other) => other !== place), ...sizes ? [place] : []];
+    room.sizing = [...room.sizing.filter((other) => other !== place && !(sizes && other.behind)), ...sizes ? [place] : []];
     this.#keep();
     if (!(sizes || sized) || !room.places.size) return;
     if (terminal) this.#sizeOf(room, terminal);
@@ -449,7 +457,7 @@ export class Terminals {
     const last = room.sizing.at(-1);
     this.#keep();
     paint(room, terminal);
-    terminal.size(last?.grid ?? null, last?.alone ? () => { if (last.alone) this.#toPc(last); } : undefined);
+    terminal.size(last?.grid ?? null, last && yields(last) ? () => { if (yields(last)) this.#toPc(last); } : undefined);
   }
 
   #leave(viewer: Viewer, lost: boolean): void {
@@ -476,7 +484,7 @@ export class Terminals {
         delete room.typist;
         void room.terminal.then((terminal) => paint(room, terminal), () => {});
       }
-      const next = place.alone && room.sizing.at(-1) === place && room.sizing.every((other) => other === place || other.behind) ? this.#next(room) : undefined;
+      const next = yields(place) && room.sizing.length === 1 && room.sizing[0] === place ? this.#next(room) : undefined;
       if (next) room.sizing.splice(-1, 0, next);
       this.#size(place, false);
       if (room.places.size) return;
@@ -498,6 +506,10 @@ function paint({ typist, sizing }: Room, terminal: Terminal): void {
   if (looks) terminal.looks?.(looks);
 }
 
+/** It takes the size from nobody. */
+const yields = ({ alone, behind }: Place): boolean => alone || behind;
+/** What only a window has that nobody is at is there for whoever comes. */
+const isFree = ({ sizing }: Room): boolean => sizing.length > 0 && sizing.every(({ behind }) => behind);
 /** The size it has now is wanted whoever looks, or not any more. */
 function stopWatching(place: Place): void {
   clearInterval(place.watching);
