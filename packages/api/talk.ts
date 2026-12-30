@@ -60,7 +60,7 @@ const line = ({ agent, screen }: Look): "empty" | "draft" | null | undefined => 
 const draftIn = (look: Look): string | undefined => line(look) === "draft" ? look.agent?.written?.(look.screen)?.replace(/\s+/g, " ") : undefined;
 
 /** What stands in that line, as far as it is in sight. */
-const typedIn = ({ agent, screen }: Look): string => agent?.typed?.(screen) ?? agent?.written?.(screen) ?? "";
+const typedIn = ({ agent, screen }: Look): string => agent?.typed?.(screen) ?? "";
 /** What somebody sent. */
 interface Said { request: string; text: string; /** As somebody wrote it, where it went in otherwise. */ written?: string }
 /** Where that went, as its receipt tells it. */
