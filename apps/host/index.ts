@@ -119,7 +119,7 @@ import { accessEnds, alertAccess, choicesOf, deviceOf, wishesOf } from "./routes
 import { handleRequest, type RequestServices, type ServerContext } from "./routes/dispatch.ts";
 import type { ServerOptions } from "./routes/server-options.ts";
 import { catalogLocate, startSideQuestions } from "./panes/side-question.ts";
-import { proving } from "./panes/next-held.ts";
+import { omoIn, proving } from "./panes/next-held.ts";
 import { lanHttpsCertificate, lanHttpsConfig, privateLanAddresses, privateLanPeer } from "./services/access/lan-https.ts";
 
 export const SUBMIT_DELAY_MS = 120;
@@ -738,7 +738,7 @@ export function createServer(
   const services: RequestServices = {
     chromes: chromes ?? null,
     next: next = nextOvis(stateDir, {
-      proving,
+      proving, owner: omoIn,
       usage() {
         const { showUsage } = preferences.get().settings;
         return typeof showUsage === "boolean" ? showUsage : null;
