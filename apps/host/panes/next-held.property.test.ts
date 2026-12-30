@@ -4,8 +4,12 @@ import { join } from "node:path";
 import { FED, FRONTS, LAUNCHERS, STARTS, TOLD } from "../../../packages/agents/starts.fixture.ts";
 import { Chats } from "../../../packages/api/chats.ts";
 import { herdr } from "../../../packages/api/herdr.ts";
-import type { Runtime } from "../../../packages/api/runtime.ts";
-import { telling, whoFor } from "../../../packages/api/told.fixture.ts";
+import { Questions } from "../../../packages/api/questions.ts";
+import { Receipts } from "../../../packages/api/receipts.ts";
+import { pasted, type Runtime } from "../../../packages/api/runtime.ts";
+import { Talk } from "../../../packages/api/talk.ts";
+import { type Told, telling, whoFor } from "../../../packages/api/told.fixture.ts";
+import { Turns } from "../../../packages/api/turns.ts";
 import { withTempDir } from "../../../packages/protocol/fs-test-helpers.ts";
 import { fc } from "../../../packages/protocol/property.test-helpers.ts";
 import { claudeProjectDir } from "../agents/claude/claude-store.ts";
@@ -41,6 +45,25 @@ it.skipIf(process.platform === "win32")("knows an OmO under any name that a laun
     expect(who).toEqual({ list: known, chat: known, card: known });
     if (own) expect((await new Chats(runtime).read(there.ids[0]!)).entries.map((entry) => "text" in entry && entry.text)).toEqual(["Fix the login", "It works again."]);
   }), { numRuns: 60, examples: [[LAUNCHERS[0]!, { own: true, late: 6_958, pid: process.pid, cwd }, "pi", false]] });
+}), 30_000);
+
+it.skipIf(process.platform === "win32")("sends a message into the conversation that an OmO has open, whoever started it, also while its Claude ends and another one begins (#2186, #7286)", inHome(async (_, sessions) => {
+  const recorded = readFileSync(new URL("../../../packages/agents/omo/recordings/5.1.188-draft-56.ansi", import.meta.url), "utf8"), line = (words: string): string => recorded.replace("a word for you", () => words);
+  writes(sessions, "one", [["user", "Fix the login"], ["assistant", "It works again."]]);
+  holdRecord(sessions, "one", process.pid, { pid: process.pid, bootAtMs: hostBootAt(), processStartedAtMs: processStart.processStartedAt(process.pid), cwd });
+  const argv = fc.constantFrom(...LAUNCHERS, ...STARTS.filter(({ id }) => id === "omo").map(({ argv }) => argv)), text = fc.stringMatching(/^[a-z]{3,9}( [a-z가-힣]{2,9}){1,4}$/);
+  // herdr has a word for it only while a Claude is there, which is another one each time. It comes and goes while somebody looks at the screen, at every second look
+  const pane = ({ argv, there }: { argv: readonly string[]; there: readonly boolean[] }): Told => {
+    let looks = 0;
+    const asks = (): boolean => there[Math.min(looks >> 1, there.length - 1)]!;
+    return { get told() { return asks() ? "claude" : null; }, get commands() { return [argv, ...asks() ? [CLAUDE] : []]; }, get pids() { return [process.pid, 2 ** 29 + looks]; }, screen: ([paste, enter]) => { looks++; const words = paste?.slice(6, -6) ?? ""; return enter ? `${words}\n\n${line("")}` : line(words); } };
+  };
+  await fc.assert(fc.asyncProperty(fc.array(fc.record({ argv, there: fc.array(fc.boolean(), { minLength: 2, maxLength: 12 }), text }), { minLength: 10, maxLength: 10 }), async (sent) => {
+    using there = telling("herdr", sent.map(pane), cwd);
+    const runtime = ovis(there.socket), chats = new Chats(runtime), talk = new Talk(runtime, new Questions(runtime, chats), chats, new Receipts(null), new Turns());
+    const got = await Promise.all(sent.map(async ({ text }, at) => { const id = there.ids[at]!, { conversation } = await chats.read(id); return [conversation, (await talk.message(id, { request: crypto.randomUUID(), text, files: [], conversation })).result]; }));
+    expect(got.map((one, at) => [...one, ...there.typed[at]!])).toEqual(sent.map(({ text }) => [expect.any(String), "delivered", pasted(text), "enter"]));
+  }), { numRuns: 3, endOnFailure: true });
 }), 30_000);
 
 it.skipIf(process.platform === "win32")("shows in the chat of an OmO what the person said and nothing that the Claude which works for it was told, whatever herdr calls it and whichever hook spoke (#2310, #2322)", inHome(async (home, sessions) => {
