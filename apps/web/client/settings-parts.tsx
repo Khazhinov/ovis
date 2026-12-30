@@ -5,6 +5,7 @@ import { Check, ChevronDown, ChevronRight, ClipboardPaste, CornerDownLeft, Histo
 import { createContext, type CSSProperties, isValidElement, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { BTN } from "./buttons.ts";
 import type { PcView } from "./pc.ts";
+import { inWords } from "./refused.ts";
 import { isReached } from "./way.ts";
 import { t } from "./words.ts";
 import type { SettingsWords } from "./words/settings/en.ts";
@@ -179,6 +180,6 @@ export async function readError(res: Response, fallback: string): Promise<{ code
     const body = await res.json() as { error?: { code?: unknown; message?: unknown; reason?: unknown } };
     const code = typeof body?.error?.code === "string" ? body.error.code : null;
     const message = typeof body?.error?.reason === "string" && body.error.reason ? body.error.reason : typeof body?.error?.message === "string" && body.error.message ? body.error.message : fallback;
-    return { code, message };
+    return { code, message: await inWords(message) };
   } catch { return { code: null, message: fallback }; }
 }
