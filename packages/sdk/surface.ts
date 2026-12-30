@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import { HAND_OVER, KEY_HEADER } from "../protocol/browser-control.ts";
+import { type Awaited, HAND_OVER, KEY_HEADER, type OptionChoice } from "../protocol/browser-control.ts";
 import type { PromptAnswer } from "../protocol/pane-prompt.ts";
 import type { UsageProviderId } from "../protocol/usage.ts";
 import { OvisError } from "./errors.ts";
@@ -585,6 +585,7 @@ export async function invokeSurface(
       const { control, driver, lastPress } = await target.browser.control(args.panelId, args.paneId, {
         fresh: args.fresh,
         own: args.own,
+        tab: args.tab,
         signal,
       });
       // the key once, as controlKey: the DevTools Protocol's address names the header it goes in
@@ -596,10 +597,14 @@ export async function invokeSurface(
         ...(lastPress === undefined ? {} : { handOver: HAND_OVER[lastPress] }),
       };
     }
+    case "browser.tabs":
+      return { tabs: await target.browser.tabs(args.paneId, { own: args.own, signal }) };
     case "browser.state":
       return args.controlKey === undefined ? target.browser.controlState(args.panelId, { after: args.after, signal }) : target.browser.driver(args.panelId, args.controlKey).state({ after: args.after, signal });
     case "browser.navigate":
     case "browser.read":
+    case "browser.wait":
+    case "browser.collect":
     case "browser.hover":
     case "browser.select":
     case "browser.click":
@@ -615,7 +620,19 @@ export async function invokeSurface(
       const driver = target.browser.driver(args.panelId, args.controlKey);
       switch (toolName) {
         case "browser.navigate": return driver.navigate(args.url, { signal });
-        case "browser.read": return driver.read({ selector: args.selector, accessibility: args.accessibility, signal });
+        case "browser.read": {
+          // one line says all that is needed of each: told twice it is most of what an agent reads
+          const { elements, ...page } = await driver.read({ selector: args.selector, accessibility: args.accessibility, visible: args.visible, signal });
+          return args.elements === true ? { ...page, elements } : page;
+        }
+        case "browser.wait": {
+          const { text, selector, url, gone, ms } = args;
+          return driver.wait({ ...text !== undefined && { text }, ...selector !== undefined && { selector }, ...url !== undefined && { url } } as Awaited, { gone, ms, signal });
+        }
+        case "browser.collect": {
+          const { items, fields, limit, scrolls } = args;
+          return driver.collect({ items, ...fields !== undefined && { fields }, ...limit !== undefined && { limit }, ...scrolls !== undefined && { scrolls } }, { signal });
+        }
         case "browser.hover":
         case "browser.select": {
           const { selector, ref, snapshotId } = args;
@@ -623,7 +640,9 @@ export async function invokeSurface(
             throw new OvisError({ kind: "usage", code: "invalid_arguments", message: toolName + " needs a selector or a ref. Only refs take a snapshotId." });
           }
           const target = selector ?? { ref: ref!, snapshotId };
-          return toolName === "browser.hover" ? driver.hover(target, { signal }) : driver.select(target, args.value, { signal });
+          if (toolName === "browser.hover") return driver.hover(target, { signal });
+          const { value, label, index } = args, option = { ...value !== undefined && { value }, ...label !== undefined && { label }, ...index !== undefined && { index } };
+          return driver.select(target, option as OptionChoice, { signal });
         }
         case "browser.click": {
           const selector = args.selector;
@@ -647,7 +666,7 @@ export async function invokeSurface(
         }
         case "browser.type": {
           if (args.ref === undefined && args.snapshotId !== undefined) throw new OvisError({ kind: "usage", code: "invalid_arguments", message: `${toolName} takes snapshotId only with ref.` });
-          return driver.type(args.text, { selector: args.selector, ref: args.ref, snapshotId: args.snapshotId, submit: args.submit, signal });
+          return driver.type(args.text, { selector: args.selector, ref: args.ref, snapshotId: args.snapshotId, clear: args.clear, submit: args.submit, signal });
         }
         case "browser.press": return driver.press(args.key, { signal });
         case "browser.scroll": return driver.scroll(args.dy, { dx: args.dx, signal });

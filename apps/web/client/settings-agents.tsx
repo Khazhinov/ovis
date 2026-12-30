@@ -13,7 +13,7 @@ import { within } from "./outbox.ts";
 import { Mark, matching } from "./parts.tsx";
 import type { PcView } from "./pc.ts";
 import { isOn, pcOf } from "./pcs.ts";
-import { OwnChromes } from "./own-chrome.tsx";
+import { OwnChromes, WhichBrowser } from "./own-chrome.tsx";
 import { pending, set, settings } from "./settings.ts";
 import { BTN, BTN_GHOST, Card, Choice, Fold, Found, INPUT, pcApi, Row, says, Segmented, Sought, SwitchRow, Toggle, Unreached } from "./settings-parts.tsx";
 import { GroupNames } from "./settings-groups.tsx";
@@ -244,9 +244,10 @@ function BrowserPage({ own, watchOnly, said, w }: { own: PcView; watchOnly: bool
   const { agentMoves } = said.rows, p = w.browser;
   return <>
     <Unreached pc={own} gone={w.pcOffline} itself={w.runtime.itself} />
+    <WhichBrowser pc={own} />
     <OwnChromes pc={own} watchOnly={watchOnly} />
     <Card group="web-pages" title={p.pages}>
-      {pcOf(own)?.browses && <SwitchRow label={p.pressLast} note={p.pressLastNote} help={p.pressLastDesc} usual checked={sharedValue("pressLastMyself") !== false} disabled={watchOnly || own.connection !== "live"} onChange={(v) => set("pressLastMyself", v, own)} />}
+      {pcOf(own)?.browses && <SwitchRow label={p.pressLast} note={p.pressLastNote} help={p.pressLastDesc} usual={false} checked={sharedValue("pressLastMyself") === true} disabled={watchOnly || own.connection !== "live"} onChange={(v) => set("pressLastMyself", v, own)} />}
       <Row label={agentMoves.label} help={agentMoves.help} wide undo={settings.agentMoves !== "full" && (() => set("agentMoves", "full", own))}><Segmented label={agentMoves.label} value={settings.agentMoves} onChange={(v) => set("agentMoves", v, own)} options={(["full", "quiet", "off"] as const).map((value) => ({ value, label: agentMoves.options[value] }))} /></Row>
     </Card>
   </>;

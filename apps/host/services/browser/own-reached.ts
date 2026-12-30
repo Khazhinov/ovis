@@ -3,8 +3,8 @@
  * (machines/ssh-candidates.ts). On Windows only the extension is available. The SSH path needs a Unix socket.
  *
  * A trial says in its environment what it may have, and nothing else is looked for then: `OVIS_OWN_CHROME`, the program on that
- * computer, with `OVIS_OWN_CHROME_DATA`, its folder of profiles; `OVIS_OWN_CHROME_SSH`, the one configuration that ssh reads, whose
- * hosts are the computers to choose from; and `OVIS_OWN_CHROME_ALLOWS`, the hosts of its made-up sites, which are on no internet.
+ * computer, with `OVIS_OWN_CHROME_DATA`, its folder of profiles; and `OVIS_OWN_CHROME_SSH`, the one configuration that ssh reads, whose
+ * hosts are the computers to choose from.
  *
  * A person can offer this PC to their extension unless OVIS_OWN_CHROME_EXTENSION=0.
  * This does not pair a browser or grant an agent access.
@@ -24,8 +24,6 @@ import { OwnChromes, type OwnChromesOptions } from "./own-chromes.ts";
 import { door } from "./own-extension.ts";
 import { type Far, far, NotReached, THIS_PC } from "./own-far.ts";
 
-/** Whoever has a device in a tailnet has it under this name, the PC of the agents among them, and with Funnel by an address of the internet. */
-const TAILNETS = "ts.net";
 /** The list does not wait longer for what this PC says of its own Chrome. */
 const LOOKS_MS = 3_000;
 
@@ -44,10 +42,10 @@ const oneEach = (all: readonly SshCandidate[]): Computers => named(all)
   .map(([{ destination, name, detail, tailnet }, ...others]) => ({ at: destination, name, detail: [...others.map((other) => other.name), ...detail ? [detail] : []].join(", ") || null, ...tailnet !== undefined && { on: true } }))
   .sort((a, b) => Number(b.on ?? false) - Number(a.on ?? false));
 
-export function ownChromes(stateDir: string, machines: Pick<MachineManager, "list" | "listSshCandidates">, over: OwnChromesOptions["over"], env: Record<string, string | undefined> = process.env, platform = process.platform, relay: () => string | undefined = () => undefined): OwnChromes | undefined {
+export function ownChromes(stateDir: string, machines: Pick<MachineManager, "list" | "listSshCandidates">, over: OwnChromesOptions["over"], env: Record<string, string | undefined> = process.env, platform = process.platform, relay: () => string | undefined = () => undefined, halts?: OwnChromesOptions["halts"]): OwnChromes | undefined {
   const extensionOnly = platform === "win32";
   if (extensionOnly && env["OVIS_OWN_CHROME_EXTENSION"] === "0") return undefined;
-  const { OVIS_OWN_CHROME: program, OVIS_OWN_CHROME_DATA: data, OVIS_OWN_CHROME_SSH: config, OVIS_OWN_CHROME_ALLOWS: allows, OVIS_OWN_CHROME_EXTENSION: extension } = env;
+  const { OVIS_OWN_CHROME: program, OVIS_OWN_CHROME_DATA: data, OVIS_OWN_CHROME_SSH: config, OVIS_OWN_CHROME_EXTENSION: extension } = env;
   if (!extensionOnly && (program !== undefined || data !== undefined) && !(program && data)) throw new Error("OVIS_OWN_CHROME and OVIS_OWN_CHROME_DATA are given together: with one alone, or an empty one, this would reach the person's own profile");
   /** This PC, where it has one of them. */
   const here = async (): Promise<Computers> => {
@@ -60,7 +58,7 @@ export function ownChromes(stateDir: string, machines: Pick<MachineManager, "lis
     return (await Promise.all((Object.keys(OWN_BROWSERS) as OwnBrowserId[]).map(has))).includes(true) ? [{ at: THIS_PC, name: hostname(), detail: null, here: true, on: true }] : [];
   };
   return new OwnChromes({
-    stateDir, over, door, extensionOnly, machines: () => machines.list(),
+    stateDir, over, halts, door, extensionOnly, machines: () => machines.list(),
     ...extension !== "0" && { bridge: { identity: () => loadRelayIdentity(stateDir), name: () => machines.list().find(({ id }) => id === LOCAL_MACHINE)?.name || hostname(), relay: () => { const at = relay(); return at === undefined ? undefined : { at, id: loadRelayIdentity(stateDir).server_id }; } } },
     far: async (options) => {
       if (extensionOnly) throw new NotReached("system", "Only the Ovis extension connects a browser on Windows");
@@ -72,7 +70,7 @@ export function ownChromes(stateDir: string, machines: Pick<MachineManager, "lis
         throw error;
       }
     },
-    sites: (place) => sites(place, { homes: [TAILNETS, hostname()], ...allows !== undefined && { allows: allows.split(",") } }),
+    sites: sites({ homes: [hostname()] }),
     computers: async () => extensionOnly ? [] : config === undefined ? (await Promise.all([here(), machines.listSshCandidates().then(oneEach)])).flat()
       : (await sshConfigHosts(await readFile(config, "utf8"))).map(({ alias, hostname }) => ({ at: alias, name: alias, detail: hostname })),
   });
