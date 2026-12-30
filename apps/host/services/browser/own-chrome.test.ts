@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { sites } from "../../../../packages/browser/sites.ts";
 import type { ControlledPage } from "./controlled-page.ts";
 import { type KeptChrome, NoChrome, PersonsChrome, WAITS } from "./own-chrome.ts";
 import { Computer, until } from "./own-computer.test-helpers.ts";
 import { door, EXTENSION, STORE } from "./own-extension.ts";
 import { type Far, NotReached, type Unreached } from "./own-far.ts";
-import { sites } from "./own-sites.ts";
 
 const SHOP = "https://shop.test/", ID = "mac", AT = "their-mac", NAME = "MacBook";
 const SOON: Partial<typeof WAITS> = { looks: 2, person: 1_000, opens: 300, comes: 200, rests: 20, asks: 5, again: [2], gives: 5_000, closes: 500 };
@@ -287,7 +287,11 @@ describe("the way there is cut", () => {
       there.closesWindow();
       there.is.reached = true;
       await until(() => there.open().join() === (isCut ? "1,0" : "0,0"));
-      await opens(chrome);
+      // after a cut it may still wait for its next try, and says so
+      for (const end = Date.now() + 10_000; await whyOf(opens(chrome)) === "silent";) {
+        if (Date.now() > end) throw new Error("it does not come back");
+        await Bun.sleep(2);
+      }
       expect([isCut, told.ended, there.ours(), there.open()]).toEqual([isCut, 0, ["about:blank", SHOP], [1, 1]]);
       await chrome.forgets();
     }

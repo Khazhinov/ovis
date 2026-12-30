@@ -1,18 +1,18 @@
 /**
- * The pages of the agent's browser as the new Ovis shows them beside its panes (next/server/browser.ts), and what a person
- * does there, in the words of next/protocol/v1.ts, as input of the DevTools Protocol. Who has a page is
+ * The pages of the agent's browser as the new Ovis shows them beside its panes (packages/api/browser.ts), and what a person
+ * does there, in the words of packages/wire/v1.ts, as input of the DevTools Protocol. Who has a page is
  * browser-control.ts's to say: what a person does reaches one they took and no other.
  */
-import type { Answer, Deed, Pages } from "../../../../next/server/browser.ts";
+import type { Answer, Deed, Pages } from "../../../../packages/api/browser.ts";
+import { markedScript, shapeScript } from "../../../../packages/browser/page-scripts.ts";
+import { isKept } from "../../../../packages/browser/sites.ts";
 import { type ControlFrame, ONE_CHARACTER } from "../../../../packages/protocol/browser-control.ts";
 import type { BrowserControls } from "./browser-control.ts";
 import { BrowserPanelRefused, type PanelRefusal } from "./browser-panels.ts";
 import { inTime } from "./chrome-cdp.ts";
 import { type ControlledPage, NotStarted, type PageWindow } from "./controlled-page.ts";
 import type { OpenField } from "./page-fields.ts";
-import { isKept } from "./own-sites.ts";
 import type { InputCall } from "./page-input.ts";
-import { markedScript, shapeScript } from "./page-scripts.ts";
 
 const WHY: Partial<Record<PanelRefusal, Extract<Answer, { type: "failed" }>["why"]>> = {
   browser_control_unavailable: "browser", browser_panels_full: "full", browser_not_web: "address", browser_control_ended: "gone", pane_not_found: "gone",
@@ -248,6 +248,7 @@ export function nextPages(controls: BrowserControls): Pages {
       changed = hear;
       controls.listen(hear);
     },
+    looked: (pages) => controls.looked(pages),
     size(page, room) {
       const front = controls.takenBy(page)?.front();
       if (!room) leaves(page);

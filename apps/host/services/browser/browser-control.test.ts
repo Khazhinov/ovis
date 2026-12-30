@@ -10,9 +10,10 @@ import { withTempDir } from "../../../../packages/protocol/fs-test-helpers.ts";
 import { OPENCODE_LAST_SEEN_SOURCE } from "../../../../packages/protocol/opencode-session.ts";
 import type { HerdrPane, SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
 import { CLOSE_ENDED, fromElsewhere } from "./agent-cdp-server.ts";
-import { ActionFailed, BrowserControls } from "./browser-control.ts";
+import { BrowserControls } from "./browser-control.ts";
 import { type BrowserPanelRefused, BrowserPanels, type PanelRefusal } from "./browser-panels.ts";
 import { type ControlledPage, IsFile, NotStarted, type OpenPage, type PageView, type PageWindow } from "./controlled-page.ts";
+import { ActionFailed } from "./page-acts.ts";
 import { DialogOpen } from "./page-dialogs.ts";
 import type { InputCall } from "./page-input.ts";
 import { coming, fakePage, fakeWire, inputLines } from "./page-wire.test-helpers.ts";
@@ -21,7 +22,7 @@ import { conversation, pane, pc, roster, talks } from "./roster.test-helpers.ts"
 /** A page that records, in one list for every page, each input it was `sent`, and in another the kind of all that it was `asked`; `hold` keeps its next call of a kind pending. A window it `opens` is one more, named as `1.1`. While what it `asks` is open it does nothing. */
 function pages() {
   const sent: string[] = [], asked: string[] = [];
-  const opened: (ControlledPage & { closed: boolean; fresh: boolean; views: (PageView | null)[]; inputs: string[][]; frame(frame: ControlFrame | null, at?: string, document?: string): void; leads(to: string): void; opens(url: string): PageWindow & { readonly ready: Promise<unknown> | undefined }; asks(...dialogs: PageDialog[]): void; crash(): void })[] = [];
+  const opened: (ControlledPage & { closed: boolean; fresh: boolean; views: (PageView | null)[]; inputs: string[][]; ends: (AbortSignal | undefined)[]; frame(frame: ControlFrame | null, at?: string, document?: string): void; leads(to: string): void; opens(url: string): PageWindow & { readonly ready: Promise<unknown> | undefined }; asks(...dialogs: PageDialog[]): void; crash(): void })[] = [];
   /** each page's DevTools Protocol, as an agent's own connection meets it */
   const wires: ReturnType<typeof fakeWire>[] = [];
   const held = new Map<string, { gate: PromiseWithResolvers<void>; began: PromiseWithResolvers<void> }>();
@@ -40,6 +41,8 @@ function pages() {
     wires.push(wired);
     const views: (PageView | null)[] = [];
     const inputs: string[][] = [];
+    /** what would end each of them while it waits for a page that has just come */
+    const ends: (AbortSignal | undefined)[] = [];
     const plain = fakePage("", () => undefined);
     const leads = (to: string): void => { url = to; onChange?.(); };
     /** the dialogs that are open, or open once the one before is answered */
@@ -51,8 +54,9 @@ function pages() {
         await step("evaluate", "");
         return script.includes("elementFromPoint") ? { x: 40, y: 60, name: "Go", facts: { name: "Go" } } : { url: at(), title, text: "hello", cut: false, elements: [] };
       },
-      input: async (calls: readonly InputCall[], waitMs?: number) => {
+      input: async (calls: readonly InputCall[], waitMs?: number, given?: AbortSignal) => {
         still();
+        ends.push(given);
         inputs.push(calls.map(([method, { type }]) => typeof type === "string" ? type : method));
         const { promise: late, reject } = Promise.withResolvers<never>(), timer = waitMs === undefined ? undefined : setTimeout(() => reject(new Error("no answer")), waitMs);
         await Promise.race([Promise.all(inputLines(calls).map((line) => step(line.split(" ")[0]!, `${name} ${line}`))), late]).finally(() => clearTimeout(timer));
@@ -93,7 +97,7 @@ function pages() {
       go: async (to: Parameters<ControlledPage["go"]>[0]) => { if (typeof to === "string") sent.push(`${n} ${to}`); else leads(to.url); },
       view: async (next: PageView | null) => { views.push(next); await plain.view(next); },
       close() { page.closed = true; },
-      views, inputs, frame: onFrame, leads, opens, crash: onExit,
+      views, inputs, ends, frame: onFrame, leads, opens, crash: onExit,
     };
     opened.push(page);
     return page;
@@ -373,6 +377,67 @@ describe("a stale address", () => {
     setRoster(fresh);
   }));
 
+  /** an agent whose pane only a read taken now shows, as one that has just been started */
+  const NEW = { ...pane("w1:p4", "w1:t4", "term-d"), agent: "claude" };
+
+  it("a page that its agent drives stays while a roster read for it shows that one, however long the kept one does not, and goes once none does", () => withTempDir("ovis-control-", async (dir) => {
+    jest.useFakeTimers();
+    try {
+      let now = [...TWO_TABS, NEW];
+      const fake = pages(), { controls, panels, panelId, roster: kept, tick } = await setup(dir, fake.open, async () => roster(now));
+      const { key } = await controls.start(panelId, "w1:p4"), read = () => controls.act(panelId, key, { kind: "read" });
+      const closed = new Promise<void>((resolve) => { controls.listen(() => { if (fake.opened[0]!.closed) resolve(); }); });
+      for (let minutes = 0; minutes < 5; minutes++) {
+        kept(TWO_TABS);
+        tick(60_000);
+        jest.advanceTimersByTime(60_000);
+        expect((await read()).kind).toBe("read");
+      }
+      now = TWO_TABS;
+      jest.advanceTimersByTime(60_000);
+      await closed;
+      await expect(read()).rejects.toMatchObject({ code: "browser_control_ended", message: BROWSER_CONTROL_END_REASONS.paneClosed });
+      // the panel is beside another pane, which is there still
+      expect(panels.get(panelId).id).toBe(panelId);
+    } finally { jest.useRealTimers(); }
+  }));
+
+  it("a page that a person has stays as its agent goes that the kept roster never showed, and whoever lists those that are left hears of it", () => withTempDir("ovis-control-", async (dir) => {
+    jest.useFakeTimers();
+    try {
+      let now = [...TWO_TABS, NEW];
+      const fake = pages(), { controls, panelId, tick } = await setup(dir, fake.open, async () => roster(now));
+      await controls.start(panelId, "w1:p4");
+      controls.take(panelId);
+      expect(controls.left()).toEqual([]);
+      const told = new Promise<string[]>((resolve) => { controls.listen(() => { if (controls.left().length > 0) resolve(controls.left().map(({ pane }) => pane)); }); });
+      now = TWO_TABS;
+      tick(60_000);
+      jest.advanceTimersByTime(60_000);
+      expect([await told, fake.opened[0]!.closed]).toEqual([["w1:p4"], false]);
+    } finally { jest.useRealTimers(); }
+  }));
+
+  it("a page that a person gives back stays, too, though the kept roster has long not shown the agent that goes on in it", () => withTempDir("ovis-control-", async (dir) => {
+    jest.useFakeTimers();
+    try {
+      const fake = pages(), { controls, panels, roster: kept, tick } = await setup(dir, fake.open, async () => roster([...TWO_TABS, NEW]));
+      await controls.openBeside("w1:p1", "https://example.com/");
+      const { id } = controls.beside("w1:p1")!, listed = new Promise<void>((resolve) => { panels.subscribe(() => { if (panels.list().some((panel) => panel.id === id)) resolve(); }); });
+      controls.handBack(id);
+      await listed;
+      const { key } = await controls.start(id, "w1:p4");
+      for (let minutes = 0; minutes < 3; minutes++) {
+        kept(TWO_TABS);
+        controls.take(id);
+        tick(60_000);
+        jest.advanceTimersByTime(60_000);
+        controls.handBack(id);
+        expect([(await controls.act(id, key, { kind: "read" })).kind, fake.opened[0]!.closed]).toEqual(["read", false]);
+      }
+    } finally { jest.useRealTimers(); }
+  }));
+
   it("keeps an ended start's reason when a replacement starts before its page load answers", () => withTempDir("ovis-control-", async (dir) => {
     const fake = pages();
     const { controls, panelId, roster } = await setup(dir, fake.open);
@@ -414,6 +479,8 @@ describe("the person takes over", () => {
     const acting = controls.act(panelId, key, { kind: "type", text: "x".repeat(100), submit: true }).then(() => null, (error: unknown) => error);
     await typing.began;
     const input = controls.input(panelId, { kind: "click", x: 300, y: 200 });
+    // nor what waited still for a page that has just come
+    expect(fake.opened[0]!.ends.map((ends) => ends?.aborted)).toEqual([true]);
     typing.release();
     expect(await acting).toMatchObject({ code: "browser_control_paused" });
     await input;

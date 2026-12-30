@@ -16,8 +16,9 @@ import { LOCAL_MACHINE } from "../../../packages/protocol/machines.ts";
 import { errorResponse } from "../herdr/worded-errors.ts";
 import { deviceAuthorizationValue } from "../services/access/auth.ts";
 import { isJsonObject, jsonResponse, setRequestRoute } from "../platform/http.ts";
-import { ActionFailed, type BrowserControls } from "../services/browser/browser-control.ts";
+import type { BrowserControls } from "../services/browser/browser-control.ts";
 import { BrowserPanelRefused, type BrowserPanels } from "../services/browser/browser-panels.ts";
+import { ActionFailed } from "../services/browser/page-acts.ts";
 import { NO_ROUTE, type RouteAnswer, type RouteRequest } from "./route-request.ts";
 
 const NO_STORE = { "cache-control": "no-store" };
@@ -46,7 +47,7 @@ const fromHere = ({ ctx, loopback, forwarded }: RouteRequest): boolean => loopba
 /**
  * Whether a request may be an agent's, which is told nothing of a page a person holds and does not close it under them:
  * one that names an SDK caller, or one from this PC that no window sent. A window's read carries no Origin, but the
- * app's client numbers each of its requests (next/bridge/lib/api-request-id.ts).
+ * app's client numbers each of its requests (apps/web/bridge/lib/api-request-id.ts).
  */
 const agentCaller = (route: RouteRequest): boolean =>
   fromSdkCaller(route.request.headers) || (fromHere(route) && !personCaller(route) && !route.request.headers.has("x-request-id"));

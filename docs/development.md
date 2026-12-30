@@ -17,8 +17,8 @@ the merge base and need no record update after a split.
 
 ## Releasing
 
-On the maintainer's PC, `pr-merge --freeze "X.Y.Z release" <release PR>` holds other merges until the
-Release run succeeds (`pr-merge --unfreeze` when the release is put off).
+Pause other submissions during a release and let the merge queue drain. Resume submissions once
+the Release run succeeds or the release is postponed.
 
 1. Open a release PR that bumps `version` in `package.json` and `herdr-plugin.toml`, runs
    `bun scripts/changelog-fold.ts X.Y.Z [YYYY-MM-DD]`, adds the `by @login` credits, and adds the version
@@ -82,6 +82,8 @@ its environment, `ios-release` or `android-release`). Turn one on with
 The scheduled nightly beta (`beta.yml`) runs only while the repository variable `BETA_NIGHTLY` is `on`.
 Unset means off. Turn it on with `gh variable set BETA_NIGHTLY --body on` and off with
 `gh variable delete BETA_NIGHTLY`; a run started by hand works either way, so the workflow itself stays enabled.
+A beta is named after the next patch of the last release, or after the version in `.github/next-release` where that is
+newer and not released: `package.json` keeps the last release's version until the release PR.
 
 ### Comparing relay Worker builds
 
@@ -117,3 +119,12 @@ rewrites whole) keeps these rules:
   ([`apps/host/services/access/devices.ts`](../apps/host/services/access/devices.ts)).
 - **Rollback restores code, not data**: both releases share one state directory, so ship the reading side
   a release before the one that writes the new shape.
+
+## Optional merge coordinator
+
+Set `MERGE_REQUEST_REPOS` on the workspace server to a comma-separated list of github.com
+repositories in owner/name form. The server uses the installed `merge-request` executable for these
+repositories. Set `MERGE_REQUEST_COMMAND` to select its absolute path. A command set on its own applies
+to all github.com repositories. The command handles squash requests into main and status reads.
+An unavailable coordinator leaves the request unconfirmed. Ovis never retries it through another
+merge method. The PR view still reads checks and comments with the PC's own GitHub CLI.
