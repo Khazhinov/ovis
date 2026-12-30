@@ -68,14 +68,19 @@ export function bringPage(address: string, home: string, pane: string): void {
 
 /** By its workspace and its number, from where a box was opened last. What has left the page is not held: with it all would stay that it stood in. */
 const openers = new Map<string, WeakRef<HTMLElement>>();
-/** Keeps that: the link that was pressed, or its menu's button. Where there was none, or it was made for that press alone, as for a name in a terminal, it is what had the keyboard. */
-export function opened(home: string, place: Place, link: Element | null = null): void {
-  const id = boxesOf(home).find((box) => same(box, place))?.id, menu = (link ?? document.activeElement)?.closest("[role=menu]");
-  const from = menu ? document.getElementById(menu.getAttribute("aria-labelledby") ?? "") : link?.isConnected ? link : document.activeElement;
+function keep(from: Element | null | undefined, home: string, place: Place): void {
+  const id = boxesOf(home).find((box) => same(box, place))?.id;
   // who goes from one thing to the next in it goes back to where it was opened from
   if (id === undefined || from?.closest(`[data-box="${id}"]`)) return;
   if (from && from !== document.body) openers.set(`${home} ${id}`, new WeakRef(from as HTMLElement)); else openers.delete(`${home} ${id}`);
 }
+/** Keeps that of what shows `place`: the link that was pressed, or its menu's button. Where there was none, or it was made for that press alone, as for a name in a terminal, it is what had the keyboard. */
+export function opened(home: string, place: Place, link: Element | null = null): void {
+  const menu = (link ?? document.activeElement)?.closest("[role=menu]");
+  keep(menu ? document.getElementById(menu.getAttribute("aria-labelledby") ?? "") : link?.isConnected ? link : document.activeElement, home, place);
+}
+/** The box `id` turned out to show `place`. Another one that did so already is the only one now, and was opened again from where this one was. */
+export const found = (home: string, id: number, place: Place): void => keep(openers.get(`${home} ${id}`)?.deref(), home, place);
 /** Gives the keyboard back there once the box is closed; or, where that is gone or out of sight, to the tab that has come in its place. No field gets it by itself on a device for fingers: that would bring up the keyboard on its screen. */
 export function goBack(home: string, id: number): void {
   const from = openers.get(`${home} ${id}`)?.deref();
