@@ -180,3 +180,18 @@ test("what the list says of a job behind an OmO is what OmO's own record says of
   const real = await records.work!(new URL("../../../apps/host/fixtures/omo-background-jobs.jsonl", import.meta.url).pathname, true);
   expect(real.tasks().map(({ title, kind, state }) => [title, kind, state])).toEqual([["make docs", "monitor", "unknown"], ["make lint", "monitor", "unknown"], ["make docs", "command", "unknown"], ["make test", "command", "unknown"], ["make test", "command", "done"]]);
 });
+
+test("a helper of an OmO that ended is called by what it was asked, however far back that stands, and by its name where nothing says that (#498)", async () => {
+  await fc.assert(fc.asyncProperty(steps, async (all) => {
+    const omo = new Omo(), file = join(folder, `${Bun.randomUUIDv7()}.jsonl`);
+    for (const step of all) run(omo, step);
+    writeFileSync(file, inLines(omo.lines));
+    const notes = (await records.read(file))!.entries.flatMap((entry) => entry.type === "note" && entry.of === "task" ? [[entry.title, entry.text]] : []);
+    expect(notes).toEqual(notes.map(([, text]) => [String(text).replace("This came of ", ""), text]));
+    rmSync(file);
+  }), { examples: [[[{ start: "helper", asked: "Find where the orders are kept" }, { talk: 60 }, { end: 0, how: "done", told: "notice", isFirst: false, isIn: false }]]] });
+  // of one that began before all that is written here
+  const file = join(folder, "alone.jsonl"), ends = (task: Json): Json => ({ type: "custom_message", customType: "omo-senpi:wake", timestamp: new Date(T0).toISOString(), display: false, content: "", details: { producerDetails: [{ customType: "senpi-task.completion", details: [{ status: "completed", final_response: "Done", ...task }] }] } });
+  writeFileSync(file, inLines([{ type: "custom_message", customType: "senpi-task.send-outcome", timestamp: new Date(T0).toISOString(), display: false, content: "", details: { kind: "revived", task_id: "st_2" } }, ends({ task_id: "st_1", name: "scout" }), ends({ task_id: "st_2", name: "st_2", agent_type: "explore" }), ends({ task_id: "st_3", name: "st_3" })]));
+  expect((await records.read(file))!.entries.map((entry) => entry.type === "note" && entry.title)).toEqual(["scout", "explore", "st_3"]);
+});

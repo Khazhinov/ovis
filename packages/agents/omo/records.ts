@@ -17,7 +17,8 @@ function own(line: Json): Told[] {
       // a task that ended twice before OmO woke: as it ended last
       const tasks = new Map(groups.filter(({ customType }) => customType === "senpi-task.completion").flatMap(({ details }) => details as Json[]).map((task) => [task["task_id"], task]));
       return [...tasks.values()].flatMap((task): Told[] => [
-        { type: "note", at: timeOf(line), text: String(task["final_response"] ?? task["error"] ?? "").trim(), of: "task", title: String(task["name"] ?? task["task_id"]), ...endedOf(task["status"]) },
+        // without a name of its own it has its number for one. What it was asked to do does not stand here, but where it began
+        { type: "note", at: timeOf(line), text: String(task["final_response"] ?? task["error"] ?? "").trim(), of: "task", title: String(task["name"] !== task["task_id"] && task["name"] || (task["agent_type"] ?? task["category"] ?? task["task_id"])), ...endedOf(task["status"]), same: `${TASK}${task["task_id"]}.${timeOf(line)}` },
         ended(task["task_id"], task["status"], timeOf(line)),
       ]);
     }
@@ -29,6 +30,8 @@ function own(line: Json): Told[] {
   if (role === "toolResult" && /^(?:create|update|get)_goal$/.test(toolName) && details?.goal !== undefined) return [...tell(line), ...goalIn(details.goal)];
   return (role === "user" ? answered(line, line["message"].content) : null) ?? tell(line).map((told) => askedAfter(told, toolName));
 }
+/** So the names of these notes begin, and go on with that of the task. */
+const TASK = "task.";
 
 /** An answer that came while the agent went on stands in a frame, and words of the person's own under it, each behind its name. */
 function answered(line: Json, content: unknown): Told[] | null {
@@ -66,5 +69,17 @@ async function storeOf({ folder, processes: [front] }: Pick<Running, "folder" | 
   return join(resolve(folder, agent.replace(/^~(?=[\\/]|$)/, () => home)), "sessions");
 }
 
+const kept = piRecords(".omo", (line) => [...own(line), ...jobsIn(line), ...activity(line)], storeOf);
 /** Each process of OmO notes which conversation it has open, and takes that back as it leaves it for another. */
-export const records: Records = { ...piRecords(".omo", (line) => [...own(line), ...jobsIn(line), ...activity(line)], storeOf), holds: true, own: async (running, _records, fresh) => running.held?.("omo", fresh), crowded: (running) => running.crowded?.() === true };
+export const records: Records = {
+  ...kept, holds: true, own: async (running, _records, fresh) => running.held?.("omo", fresh), crowded: (running) => running.crowded?.() === true,
+  async read(record, from) {
+    const stretch = await kept.read(record, from);
+    if (!stretch?.entries.some(({ id }) => id.startsWith(TASK))) return stretch;
+    const { titles } = await kept.work!(record, true);
+    return { ...stretch, entries: stretch.entries.map((entry) => {
+      const task = entry.id.split(".")[1]!, about = titles.get(task);
+      return entry.type === "note" && entry.id.startsWith(TASK) && about !== undefined && about !== task ? { ...entry, title: about } : entry;
+    }) };
+  },
+};
