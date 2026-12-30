@@ -1,5 +1,7 @@
 import { expect, it, setSystemTime } from "bun:test";
-import { readFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { agentOf } from "../agents/index.ts";
 import { BESIDE, FED, FRONTS, LAUNCHERS, OTHERS, STARTS, TOLD, WORDS } from "../agents/starts.fixture.ts";
 import { fc } from "../protocol/property.test-helpers.ts";
@@ -9,7 +11,7 @@ import { herdr } from "./herdr.ts";
 import { List } from "./list.ts";
 import { Questions } from "./questions.ts";
 import { Receipts } from "./receipts.ts";
-import { pasted } from "./runtime.ts";
+import { pasted, type Runtime } from "./runtime.ts";
 import { Talk } from "./talk.ts";
 import { type Told, telling, whoFor } from "./told.fixture.ts";
 import { Turns } from "./turns.ts";
@@ -59,6 +61,20 @@ it("delivers a message to an OmO at rest, as words also where it begins with a \
   }), { numRuns: 3, endOnFailure: true });
 }, 20_000);
 
+it("keeps a message for an OmO at work in its own queue, and stops it, whatever herdr calls it (#287)", async () => {
+  const working = recorded("working"), rest = recorded("draft").replace("a word for you", ""), said = "Go on with the login", line = working.replace(/(❯\S*) (?=[^❯]*$)/, `$1 ${said}`);
+  // the key for the queue leaves the words above the line, and the one that stops it an agent at rest
+  const screen = ([first, key]: readonly string[]): string => first === "esc" ? rest : key ? `${said}\n\n${working}` : first ? line : working;
+  // what it tells herdr itself goes by the name of Pi, or by one that nobody here knows. What herdr says of any other is not its own
+  const tells = (told: string | null): boolean => ["pi", "omo", null].includes(all(told).chat);
+  await fc.assert(fc.asyncProperty(fc.array(fc.record({ told: word, agent: omo, stops: fc.boolean() }), { minLength: 20, maxLength: 20 }), async (panes) => {
+    using there = telling("herdr", panes.map(({ told, agent }) => ({ told, commands: [agent.argv, FED["claude"]![0]!], title: TITLE, screen, status: (typed) => tells(told) && typed[0] !== "esc" ? "working" : "idle" })));
+    const runtime = herdr(there.socket, undefined, false), chats = new Chats(runtime), talk = new Talk(runtime, new Questions(runtime, chats), chats, new Receipts(null), new Turns()), request = crypto.randomUUID();
+    const got = await Promise.all(panes.map(({ stops }, at) => stops ? talk.stop(there.ids[at]!, { request: `${request}${at}` }) : talk.message(there.ids[at]!, { request: `${request}${at}`, text: said, files: [], conversation: null })));
+    expect(got.map(({ result }, at) => [result, ...there.typed[at]!])).toEqual(panes.map(({ stops }) => stops ? ["delivered", "esc"] : ["delivered", pasted(said), "alt+enter"]));
+  }), { numRuns: 3, endOnFailure: true });
+}, 20_000);
+
 it("follows whoever comes and goes in a pane, at once where herdr says something else of it and soon where it does not, and nobody has another answer meanwhile (#2424)", async () => {
   // a launcher that is there first, and a program that herdr has no word for, or only once a Claude works for it
   const step = fc.record({ told: fc.constantFrom(null, "pi", "claude", "codex"), agent: fc.option(start, { freq: 5 }), front, beside, title: fc.constantFrom("", TITLE, "✳ Fix the login"), change: fc.nat(2), after: fc.constantFrom(300, 1_000, 2_500, 12_000) });
@@ -103,3 +119,28 @@ it("has a question of OmO stay the same one while the Claude that works for it c
     }), { numRuns: 40 });
   } finally { setSystemTime(); }
 }, 20_000);
+
+it("has an OmO at work for as long as its own record says so, whatever herdr says of the Claude that works for it, or where it says nothing (#287)", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "omo-works-")), status = fc.constantFrom<Status[]>("idle", "working", "blocked", "done", "unknown");
+  const step = fc.oneof(fc.record({ told: fc.constantFrom("claude", null), status, works: fc.boolean() }), fc.boolean().map((works) => ({ told: "pi", status: works ? "working" as const : "idle" as const, works })));
+  let run = 0;
+  try {
+    // issue #286: herdr called it a Claude at rest through a whole turn
+    await fc.assert(fc.asyncProperty(fc.array(step, { minLength: 1, maxLength: 8 }), async (steps) => {
+      const record = join(folder, `${run++}.jsonl`), pane: Told = { told: "pi", commands: [["omo"], FED["claude"]![0]!], title: TITLE }, looks: Promise<unknown>[] = [];
+      using there = telling("herdr", [pane]);
+      const own = herdr(there.socket, undefined, false), runtime: Runtime = { ...own, running: async (id) => ({ ...await own.running(id), held: () => record }) }, chats = new Chats(runtime), list = new List(runtime, "desk", 1_000, chats), look = chats.activity.bind(chats);
+      chats.activity = (...of) => { const asked = look(...of); looks.push(asked); return asked; };
+      let time = Date.parse("2026-12-30T10:00:00Z"), at = 0;
+      const add = (message: object): void => appendFileSync(record, `${JSON.stringify({ type: "message", id: `m${++at}`, parentId: at > 1 ? `m${at - 1}` : null, timestamp: new Date(time).toISOString(), message })}\n`);
+      for (const { works, ...said } of steps) {
+        Object.assign(pane, said);
+        add(works ? { role: "user", content: "Go on" } : { role: "assistant", content: [{ type: "text", text: "Done" }], stopReason: "stop" });
+        // what one reading finds the next one tells, and a turn is over once it rests for a second
+        for (let readings = 0; readings < 3; readings++) { setSystemTime(time += 3_000); await list.refresh(); await Promise.allSettled(looks.splice(0)); }
+        const { agent, status } = list.pane(there.ids[0]!)!;
+        expect([agent?.id, works ? status : ["idle", "done"].includes(status)]).toEqual(["omo", works ? "working" : true]);
+      }
+    }), { numRuns: 25, examples: [[[{ told: "claude", status: "idle", works: true }, { told: "claude", status: "idle", works: false }, { told: "claude", status: "idle", works: true }]]] });
+  } finally { setSystemTime(); rmSync(folder, { recursive: true, force: true }); }
+}, 30_000);
