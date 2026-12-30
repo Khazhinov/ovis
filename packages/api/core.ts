@@ -10,7 +10,7 @@ import { Refusal } from "./ask.ts";
 import { EXEC_SECONDS, type Line, lineTo, type Machine, ownLine } from "./core-line.ts";
 import { Holds, UNWATCHED } from "./core-hold.ts";
 import { coreTerminal } from "./core-terminal.ts";
-import { type Found, folderName, Homes, pasted, type Reading, type Running, type Runtime, type State } from "./runtime.ts";
+import { type Found, folderName, Homes, pasted, type Reading, type Running, type Runtime, type State, termOf } from "./runtime.ts";
 import { type Untold, Untolds } from "./untold.ts";
 import { worktreesOf } from "./worktrees.ts";
 
@@ -141,7 +141,7 @@ export function arrange(terminals: readonly Terminal[], app: Kept[] | null, own:
     return { workspace, members, tab: { kind: "tab" as const, id, name: called(byApp && !(pane && isAgentsName(byApp, pane)) ? byApp : null, given), shape: stands, alone: alone && addresses.length > 1 && addresses.includes(alone) ? alone : null, ...app || !own || loose || workspace === OTHER ? { fixed: true as const } : {} } };
   });
   /** The terminal of a workspace that says where it works. */
-  const worksAt = (id: string, members: readonly Terminal[]): Terminal => { const folder = places.of(id, members.map(({ cwd }) => cwd)); return members.find(({ cwd }) => cwd === folder)!; };
+  const worksAt = (id: string, members: readonly Terminal[]): Terminal => { const folder = places.of(id, members.map(({ address, cwd }) => ({ term: termOf(panes.get(address)!), folder: cwd }))); return members.find(({ cwd }) => cwd === folder)!; };
   const nameOf = (id: string, members: readonly Terminal[]): string => {
     if (id === OTHER) return "Other terminals";
     const space = app?.find((candidate) => candidate.id === id);

@@ -32,6 +32,13 @@ export async function mayClose(wanted: Change, runtime: Pick<Runtime, "elsewhere
   if (worst) throw new Refusal(`${WHY[worst]}.`, `cuts ${worst}`);
 }
 
+/** Refuses to close along with a repository what works in another one: a runtime that was started anew gives an id to another workspace, and the device that asks for it may not have heard of that yet. */
+export async function mayGoAlong(wanted: Change, list: Pick<List, "news" | "all">): Promise<void> {
+  if (wanted.do !== "close_workspace" || wanted.repo === undefined) return;
+  await list.news();
+  for (const one of list.all().entities) if (one.kind === "workspace" && one.id === wanted.workspace && one.repo?.id !== wanted.repo) throw new Refusal(`${one.name} works in another repository by now, and stays open`);
+}
+
 type Guarded = Pick<List, "news" | "pane" | "panesOf" | "all" | "isStale"> & { locks: Pick<Locks, "none" | "guards" | "misses"> };
 /** Refuses to end `ends` where one of them is locked, or is not among the panes that the list has: a runtime that has just been started may name some of its terminals only later. `places`: the tabs and workspaces that end with them. */
 function guard({ locks }: Pick<Guarded, "locks">, ends: readonly (Pick<Pane, "id" | "own"> & { isKnown: boolean })[], places: readonly string[]): void {

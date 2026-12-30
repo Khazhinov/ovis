@@ -173,7 +173,7 @@ export function herdr(socket: string, command: readonly string[] = [process.env[
             tabs: tabs.filter((tab) => tab.workspace_id === id).map((tab) => tab.tab_id),
             front: layouts.find(({ tab_id }) => tab_id === active_tab_id)?.focused_pane_id ?? undefined,
             // herdr knows the checkouts it opened as such. Of the others the shell's folder counts: a program may have gone into another one
-            folder: worktree?.checkout_path ?? (places.of(id, own.map(({ cwd }) => cwd || "")) || undefined),
+            folder: worktree?.checkout_path ?? (places.of(id, own.map(({ terminal_id: term, cwd }) => ({ term, folder: cwd || "" }))) || undefined),
             repo: worktree ? { id: worktree.repo_key, linked: worktree.is_linked_worktree } : undefined,
             // it deletes no checkout but one that it opened itself
             ...worktree?.is_linked_worktree ? { worktrees: "deletes", checkout: worktree.checkout_path } : { worktrees: "starts" },
@@ -323,7 +323,7 @@ export function herdr(socket: string, command: readonly string[] = [process.env[
       const lends = async (work: Promise<void>): Promise<void> => { borrows++; try { await work; } finally { borrows--; } };
       switch (change.do) {
         case "new_workspace": return made(z.object({ root_pane: Made }).parse(await act("workspace.create", { cwd: change.folder, label: change.name }).catch(closedFolder)).root_pane);
-        case "close_workspace": await keepsWorktrees(({ workspace_id }) => workspace_id === change.workspace); await act("workspace.close", { workspace_id: change.workspace }); break;
+        case "close_workspace": await keepsWorktrees(({ workspace_id }) => workspace_id === change.workspace); await ask("workspace.close", { workspace_id: change.workspace }, access, isIt); break;
         case "new_tab": return made(z.object({ root_pane: Made }).parse(await act("tab.create", { workspace_id: change.workspace, cwd: change.folder ?? null, label: change.name }).catch(closedFolder)).root_pane);
         case "new_worktree": {
           // herdr calls the folder by the plain letters and digits of the branch: 로그인 and 결제 both go to `worktree`

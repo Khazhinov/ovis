@@ -44,6 +44,8 @@ const SENTENCES: readonly (readonly [RegExp, string, string, string])[] = [
     "Git がロックしているワークツリーです: $1", "Git 已锁定此工作树：$1"],
   [/^(.+) is also open in (.+)\. Close that first$/s, "다른 곳에서도 열려 있어요. 먼저 닫으세요: $2",
     "ほかでも開いています。先に閉じてください: $2", "它还在其他地方打开着。请先关闭：$2"],
+  [/^(.+) works in another repository by now, and stays open$/s, "이제 다른 저장소에서 작업하는 워크스페이스라 닫지 않았어요: $1",
+    "今は別のリポジトリで作業しているワークスペースのため、閉じませんでした: $1", "此工作区现在在另一个仓库中工作，因此没有关闭：$1"],
   [/^Git still lists the worktree\. Its files are at (.+)$/s, "Git 목록에 워크트리가 남아 있어요. 파일은 여기에 있어요: $1",
     "Git の一覧にワークツリーが残っています。ファイルはここにあります: $1", "Git 的列表中仍有此工作树。它的文件位于：$1"],
   [/^There are Git submodules in (.+), and what was committed in them may be nowhere else$/s, "안에 Git 서브모듈이 있어요. 거기서 커밋한 것이 다른 곳에 없을 수 있어요: $1",
