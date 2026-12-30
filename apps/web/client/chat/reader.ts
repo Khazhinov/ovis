@@ -39,6 +39,8 @@ export interface ChatView {
   round?: number | undefined;
   /** Entries taken back when the PC told a newest page anew, by the last surviving entry before each (null at the start). */
   gone?: ReadonlyMap<string, string | null> | undefined;
+  /** By so much the clock of this device is ahead of the PC's, or by a little less: the answer that told it was on its way for a while. */
+  ahead?: number | undefined;
 }
 
 /** A part further up, where somebody went to what they had found. What is between it and the rest is not here. */
@@ -83,6 +85,8 @@ function runsWith(previous: Runs | undefined, next: Runs | undefined): Runs {
   if (previous?.model && next?.model && previous.model.id !== next.model.id && next.effort === undefined) delete runs.effort;
   return runs;
 }
+
+const aheadOf = ({ clock }: Chat): number | undefined => clock && Date.now() - clock;
 
 /** The conversation in one pane, read from what the device kept and then from the PC; or that of a `helper` of its agent, which the device does not keep. */
 export class ChatReader {
@@ -295,7 +299,7 @@ export class ChatReader {
       // what stood apart may have been left meanwhile
       const here = this.#view;
       this.#show(!here ? this.#anew(chat) : chat.fresh ? onto(here, since, this.#anew(chat))
-        : { ...here, entries: joined(here.entries, chat.entries), after: chat.after, runs: runsWith(here.runs, chat.runs), program: chat.program, waits: chat.waits, clears: chat.clears, queue: chat.queue, now: chat.now, later: chat.later, task: chat.task });
+        : { ...here, entries: joined(here.entries, chat.entries), after: chat.after, runs: runsWith(here.runs, chat.runs), program: chat.program, waits: chat.waits, clears: chat.clears, queue: chat.queue, now: chat.now, later: chat.later, task: chat.task, ahead: aheadOf(chat) });
       if (chat.fresh) {
         if (this.#view!.round !== here?.round) this.#cuts.clear();
         this.#mark(chat.entries, chat.before);
@@ -364,10 +368,11 @@ export class ChatReader {
   /** Where the picture `n` of an entry is. */
   readonly picture = (entry: string, n: number): string => `${this.at}/${encodeURIComponent(entry)}/${n}?${this.#here()}`;
 
-  #anew({ from, conversation, entries, before, after, runs, program, waits, clears, queue, now, later, task }: Chat): ChatView {
+  #anew(chat: Chat): ChatView {
+    const { from, conversation, entries, before, after, runs, program, waits, clears, queue, now, later, task } = chat;
     // a terminal does not always show what the program runs
     const same = program && this.#view?.program === program && this.#view.conversation === conversation ? this.#view.runs : undefined;
-    return { from, conversation, entries, before, after, runs: runsWith(same, { over: undefined, ...runs }), program, waits, clears, queue, now, later, task, round: (this.#view?.round ?? 0) + 1 };
+    return { from, conversation, entries, before, after, runs: runsWith(same, { over: undefined, ...runs }), program, waits, clears, queue, now, later, task, round: (this.#view?.round ?? 0) + 1, ahead: aheadOf(chat) };
   }
 
   get #key(): string { return keptAs(this.address, this.pane); }

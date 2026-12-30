@@ -1,0 +1,65 @@
+import { expect, it } from "bun:test";
+import { fc } from "../../../../packages/protocol/property.test-helpers.ts";
+import type { Entry } from "../../../../packages/wire/v1.ts";
+import type { Sent } from "../outbox.ts";
+import type { ChatView } from "./reader.ts";
+import { found, neverCame, rowsOf, shown } from "./rows.ts";
+
+/** What agents make of a person's words as they write them down. */
+const LETTERS = { "as they are": (text: string) => text, "without the icons of a font": (text: string) => text.replace(/[\ue000-\uf8ff]/g, ""), "with blanks for a tab": (text: string) => text.replaceAll("\t", "    "), "with a blank after the sign of a command": (text: string) => text.replace(/^!(?=\S)/, "! ") };
+const TEXTS = ["repeat", "go on", "\ue0b0 ls \ue0b1 -l", "ls -l", "one\ttwo", "!make"] as const;
+const bare = (text: string): string => text.replace(/[\ue000-\uf8ff]/g, "").replace(/\s+/g, " ").trim().replace(/^! ?/, "! ");
+
+const text = fc.constantFrom(...TEXTS), event = fc.oneof(
+  { weight: 3, arbitrary: fc.record({ mine: text }) }, { weight: 3, arbitrary: fc.record({ theirs: text }) }, { weight: 4, arbitrary: fc.constant({ takes: true as const }) },
+  { weight: 1, arbitrary: fc.constant({ answers: true as const }) }, { weight: 4, arbitrary: fc.record({ reads: fc.integer({ min: 20, max: 800 }) }) },
+);
+const ENDS = 25_000;
+
+it("has each message once, whoever sent it, as it waits and once the agent has it, in whatever letters that writes it down, and calls none lost that the agent holds (#5657, #5240, #2898)", () => {
+  fc.assert(fc.property(fc.record({
+    letters: fc.constantFrom(...Object.keys(LETTERS) as (keyof typeof LETTERS)[]), tells: fc.boolean(), /** So far the clock of this device is ahead of the PC's. */ ahead: fc.integer({ min: -300_000, max: 300_000 }), pause: fc.integer({ min: 2_000, max: ENDS }), events: fc.array(event, { maxLength: 24 }),
+  }), ({ letters, tells, ahead, pause, events }) => {
+    // the PC, by its own clock: what its agent wrote down, and the messages that this holds in its queue
+    let clock = Date.UTC(2026, 11, 30), entries: Entry[] = [{ type: "text", id: "begin", at: clock, text: "Hello." }], held: { text: string; mine: boolean }[] = [];
+    // this device: what it read last, and what it sent
+    let view!: ChatView, sent: Sent[] = [];
+    const all: string[] = [], read = (late: number): void => {
+      view = { from: "record", conversation: "c", before: null, after: String(entries.length), entries, ahead: ahead + late, ...tells ? held.length > 0 && { queue: held.map(({ text }) => text) } : held.length > 0 && { waits: true as const } } as ChatView;
+      const now = clock + ahead + late, has = found(sent, view);
+      // as chat.tsx: what stands in the record is known as that from then on
+      sent = sent.map((item) => { const entry = has.get(item.request); return typeof entry === "string" ? { ...item, entry } : item; });
+      const rows = rowsOf(entries, shown(sent, view, true, now), { resting: true, thinking: true, queue: view.queue, has, now: false });
+      const stand = rows.flatMap((row) => row.kind === "sent" && row.sent.what.kind === "message" ? [row.sent.what.text] : (row.kind === "entry" || row.kind === "queued") && row.entry.type === "user" ? [row.entry.text] : []);
+      // one that waits for the agent and was not sent from here is told only where the record tells of it
+      const unknown = tells ? [] : held.flatMap(({ text, mine }) => mine ? [] : [bare(text)]), here = [...all];
+      for (const one of unknown) here.splice(here.indexOf(one), 1);
+      expect(stand.map(bare).sort()).toEqual(here.sort());
+      expect(sent.filter((item) => neverCame(item, view, sent, has))).toEqual([]);
+    };
+    read(20);
+    for (const what of [...events, { reads: 20 }]) {
+      clock += pause;
+      if ("mine" in what || "theirs" in what) {
+        const mine = "mine" in what, text = mine ? what.mine : what.theirs;
+        // the same words of two people that both wait nobody can tell apart where only their number is told
+        if (mine && !tells && held.some((one) => !one.mine && bare(one.text) === bare(text))) continue;
+        held = [...held, { text, mine }];
+        all.push(bare(text));
+        if (mine) { const made = clock + ahead; sent = [...sent, { request: `m${all.length}`, address: "", pane: "p", made, settled: made + 400, state: "delivered", what: { kind: "message", text, files: [], conversation: "c", after: view.entries.at(-1)!.id } } as Sent]; }
+      } else if ("takes" in what) {
+        const [next, ...rest] = held;
+        held = rest;
+        if (next) entries = [...entries, { type: "user", id: `e${entries.length}`, at: clock, text: LETTERS[letters](next.text), files: [] }];
+      } else if ("answers" in what) entries = [...entries, { type: "text", id: `e${entries.length}`, at: clock, text: "Done." }];
+      else read(what.reads);
+    }
+  }), { examples: [
+    // the same words from another device, just before and not read here yet
+    [{ letters: "as they are", tells: false, ahead: 0, pause: 2_000, events: [{ theirs: "repeat" }, { takes: true }, { mine: "repeat" }, { reads: 20 }, { takes: true }] }],
+    // Antigravity writes none of the icons of a prompt down
+    [{ letters: "without the icons of a font", tells: false, ahead: 0, pause: 2_000, events: [{ mine: "\ue0b0 ls \ue0b1 -l" }, { takes: true }, { answers: true }] }],
+    // and holds a message until its jobs are over
+    [{ letters: "as they are", tells: false, ahead: 0, pause: ENDS, events: [{ mine: "go on" }, { reads: 20 }, { answers: true }, { reads: 20 }] }],
+  ] });
+});

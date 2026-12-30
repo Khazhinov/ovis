@@ -21,7 +21,7 @@ import { Carded, CollieHome, Elapsed, RowView, type Acts, type Live, Working } f
 import { NoteRow } from "./notes.tsx";
 import type { ChatReader } from "./reader.ts";
 import type { Place, Revealed } from "./search.tsx";
-import { aboveOf, begunAt, found, GONE_MS, isAbove, isAside, isBack, isEnd, isJoined, isMissing, isPersons, isUnwritten, lastTold, MANY, printedBy, type Row, rowsOf, shown, spent, steady } from "./rows.ts";
+import { aboveOf, begunAt, found, GONE_MS, isAbove, isAside, isBack, isEnd, isJoined, isMissing, isPersons, isUnwritten, lastTold, MANY, neverCame, printedBy, type Row, rowsOf, shown, spent, steady } from "./rows.ts";
 import { usePassage } from "./comments.ts";
 import { putsKeyboardAway } from "./reads.ts";
 import { useFolds } from "./folds.ts";
@@ -211,7 +211,7 @@ export const ChatBox = memo(function ChatBox({ ref, reader, pc, pane, sent, card
       const now = reader.view();
       if (over) return;
       // while the agent does something else at rest, as Pi when it makes its conversation shorter, a message waits
-      if (reader.failed() || now?.waits) look(GONE_MS); else if (now && isMissing(lost, now, all.current, found(all.current, now))) act.recorded(lost);
+      if (reader.failed() || now?.waits) look(GONE_MS); else if (now && neverCame(lost, now, all.current, found(all.current, now))) act.recorded(lost);
     }), ms); };
     look(lost.settled! + GONE_MS - Date.now());
     return () => { over = true; clearTimeout(timer); };

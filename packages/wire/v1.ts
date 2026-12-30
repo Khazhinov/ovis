@@ -215,6 +215,8 @@ export const Chat = z.object({
   helper: z.optional(z.string()),
   /** What that one works on, where that is not long ago. */
   task: z.optional(Task),
+  /** What the clock of the PC says, by which its entries have their times. */
+  clock: z.optional(time),
 });
 export type Chat = Omit<z.infer<typeof Chat>, "entries"> & { entries: Entry[] };
 
