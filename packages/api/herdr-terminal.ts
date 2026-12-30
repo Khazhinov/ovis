@@ -85,13 +85,15 @@ const MARKS = new RegExp(`(${"\x1b"}\\[(?:20[01]~|[A-D]))`);
  * window told it, or black on white: on a page with other ones the cursor Claude Code draws cannot be seen. Such a pair
  * goes back to plain reverse. Which one it is herdr tells when it is asked for the screen: there the cell has no colours.
  */
-const PAINTED = new RegExp(`${"\x1b"}\\[(?:(\\d+);(\\d+)H|(0(?:;[1-9](?::\\d)?)*;)38;2;(\\d+);(\\d+);(\\d+);48;2;(\\d+);(\\d+);(\\d+)m)`, "g");
-/** The rows an update paints. Behind the last place stands only whether the cursor is seen there. */
-const ROWS = new RegExp(`${"\x1b"}\\[(\\d+);\\d+H(?!${"\x1b"}\\[(?:\\?|\\d* q))`, "g");
+const PAINTED = new RegExp(`${"\x1b"}\\[(0(?:;[1-9](?::\\d)?)*;)38;2;(\\d+);(\\d+);(\\d+);48;2;(\\d+);(\\d+);(\\d+)m`, "g");
+/** What an update consists of: a place, such a pair, any other style, what else is no letter, and letters. */
+const PARTS = new RegExp(`${"\x1b"}\\[(?:(\\d+);(\\d+)H|0(?:;[1-9](?::\\d)?)*;38;2;(\\d+);(\\d+);(\\d+);48;2;(\\d+);(\\d+);(\\d+)m|([\\d;:]*)m|[<=>?]?[\\d;]*[ $]?[@-~])|${"\x1b"}\\][^${"\x1b"}]*${"\x1b"}\\\\|([^${"\x1b"}]+)`, "g");
 /** Two colours as one number, and the same two the other way round. */
 const pairOf = (...parts: readonly string[]): number => parts.reduce((all, part) => all * 256 + Number(part), 0), swapped = (pair: number): number => pair % 2 ** 24 * 2 ** 24 + Math.floor(pair / 2 ** 24);
-/** How many pairs are looked up at once, how often at most, how long what was painted before herdr answered is on its way, and how long an answer holds. */
-const PAIRS = 100, LOOKED_UP_MS = 1_000, PAINTED_MS = 50, HOLDS_MS = 10_000;
+/** How often herdr is asked at most, how long what was painted before it answered is on its way, and how long an answer holds. */
+const LOOKED_UP_MS = 1_000, PAINTED_MS = 50, HOLDS_MS = 10_000;
+/** A row and a column as one number. */
+const ROW = 2 ** 16;
 
 /** herdr makes no terminal smaller. */
 const least = ({ columns, rows }: Grid): Grid => ({ columns: Math.max(4, columns), rows: Math.max(2, rows) });
@@ -101,6 +103,13 @@ const PLACE = new RegExp(`${"\x1b"}\\[(\\d+);(\\d+)H`);
 const MAYBE = /[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{RI}\p{Cn}\u0980\u0c80\u0d3a]|\P{M}\p{M}+/gu;
 /** How many cells they have; those for private use, as in the prompts of shells, one each. */
 const cells = (text: string): number => Bun.stringWidth(text.replace(/\p{Co}/gu, " "));
+/** Those with which herdr does not count as this program does: half a flag, and what the scripts of India and those that came of them put together with marks. */
+const OTHER = /^\p{RI}$|[\u0980\u0c80\u0d3a]|[\u0900-\u0dff\u0f00-\u109f\u1700-\u17ff\u1900-\u1cff\ua800-\uabff\u{10a00}-\u{11fff}]\p{M}/u;
+/** A row of the screen by its columns. `isCut`: up to the first of these alone, as nobody knows where what is behind it stands. */
+function columnsOf(line: string): { columns: Cell[]; isCut: boolean } {
+  const all = cellsOf(line), end = all.findIndex(({ char }) => OTHER.test(char));
+  return { isCut: end >= 0, columns: (end < 0 ? all : all.slice(0, end)).flatMap((cell) => Array.from({ length: cells(cell.char) }, () => cell)) };
+}
 /**
  * Whether an update paints every cell of a screen of this size, and none beside it: it may have been painted before the
  * size it has now. herdr says the place of what stands after a letter that may have other cells there than here.
@@ -175,69 +184,92 @@ export async function herdrTerminal(asked: Asked, wanted: Grid | null, take: boo
       if (stack !== "<") modes.set(name, mode);
     }
   };
-  /** The pair that stands for plain reverse, and the one for no colours at all, which herdr writes only where a program set its own. */
-  let reversed: number | null = null, normal: number | null = null;
-  /** Where the pairs stand that are still to be looked up, the last ones painted, and those that have been. */
-  const asks = new Map<number, { row: number; column: number; behind: string }>(), known = new Set<number>();
-  let knownTill = 0, lookedUp = false, normalStands = false;
+  /** The pair that stands for plain reverse. */
+  let reversed: number | null = null;
+  /** By its place each cell that stands there in such a pair, and in which: one pair may be a program's own in one place and stand for reverse in another. */
+  const stand = new Map<number, number>();
+  /** The pairs that were found to be a program's own, and until when that holds. `isOpen`: the last answer did not tell of all that stand there, and with any change the next one may. */
+  const others = new Set<number>();
+  let holdsTill = 0, isOpen = false;
   const plain = (update: string): string => {
-    if (performance.now() > knownTill) {
-      known.clear();
-      // nor does herdr write it any more where its window has the same colours by now
-      if (!normalStands) normal = null;
-      normalStands = false;
-      knownTill = performance.now() + HOLDS_MS;
-    }
-    if (asks.size > 0) {
-      const rows = new Set(Array.from(update.matchAll(ROWS), ([, row]) => Number(row)));
-      for (const [pair, { row }] of asks) if (rows.has(row)) asks.delete(pair);
-    }
-    let row = 1, column = 1, from = 0;
-    const all = update.replace(PAINTED, (style: string, toRow: string | undefined, toColumn: string, before: string, r: string, g: string, b: string, r2: string, g2: string, b2: string, at: number) => {
-      if (toRow) {
-        [row, column, from] = [Number(toRow), Number(toColumn), at + style.length];
-        return style;
-      }
+    let has = false, isNew = false;
+    const all = update.replace(PAINTED, (style: string, before: string, r: string, g: string, b: string, r2: string, g2: string, b2: string) => {
       const pair = pairOf(r, g, b, r2, g2, b2);
-      if (!known.has(pair) && !asks.has(pair)) {
-        if (asks.size === PAIRS) asks.delete(asks.keys().next().value!);
-        asks.set(pair, { row, column, behind: update.slice(from, at) });
-      }
-      if (pair === normal) normalStands = true;
-      return pair === reversed ? `\x1b[${before}7m` : style;
+      has = true;
+      if (pair === reversed) return `\x1b[${before}7m`;
+      isNew ||= !others.has(pair);
+      return style;
     });
-    if (asks.size > 0 && !lookedUp) void lookUp();
+    const isOther = (has || stand.size > 0) && note(update), isSoon = isNew || isOpen;
+    if (isSoon || isOther) ask(isSoon);
     return all;
   };
-  const lookUp = async (): Promise<void> => {
-    lookedUp = true;
-    const all = [...asks], lines = (await asked.screen().catch(() => null))?.split("\n"), was = reversed;
-    // a cell that changed before herdr answered is painted by then, and its pair no longer asked for there
-    await Bun.sleep(PAINTED_MS);
-    const rows = new Map<number, Cell[]>();
-    for (const [pair, spot] of lines ? all : []) {
-      if (asks.get(pair) !== spot) continue;
-      asks.delete(pair);
-      known.add(pair);
-      const line = rows.get(spot.row) ?? cellsOf(lines![spot.row - 1] ?? "");
-      rows.set(spot.row, line);
-      const column = spot.column + cells(Bun.stripANSI(Buffer.from(spot.behind, "latin1").toString()));
-      let next = 1;
-      const cell = line.find(({ char }) => (next += cells(char)) > column);
-      // some letters have other widths in herdr than here: then it may be behind the end of the line
-      if (!cell || cell.color || cell.back) continue;
-      if (cell.inverse) reversed = pair;
-      else normal = pair;
+  /** Keeps what stands where, and says whether that is another pair somewhere, or none any more. */
+  const note = (update: string): boolean => {
+    let at = 0, pair: number | undefined, isOther = false;
+    for (const [, row, column, r, g, b, r2, g2, b2, style, letters] of update.matchAll(PARTS)) {
+      if (row) at = Number(row) * ROW + Number(column);
+      else if (r) pair = pairOf(r, g!, b!, r2!, g2!, b2!);
+      else if (style !== undefined) pair = undefined;
+      else if (letters) for (let left = cells(Buffer.from(letters, "latin1").toString()); left > 0; left--, at++) {
+        if (stand.get(at) === pair) continue;
+        isOther = true;
+        asking?.changed.add(at);
+        if (pair === undefined) stand.delete(at); else stand.set(at, pair);
+      }
     }
-    // among colours a program set for all of its screen, reverse is right as it comes
-    if (normal !== null && (reversed === normal || reversed === swapped(normal))) reversed = null;
+    return isOther;
+  };
+  /** When herdr is asked next, and when it was last. `asking`: it has not answered yet. Which cells have changed since, and whether it is to be asked again then, soon (true) or not. */
+  let asksAt = Infinity, askedAt = -Infinity, next: ReturnType<typeof setTimeout> | undefined, asking: { changed: Set<number>; again?: boolean } | undefined;
+  /** `isSoon`: at once, though once a second at most, and else once what is known holds no more. */
+  const ask = (isSoon: boolean): void => {
+    if (asking) return void (asking.again ||= isSoon);
+    const now = performance.now(), at = Math.max(now, askedAt + LOOKED_UP_MS, isSoon ? now : holdsTill);
+    if (over || at >= asksAt) return;
+    asksAt = at;
+    clearTimeout(next);
+    next = setTimeout(() => void lookUp(), at - now);
+  };
+  const lookUp = async (): Promise<void> => {
+    const mine: typeof asking = asking = { changed: new Set() }, was = reversed;
+    asksAt = Infinity;
+    const lines = (await asked.screen().catch(() => null))?.split("\n");
+    // what changed before it answered is painted by then
+    await Bun.sleep(PAINTED_MS);
+    askedAt = performance.now();
+    if (askedAt >= holdsTill) {
+      // a picture that moves has others all the while
+      others.clear();
+      holdsTill = askedAt + HOLDS_MS;
+    }
+    const rows = new Map<number, ReturnType<typeof columnsOf>>(), told = new Set<number>();
+    isOpen = false;
+    /** The one for no colours at all, which herdr writes only where a program set those of its whole screen. */
+    let normal: number | null = null;
+    for (const [at, pair] of lines ? stand : []) {
+      if (mine.changed.has(at)) continue;
+      const row = Math.floor(at / ROW), line = rows.get(row) ?? columnsOf(lines![row - 1] ?? ""), cell = line.columns[at % ROW - 1];
+      rows.set(row, line);
+      // herdr also leaves out the blanks at the end of a row, which tells nothing
+      if (!cell) { isOpen ||= line.isCut; continue; }
+      told.add(pair);
+      if (cell.color || cell.back) others.add(pair);
+      else if (cell.inverse) reversed = pair;
+      else others.add(normal = pair);
+    }
+    // among those reverse is right as it comes
+    if (reversed !== null && normal !== null && (reversed === normal || reversed === swapped(normal))) {
+      others.add(reversed);
+      reversed = null;
+    }
+    isOpen ||= [...stand.values()].some((pair) => !told.has(pair));
     if (reversed !== was && !over) {
       for (const state of readers.values()) state.waits = true;
       paint();
     }
-    await Bun.sleep(LOOKED_UP_MS);
-    lookedUp = false;
-    if (asks.size > 0 && !over) void lookUp();
+    asking = undefined;
+    if (!lines || mine.again !== undefined) ask(!lines || mine.again === true);
   };
   const show = (painted: string, says?: Grid & { whole: boolean }): void => {
     shows = true;
@@ -443,6 +475,7 @@ export async function herdrTerminal(asked: Asked, wanted: Grid | null, take: boo
   const stop = (): void => {
     clearInterval(looking);
     clearTimeout(again);
+    clearTimeout(next);
   };
 
   return {
