@@ -79,14 +79,18 @@ export function tidy(pcs: Pcs): void {
   if (!document.hidden) alerts().then((all) => { for (const one of all) if (one.tag.startsWith(ALONE)) one.close(); }).catch(warn);
 }
 
+/** So long after the PC did not take it, as it was away, it is told again. */
+const AGAIN_MS = 30_000;
 /** Tells the PC when this device speaks another language: an open page keeps the words it began with, but its alerts are read without it. */
 export function followLanguage(): void {
-  let told: string = language;
+  let told: string = language, again: ReturnType<typeof setTimeout> | undefined;
   const hear = (): void => {
     const now = speaks();
     if (now === told) return;
     told = now;
-    stayOn().catch((error: unknown) => { console.warn(error); });
+    clearTimeout(again);
+    // only its answer may have been lost: nobody knows which one it has by then
+    stayOn().catch((error: unknown) => { console.warn(error); again = setTimeout(() => { told = ""; hear(); }, AGAIN_MS); });
   };
   subscribeSettings(hear);
   addEventListener("languagechange", hear);
