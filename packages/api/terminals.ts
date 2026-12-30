@@ -99,6 +99,8 @@ export class Terminals {
   /** By pane, who was there when the server before this one ended. */
   #before = new Map<string, z.output<typeof Kept>[string]>();
   #keeping: ReturnType<typeof setTimeout> | undefined;
+  /** By pane, why it could not be opened, as it was written down last. */
+  readonly #troubles = new Map<string, string>();
   /** Until those are given up who have not come back. */
   readonly #waiting: ReturnType<typeof setTimeout>;
   #written = "";
@@ -329,17 +331,25 @@ export class Terminals {
       if (all.length) tell(all.length === 1 ? all[0]! : Buffer.concat(all));
     };
     const tellWord = (word: TerminalWord): void => { flush(); tell(JSON.stringify(word)); };
-    const over = async (why?: "exited" | "taken"): Promise<void> => {
+    const over = async (why?: "exited" | "taken", trouble?: string): Promise<void> => {
       showing.over = true;
       flush();
       // for all: who comes from now on opens it anew
       if (this.#rooms.get(room.pane) === room) this.#rooms.delete(room.pane);
-      const there = await this.runtime.read().then(({ panes }) => panes.some(({ id }) => id === room.pane), () => true);
+      // null: the runtime does not answer, which the list of the PC tells
+      const there = await this.runtime.read().then(({ panes }) => panes.some(({ id }) => id === room.pane), () => null);
+      if (there === false) this.#troubles.delete(room.pane);
+      // whoever waits for it comes back every few seconds
+      if (there && trouble && this.#troubles.get(room.pane) !== trouble) {
+        this.#troubles.set(room.pane, trouble);
+        console.warn(`The terminal of ${room.pane} cannot be opened: ${trouble}`);
+      }
       // one that has just come back is greeted first
       await viewer.last;
       if (!isHere()) return;
-      const end = why ?? (there ? undefined : showing.look ? "exited" : "gone");
+      const end = why ?? (there !== false ? undefined : showing.look ? "exited" : "gone");
       if (end) say(viewer, { type: "end", why: end });
+      else if (there && trouble) say(viewer, { type: "problem", why: trouble });
       const { wire } = viewer;
       this.#leave(viewer, false);
       wire?.close(end ? DONE : AGAIN);
@@ -349,12 +359,15 @@ export class Terminals {
       if (!isHere()) return;
       showing.look = terminal.look({
         // on herdr-core somebody at the PC may have given it another one
-        screen: (grid, theirs, kept) => tellWord({ type: "screen", ...grid, yours: !theirs && room.sizing.at(-1) === place && same(grid, place.grid), ...theirs && { theirs: true as const }, ...kept && { kept: true as const } }),
+        screen: (grid, theirs, kept) => {
+          this.#troubles.delete(room.pane);
+          tellWord({ type: "screen", ...grid, yours: !theirs && room.sizing.at(-1) === place && same(grid, place.grid), ...theirs && { theirs: true as const }, ...kept && { kept: true as const } });
+        },
         print: (bytes) => { if (parts.push(bytes) === 1) queueMicrotask(flush); },
         shown: () => tellWord({ type: "shown" }),
-        end: (why) => void over(why),
+        end: (why, said) => void over(why, said),
       }, history);
-    } catch { await over(); }
+    } catch (error) { await over(undefined, error instanceof Error ? error.message : String(error)); }
   }
 
   #type(viewer: Viewer, place: Place, bytes: Uint8Array): void {

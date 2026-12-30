@@ -503,6 +503,8 @@ export type TerminalQuery = z.input<typeof TerminalQuery>;
  *   shown   and here it is whole. A viewer shows it in one step, and nothing flickers
  *   company whether somebody else looks at it over this server, who may type too. It is no frame, and is told after `here` and
  *           whenever it changes, to a viewer whose address asks for it. Before it was, nobody knows
+ *   problem the pane is there, and its terminal cannot be opened: `why`, in English. The connection closes behind this, and the
+ *           viewer comes back, as that may be mended by then
  *   end     the program is over; or the pane is not there; or somebody else has the terminal now. A connection that closes
  *           without this was lost, and the viewer comes back
  */
@@ -512,6 +514,7 @@ export const TerminalWord = z.discriminatedUnion("type", [
   z.object({ type: z.literal("screen"), columns: z.number(), rows: z.number(), yours: z.boolean(), theirs: z.optional(z.literal(true)), kept: z.optional(z.literal(true)) }),
   z.object({ type: z.literal("shown") }),
   z.object({ type: z.literal("company"), is: z.boolean() }),
+  z.object({ type: z.literal("problem"), why: z.string() }),
   z.object({ type: z.literal("end"), why: word(["exited", "gone", "taken", "ended"], "ended") }),
 ]);
 export type TerminalWord = z.infer<typeof TerminalWord>;

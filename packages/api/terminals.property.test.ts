@@ -1,12 +1,12 @@
-import { afterAll, afterEach, beforeEach, expect, it, jest } from "bun:test";
+import { afterAll, afterEach, beforeEach, expect, it, jest, spyOn } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fc } from "../protocol/property.test-helpers.ts";
-import type { ViewerWord } from "../wire/v1.ts";
+import type { TerminalWord, ViewerWord } from "../wire/v1.ts";
 import type { Runtime } from "./runtime.ts";
 import { type Grid, type Reader, same, type Terminal } from "./terminal.ts";
-import { Terminals, type Wired } from "./terminals.ts";
+import { AGAIN, Terminals, type Wired } from "./terminals.ts";
 import { Turns } from "./turns.ts";
 
 const folder = mkdtempSync(join(tmpdir(), "visits-")), file = join(folder, "sizes.json");
@@ -187,4 +187,57 @@ it("gives the size of a terminal to no page that nobody is at, while somebody is
     ["herdr", [opens(0, "always", true), opens(1, "always", false), page(1, "is come to")]],
     ["herdr", [opens(0, "always", false), opens(1, "always", true), page(0, "is lost"), page(0, "is to fit"), page(0, "is back", true)]],
   ] });
+});
+
+/** What becomes of a terminal that is opened. "fails": the runtime cannot open it, and "ends": it is over before it has shown anything, each for that reason, if any is known. */
+type Comes = { is: "shows" | "is gone" | "is not answered" } | { is: "fails" | "ends"; why?: string };
+const comes: fc.Arbitrary<Comes> = fc.oneof(
+  fc.record({ is: fc.constantFrom("shows" as const, "is gone" as const, "is not answered" as const) }),
+  fc.record({ is: fc.constantFrom("fails" as const, "fails" as const, "ends" as const), why: fc.constantFrom("herdr is not there", "herdr is too old") }), fc.constant({ is: "ends" as const }),
+);
+
+it("tells whoever opens the terminal of a pane that is there why that cannot be, and writes it down once as long as it is so (#1012)", async () => {
+  const warn = spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    await fc.assert(fc.asyncProperty(fc.array(fc.record({ pane: fc.constantFrom("p", "q"), viewers: fc.integer({ min: 1, max: 2 }), comes }), { minLength: 1, maxLength: 8 }), async (all) => {
+      let now: Comes = { is: "shows" };
+      const terminal: Terminal = {
+        look(reader) {
+          if (now.is === "ends") { const { why } = now; queueMicrotask(() => reader.end(undefined, why)); } else { reader.screen({ columns: 80, rows: 24 }); reader.shown(); }
+          return { read() {}, leave() {} };
+        }, type: async () => {}, size() {}, leave: async () => {},
+      };
+      const terminals = new Terminals({
+        kind: "herdr", watched: async () => false,
+        async open() { if (now.is === "shows" || now.is === "ends") return terminal; throw new Error(now.is === "fails" ? now.why : "pane.get: nobody answers"); },
+        async read() { if (now.is === "is not answered") throw new Error("nobody answers"); return { panes: now.is === "is gone" ? [] : [{ id: "p" }, { id: "q" }] }; },
+      } as unknown as Runtime, new Turns());
+      /** Why each could not be opened when that was last written down. */
+      const written = new Map<string, string>(), lines: string[] = [];
+      warn.mockClear();
+      try {
+        for (const [n, { pane, viewers, comes }] of all.entries()) {
+          now = comes;
+          const seen = Array.from({ length: viewers }, (_, at) => {
+            const words: TerminalWord[] = [], one = { words, code: undefined as number | undefined, wired: terminals.connect(pane, new URLSearchParams({ viewer: `${n} ${at}`, columns: "80", rows: "24", fit: "always" }), true)! };
+            one.wired.bind({ send: (said) => { words.push(JSON.parse(said as string) as TerminalWord); }, close: (code) => { one.code = code; } });
+            return one;
+          });
+          await settled();
+          const why = "why" in comes ? comes.why : undefined, problem = why ? [{ type: "problem", why }] : [];
+          const told: { words: unknown[]; code: number | undefined } = comes.is === "shows" ? { words: [expect.objectContaining({ type: "screen" }), { type: "shown" }], code: undefined } : comes.is === "is gone" ? { words: [{ type: "end", why: "gone" }], code: 1000 } : { words: problem, code: AGAIN };
+          // the first word is the greeting
+          for (const { words: [, ...words], code } of seen) expect<typeof told>({ words, code }).toEqual(told);
+          if (why && written.get(pane) !== why) { written.set(pane, why); lines.push(why); }
+          if (comes.is === "shows" || comes.is === "is gone") written.delete(pane);
+          expect(warn.mock.calls.map(([said]) => String(said))).toEqual(lines.map((why) => expect.stringContaining(why)));
+          for (const { wired } of seen) wired.close(1000);
+          await settled();
+        }
+      } finally { terminals.stop(); }
+    }), { examples: [
+      // herdr is on no PATH
+      [[{ pane: "p", viewers: 1, comes: { is: "fails", why: "herdr is not there" } }]],
+    ] });
+  } finally { warn.mockRestore(); }
 });

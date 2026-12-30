@@ -23,6 +23,13 @@ it("has every sentence with which this PC refuses a change of its workspaces", a
   expect(said.filter((one) => !/[一-龠]/.test(translated(one, "zh")) || /[ぁ-ん가-힣]/.test(translated(one, "zh")))).toEqual([]);
 });
 
+it("has every sentence with which a terminal is not opened", () => {
+  // what herdr said last, and the system, stay as they are
+  const said = ["herdr ended without showing this terminal", "herdr ended without showing this terminal: Error: client protocol 16", "herdr-core 0.1.9 is too old to show a terminal here: 0.1.17 or later does"];
+  for (const language of ["ko", "ja", "zh"] as const) expect(said.filter((one) => translated(one, language) === one)).toEqual([]);
+  expect(korean(said[1]!)).toEndWith(": Error: client protocol 16");
+});
+
 it("has every sentence with which herdr's panes are not moved", async () => {
   const text = await Bun.file(join(import.meta.dirname, SERVER, "herdr-put.ts")).text(), said = [...[...text.matchAll(/export const ([A-Z]+ = "[^"]+"(?:, )?)+/g)].flatMap(([all]) => [...all.matchAll(/"([^"]+)"/g)].map(([, one]) => one!)), "The terminals did not answer", "The terminals did not answer, and it is where it was", "It went right of it, not left of", "It went under it, not above"];
   expect(said.length).toBe(10);

@@ -51,6 +51,12 @@ const THEIRS = /taken over|already has an attached client/;
 /** So many looks lie between two at whether they still do: each is an attach that is refused. */
 const LOOKS = 2;
 
+/** The last words of a hold as a line, behind what is said of its end. */
+const lastOf = (words: string): string => {
+  const line = Bun.stripANSI(Buffer.from(words, "latin1").toString()).replace(/\s+/g, " ").trim();
+  return line && `: ${line}`;
+};
+
 /** What is asked of herdr about the pane. */
 export interface Asked {
   hold(grid: Grid, take: boolean, took: Took): Hold;
@@ -300,15 +306,16 @@ export async function herdrTerminal(asked: Asked, wanted: Grid | null, take: boo
       if (isTaken && !theirs && asked.watch) follow(true);
       // nor could it be looked at, unless there is nothing any more to look at
       else if (theirs && !shows) void asked.place().then(() => end("taken"), () => end());
-      else end(isTaken ? "taken" : undefined);
+      else if (isTaken) end("taken");
+      else end(undefined, shows ? undefined : `herdr ended without showing this terminal${lastOf(words)}`);
     });
     return started;
   };
-  const end = (why?: "taken"): void => {
+  const end = (why?: "taken", said?: string): void => {
     over = gone = true;
     stop();
     ready.resolve();
-    for (const reader of readers.keys()) reader.end(why);
+    for (const reader of readers.keys()) reader.end(why, said);
   };
   const resize = (to: Grid): void => {
     grid = to;

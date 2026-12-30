@@ -102,6 +102,13 @@ const hasWindow = ({ width, height }: { width: number; height: number }): boolea
 /** So long what runs in a pane counts as known, where only its title told whom to ask for. */
 const PROVEN_MS = 2_000;
 
+/** What the system says of a program that is not there, or that it cannot run, tells nobody what to do. */
+function notStarted(error: unknown, program: string): never {
+  const { code, message } = error as NodeJS.ErrnoException;
+  if (code === "ENOENT" || code === "EACCES" || code === "ENOEXEC") throw new Error(`herdr could not be started. Set OVIS_HERDR_BIN to its full path: ${program} is not there, or cannot be run`);
+  throw new Error(`herdr could not be started: ${message}`);
+}
+
 /** herdr 1, over its socket. `command`: how its program is started, which alone opens a terminal, on Windows in a way of its own. `moved` and `finished`: the files that say which panes went to another workspace, and what is known of the ends of its agents. */
 export function herdr(socket: string, command: readonly string[] = [process.env["OVIS_HERDR_BIN"] || "herdr"], windows = process.platform === "win32", moved: string | null = null, finished: string | null = null): Runtime {
   const ids = new PaneIds(moved), ends = new Ends(finished);
@@ -258,8 +265,9 @@ export function herdr(socket: string, command: readonly string[] = [process.env[
         const [now, { area, rect: { width, height, panes } }] = await Promise.all([size(), stands()]), framed = panes > 1;
         return hasWindow(area) ? now : { columns: Math.max(now.columns, width - (framed ? 3 : 1)), rows: Math.max(now.rows, height - (framed ? 2 : 0)) };
       };
+      const holds = windows ? controlling(command, socket, terminal) : attaching(command, socket, terminal, size);
       return await herdrTerminal({
-        hold: windows ? controlling(command, socket, terminal) : attaching(command, socket, terminal, size), size, own,
+        hold: (...how) => { try { return holds(...how); } catch (error) { return notStarted(error, command[0]!); } }, size, own,
         watch: watching(command, socket, terminal, async (typed) => {
           await ask("pane.scroll", { pane_id, offset_from_bottom: 0 });
           await ask("pane.send_text", { pane_id, text: typed });

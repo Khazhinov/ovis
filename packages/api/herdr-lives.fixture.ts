@@ -25,8 +25,8 @@ export class HerdrLives {
   constructor() {
     this.socket = process.platform === "win32" ? `\\\\.\\pipe\\ovis-test-${crypto.randomUUID()}` : join(this.#folder, "herdr.sock");
     this.#server = Bun.listen({ unix: this.socket, socket: { data: (connection, line) => {
-      const { id, method, params } = JSON.parse(line.toString()) as { id: string; method: string; params: { workspace_id?: string } };
-      connection.write(`${JSON.stringify({ id, ...this.#answer(method, params.workspace_id) })}\n`);
+      const { id, method, params } = JSON.parse(line.toString()) as { id: string; method: string; params: { workspace_id?: string; pane_id?: string } };
+      connection.write(`${JSON.stringify({ id, ...params.pane_id === undefined ? this.#answer(method, params.workspace_id) : this.#pane(params.pane_id) })}\n`);
     } } });
   }
   [Symbol.dispose](): void { this.#server.stop(true); rmSync(this.#folder, { recursive: true, force: true }); }
@@ -57,8 +57,16 @@ export class HerdrLives {
     this.close(space);
     return { result: {} };
   }
+  /** Each in a tab of its own. */
+  #panes() { return this.spaces.flatMap(({ id, shells }) => shells.map(({ terminal, folder }, at) => ({ tab_id: `${id}:t${at + 1}`, workspace_id: id, label: `${at + 1}`, pane_id: `${id}:p${at + 1}`, terminal_id: terminal, cwd: folder }))); }
+  /** All that is asked of one before it is opened, whatever was asked. */
+  #pane(id: string): object {
+    const pane = this.#panes().find(({ pane_id }) => pane_id === id), size = { width: 120, height: 40 };
+    return pane ? { result: { pane, process_info: {}, read: { text: "" }, layout: { focused_pane_id: id, area: size, zoomed: false, panes: [{ pane_id: id, rect: size }] } } }
+      : { error: { code: "pane_not_found", message: `pane ${id} not found` } };
+  }
   #snapshot(): object {
-    const all = this.spaces.flatMap(({ id, shells }) => shells.map(({ terminal, folder }, at) => ({ tab_id: `${id}:t${at + 1}`, workspace_id: id, label: `${at + 1}`, pane_id: `${id}:p${at + 1}`, terminal_id: terminal, cwd: folder })));
+    const all = this.#panes();
     return {
       version: "0.9.5", focused_pane_id: all[0]?.pane_id ?? null, agents: [], tabs: all, panes: all.map((pane) => ({ ...pane, agent: null, agent_status: "unknown" })),
       workspaces: this.spaces.map(({ id, mark, shells }) => ({ workspace_id: id, label: basename(shells[0]!.folder), active_tab_id: `${id}:t1`, worktree: mark && { repo_key: mark.repo, checkout_path: mark.checkout, is_linked_worktree: mark.linked } })),
