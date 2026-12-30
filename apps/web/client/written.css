@@ -12,7 +12,11 @@
 .row.ends { content-visibility: visible; }
 /* what has just come, or is measured now. All else about it is as if the browser looked after it, where one does, but for
    `style`: with that word Firefox (153 to 162) drew none of these rows where a chat was opened a second time, until somebody scrolled */
-@supports (content-visibility: auto) { .row.drawn:not(.ends) { content-visibility: visible; contain: layout paint; } }
+@supports (content-visibility: auto) { .row.drawn:not(.ends, .last) { content-visibility: visible; contain: layout paint; } }
+/* that a message is on its way or waits is said for a moment, and where it stands last in the room below it: nothing moves as that comes and goes */
+.row.last { content-visibility: visible; }
+.last .mine { position: relative; }
+.last .passing { position: absolute; top: calc(100% - .125rem); right: 0; }
 /* with a mouse the time and the copies of what it is on, with a finger those of what was tapped */
 .foot { opacity: 0; pointer-events: none; }
 .row[data-over] .foot, .foot:focus-within { opacity: 1; pointer-events: auto; }
