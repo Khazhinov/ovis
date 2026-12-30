@@ -17,6 +17,8 @@ export const MOST_EDITED = 1024 * 1024;
 const MOST_TEXT = 8 * 1024 * 1024;
 const MOST_ENTRIES = 2_000;
 const PART = 256 * 1024;
+/** So much of a file is given in one piece, which nothing takes back once it is. */
+const MOST_AT_ONCE = 4 * 1024 * 1024;
 /** Opened by its own address a file would be a page of this origin, which could do all that the person can: it gets none, and no script. */
 export const ONLY_READ = { "cache-control": "no-store", "x-content-type-options": "nosniff", "cross-origin-resource-policy": "same-origin", "content-security-policy": "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'" };
 /** So many ways one path may be written, and so many files are told that a name may mean. */
@@ -54,8 +56,8 @@ export class Files {
   /** `kept`: folders nobody reaches into, beside the ones in KEYS: where Ovis has its own records. */
   constructor(private readonly kept: readonly string[] = []) {}
 
-  /** The folder's entries, or the file, whole or the part that `range` wants, `until` the right to it ends, and nothing while it is still what `known` names. `anyLetters`: who asks reads a text that is not UTF-8 too. `folder` is the pane's, for a path that begins nowhere; null without a pane. */
-  async read(path: string, folder: string | null, { range = null, known = null, download = false, anyLetters = false, until }: { range?: string | null; known?: string | null; download?: boolean; anyLetters?: boolean; until?: Until | undefined } = {}): Promise<Response> {
+  /** The folder's entries, or the file, whole or the part that `range` wants, `until` the right to it ends, and nothing while it is still what `known` names. `anyLetters`: who asks reads a text that is not UTF-8 too. `inParts`: a large one comes in small parts whoever asks. `folder` is the pane's, for a path that begins nowhere; null without a pane. */
+  async read(path: string, folder: string | null, { range = null, known = null, download = false, anyLetters = false, until, inParts = false }: { range?: string | null; known?: string | null; download?: boolean; anyLetters?: boolean; until?: Until | undefined; inParts?: boolean } = {}): Promise<Response> {
     const real = await this.reach(path, folder ?? ""), isKnown = (tag: string): boolean => known !== null && strong(known) === strong(tag);
     if ((await lstat(real)).isDirectory()) {
       const found = await list(real), allow = await this.#takes(join(real, "new"), folder) ? "GET, PUT" : "GET";
@@ -74,7 +76,7 @@ export class Files {
       if (type === "text/plain" && size > MOST_TEXT && !wanted && !download) throw new Refused(413, "too_large", "This text is too long to show at once");
       const headers = new Headers({
         "content-type": type === "text/plain" ? `text/plain; charset=${letters}` : type,
-        "content-disposition": `${download || type === "application/octet-stream" ? "attachment" : "inline"}; filename*=UTF-8''${encodeURIComponent(basename(real)).replace(/['()*]/g, (sign) => `%${sign.charCodeAt(0).toString(16)}`)}`,
+        "content-disposition": `${download || type === "application/octet-stream" ? "attachment" : "inline"}; filename*=UTF-8''${encodeURIComponent(basename(real)).replace(/['()*]/g, (sign) => `%${sign.charCodeAt(0).toString(16)}`)}; size=${size}`,
         etag: text && whole ? tagOf(start) : `"${info.mtimeNs}-${size}"`,
         allow: whole && isText(start) && await this.#editable(real, folder ?? "") ? "GET, PUT" : "GET",
         "accept-ranges": "bytes", ...ONLY_READ,
@@ -87,7 +89,9 @@ export class Files {
       if (wanted) headers.set("content-range", `bytes ${from}-${to - 1}/${size}`);
       headers.set("content-length", String(to - from));
       const init = { status: wanted ? 206 : 200, headers };
-      if (to <= start.length) return new Response(start.subarray(from, to), init);
+      // Bun tells the length of what it has whole, and of no stream: without it nobody sees how far a download is. But it sends that to its end, also where the right to it is over before: only a stream stops then
+      const bytes = to <= start.length ? start.subarray(from, to) : to - from <= MOST_AT_ONCE && !inParts ? await part(file, from, to - from) : null;
+      if (bytes?.length === to - from) return new Response(bytes, init);
       streams = true;
       return new Response(stream(file, from, to, until), init);
     } finally { if (!streams) await file.close(); }

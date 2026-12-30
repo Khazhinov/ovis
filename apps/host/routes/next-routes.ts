@@ -69,7 +69,7 @@ export function nextRoutes(route: RouteRequest): RouteAnswer | Promise<RouteAnsw
     const way = requestIngress();
     cameBy(request, way === "direct" ? loopback ? "local" : "lan" : way);
   }
-  return next.fetch(request, until, owner, !permissions.readOnly, person).then((answer) => answer ?? NO_ROUTE);
+  return next.fetch(request, until, owner, !permissions.readOnly, person, { inParts: ctx.peer.kind === "relay" }).then((answer) => answer ?? NO_ROUTE);
 }
 
 /** What only this host knows and whoever uses this PC ought to: how open it is, which devices are new, and which Ovis. */

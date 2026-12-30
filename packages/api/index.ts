@@ -48,9 +48,12 @@ import { FarWriting, type Source as Writes, telling, Writing } from "./writing.t
 /** Ends a stream, or what is about to be typed, when the right to it ends: takes what ends it, answers how to stop waiting for that. */
 export type Until = (end: () => void) => () => void;
 
+/** How an answer reaches whoever asks. `inParts`: what hands it on holds each part of it until that is through, and so gets small ones. */
+export interface Way { readonly inParts?: boolean }
+
 export interface Next {
   /** Answers a request that was already let in, or null when its path is none of these. `owner`: who asks, as the host knows them; null for the person at this PC. `types`: it may type, not only look, which it is told; what it asks for is let in or refused before. `person`: a person asks for sure, and no agent. */
-  fetch(request: Request, until?: Until, owner?: string | null, types?: boolean, person?: boolean): Promise<Response | null>;
+  fetch(request: Request, until?: Until, owner?: string | null, types?: boolean, person?: boolean, way?: Way): Promise<Response | null>;
   /** Who is to be handed the WebSocket that asks for `url`, or null when there is none there. `owner`: as for `fetch`. */
   socket(url: URL, types: boolean, until?: Until, owner?: string | null): Wired | null;
   /** Has who looks at the terminal of a pane here let go of it, for another program that wants it: `Terminals.giveWay`. */
@@ -267,14 +270,14 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
   }
 
   /** A file or a folder of this PC, or of the machine it stands for. */
-  async function file(request: Request, asked: URLSearchParams, until: Until | undefined): Promise<Response> {
+  async function file(request: Request, asked: URLSearchParams, until: Until | undefined, { inParts = false }: Way): Promise<Response> {
     if (isForeign(request)) return failure(403, "cross_site", "Only Ovis itself reads files here");
     const path = asked.get("path") ?? "", pane = asked.get("pane"), access = new AbortController(), done = until?.(() => access.abort());
     try {
       const folder = pane === null ? null : (await runtime.running(pane)).folder;
       if (request.method === "GET") {
         const range = request.headers.get("range"), known = request.headers.get("if-none-match");
-        const read = (path: string): Promise<Response> => there ? there.read(asked, folder, { range, known, until }) : asked.has("page") ? files.page(path, folder, known) : files.read(path, folder, { range, known, download: asked.has("download"), anyLetters: asked.has("letters"), until });
+        const read = (path: string): Promise<Response> => there ? there.read(asked, folder, { range, known, until }) : asked.has("page") ? files.page(path, folder, known) : files.read(path, folder, { range, known, download: asked.has("download"), anyLetters: asked.has("letters"), until, inParts });
         const answer = await read(path).catch(async (error: unknown) => {
           if (folder === null || !isMissing(error)) throw error;
           const meant = await files.meant(path, folder, asked.get("named"), (below, end) => named.ending(below, end)), [one] = meant.files;
@@ -668,7 +671,7 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
       return what === "terminal" ? terminals.connect(decodeURIComponent(pane!), searchParams, types, until)
         : what === "browser" ? browsers?.connect(decodeURIComponent(pane!), searchParams, types, until) ?? null : null;
     },
-    async fetch(request, ends, owner = null, types = true, person = false) {
+    async fetch(request, ends, owner = null, types = true, person = false, way = {}) {
       const { pathname, searchParams } = new URL(request.url), until = passed.until(ends, owner, searchParams.get("access"));
       if (!pathname.startsWith("/v1/")) return null;
       const use = (method: string): Response | null => request.method === method ? null : failure(405, "method_not_allowed", `Use ${method}`);
@@ -710,7 +713,7 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
         return use("GET") ?? (of ? Response.json(await conversations(runtime, chats, of) satisfies Conversations) : failure(400, "invalid", "Say of which folder"));
       }
       if (pathname === "/v1/worktrees") return use("GET") ?? worktrees(searchParams.get("workspace"));
-      if (pathname === "/v1/files") return (request.method === "PUT" ? null : use("GET")) ?? file(request, searchParams, until);
+      if (pathname === "/v1/files") return (request.method === "PUT" ? null : use("GET")) ?? file(request, searchParams, until, way);
       if (pathname === "/v1/page") return use("GET") ?? new Response(PAGE_HOST, { headers: HOSTS });
       if (pathname === "/v1/counts") return use("POST") ?? count(request, types);
       if (pathname === "/v1/late") return use("POST") ?? late(request, types);

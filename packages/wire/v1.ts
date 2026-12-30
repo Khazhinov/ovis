@@ -767,7 +767,8 @@ export type HeldPages = z.infer<typeof HeldPages>;
 /**
  * GET /v1/files?path=&pane=: a folder's entries as this in JSON, a file as its bytes with its `ETag`, no file as JSON; a
  * path that begins nowhere is from the folder of the pane. `Allow` names PUT where the file may be edited from this pane.
- * `Range` asks for a part, as it must of a text too long to show (413), and `&download` for a file to keep. The type of a
+ * `Range` asks for a part, as it must of a text too long to show (413), and `&download` for a file to keep. The `size` in
+ * `Content-Disposition` is that of all of it: a long one comes without a length, as it stops where the device loses its access. The type of a
  * text says how its letters are written; one that is not UTF-8 is a text only with `&letters=any`, and is not edited. With the `ETag` of a file or a folder as
  * `If-None-Match` the answer is a 304 while it is the same: for a folder, while the same names stand in it.
  *
