@@ -8,6 +8,7 @@ import type { Words } from "../writing.ts";
 /** What is known of a pane's conversation. */
 export interface ChatView {
   from: Chat["from"];
+  why?: Chat["why"];
   conversation: string | null;
   /** Oldest first. */
   entries: readonly Entry[];
@@ -369,10 +370,10 @@ export class ChatReader {
   readonly picture = (entry: string, n: number): string => `${this.at}/${encodeURIComponent(entry)}/${n}?${this.#here()}`;
 
   #anew(chat: Chat): ChatView {
-    const { from, conversation, entries, before, after, runs, program, waits, clears, queue, now, later, task } = chat;
+    const { from, why, conversation, entries, before, after, runs, program, waits, clears, queue, now, later, task } = chat;
     // a terminal does not always show what the program runs
     const same = program && this.#view?.program === program && this.#view.conversation === conversation ? this.#view.runs : undefined;
-    return { from, conversation, entries, before, after, runs: runsWith(same, { over: undefined, ...runs }), program, waits, clears, queue, now, later, task, round: (this.#view?.round ?? 0) + 1, ahead: aheadOf(chat) };
+    return { from, why, conversation, entries, before, after, runs: runsWith(same, { over: undefined, ...runs }), program, waits, clears, queue, now, later, task, round: (this.#view?.round ?? 0) + 1, ahead: aheadOf(chat) };
   }
 
   get #key(): string { return keptAs(this.address, this.pane); }

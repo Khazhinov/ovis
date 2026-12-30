@@ -135,4 +135,21 @@ export const READING_WAYS: Ways = {
       equal(seen[1], seen[0]);
     }
   } }] as const)),
+  "a chat that is only the text of its terminal says why, in every language, and leads there": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.unread.add("pay");
+    const said = new Set<string>(), line = page.getByRole("log").locator("p").first();
+    for (const language of ["en", "ko", "ja", "zh"]) for (const why of ["elsewhere", "agent", "unsure", "unreadable", "none"] as const) {
+      pc.why = why;
+      await page.addInitScript(`localStorage["ovis:settings"] = ${JSON.stringify(JSON.stringify({ language }))}`);
+      await open();
+      await see(line.locator("a"));
+      // what the device has kept is there first
+      await until(async () => !said.has(await line.innerText()));
+      said.add(await line.innerText());
+      ok(await line.evaluate((one) => one.scrollWidth <= one.clientWidth), `${language}, ${why}: it is wider than the chat`);
+    }
+    await line.locator("a").click();
+    await until(() => page.url().endsWith("/terminal"));
+  } },
 };

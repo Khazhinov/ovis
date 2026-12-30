@@ -458,7 +458,7 @@ export const ChatBox = memo(function ChatBox({ ref, reader, pc, pane, sent, card
           {/* until the first row is there: without either of them there would be less to scroll for a moment, and whoever reads at the beginning would be moved */}
           {(before != null || !isWhole) && <button ref={more} type="button" className="mx-auto mb-2 block min-h-11 px-4 text-sm text-accent" disabled={reading === "older" || !isWhole} onClick={() => goOn(readOlder)}>{reading === "older" || !isWhole ? t.loading : t.older}</button>}
           {/* the end of it is looked at, and this says why it looks so */}
-          {view?.from === "screen" && pane.agent && <p className={`${note} sticky top-0 z-10 -mx-4 bg-panel px-4 text-balance`}>{t.fromScreen}</p>}
+          {view?.from === "screen" && pane.agent && <p className={`${note} sticky top-0 z-10 -mx-4 bg-panel px-4 text-balance [&>a]:inline-block [&>a]:px-2 [&>a]:font-medium touch:[&>a]:-my-3 touch:[&>a]:py-3`}>{t.fromScreen(shortOf(pane.agent), view.why)} {act.terminal}</p>}
           {!view && !failed && <p className={note}>{known ? t.loading : cut ?? t.connection[connection]}</p>}
           {failed && <p className={`${note} text-blocked`} role="alert">{t.chatFailed} <button type="button" className="min-h-11 px-2 font-medium text-accent" onClick={() => void reader.read()}>{t.tryAgain}</button></p>}
           {empty && !begins && <p className={note}>{t.empty}</p>}
