@@ -663,7 +663,7 @@ export const MENU_WAYS: Ways = {
     deepEqual([await branch.inputValue(), await name.inputValue()], ["fix/mine", "fix-mine"]);
   } },
 
-  "a worktree is called as it was left while the PC has not told of its agents, also for one that nobody chose and one that takes no message": { ...PC, async walk({ page, pc, open }) {
+  "a worktree is called as it was left while the PC has not told of its agents, also for one that nobody chose, one that takes no message and one of a link": { ...PC, async walk({ page, pc, open }) {
     withTrees(pc);
     pc.agents = pc.agents.map((one) => ({ ...one, first: one.id === "claude" || undefined }));
     const other = pc.agents.find(({ id }) => id !== "claude")!;
@@ -693,6 +693,19 @@ export const MENU_WAYS: Ways = {
     const proposed = await branch.inputValue();
     ok(/^worktree\/[a-z]+-[a-z]+-[0-9a-f]{4}$/.test(proposed));
     deepEqual(await again(), [proposed, proposed]);
+    // what a link began and somebody put away leaves nothing for the next one
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await gone(make(page));
+    await open("/new/checkout/worktree?agent=claude&first=Fix%20the%20payment");
+    await first.fill("Fix the payment twice");
+    const left = await branch.inputValue();
+    ok(/^worktree\/fix-payment-twice-[0-9a-f]{4}$/.test(left));
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await gone(make(page));
+    await reopen();
+    await see(first);
+    equal(await first.inputValue(), "");
+    ok((await branch.inputValue()).slice(-4) !== left.slice(-4));
   } },
 
   "what is typed as a worktree is opened that has an agent in it already goes to no agent": { ...PC, async walk({ page, pc, open }) {
