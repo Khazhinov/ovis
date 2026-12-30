@@ -7858,6 +7858,7 @@ export const WAYS: Ways = {
 
   "tables, long code, boxes and links of a reply are as they were": { size: { width: 1100, height: 800 }, async walk({ page, pc, open }) {
     pc.gone("question:q1");
+    pc.files.set("/home/me/shop/notes.md", "# Notes\n");
     const code = Array.from({ length: 120 }, (_, i) => `const n${i} = ${i};`).join("\n"), table = '| name | value |\n|---|---|\n| **a** | **1<br>2** |\n| b, c | "3" |\n| =1+1 | -5 |';
     pc.another("pay", talk({ type: "text", text: `> [!WARNING]\n> Not [deployed][1].\n>\n> At all.\n\n[1]: https://example.com/\n\n> [!OTHER]\n> A quote.\n\nIt is in docs/plan.md로 and \`notes.md\`.\n\n${table}\n\n\`\`\`ts title="src/n.ts"\n${code}\n\`\`\`\n\nhttps://github.com/ovis-sh/ovis/pull/7825 and [the issue](https://github.com/ovis-sh/ovis/issues/1), 5 <br> 6` }));
     await page.addInitScript("Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => { globalThis.taken = text; } } })");
@@ -8048,6 +8049,30 @@ export const WAYS: Ways = {
     equal(await page.evaluate(`{ const all = getSelection(); all.selectAllChildren(document.querySelector(".says p")); const said = all.toString(); all.removeAllRanges(); said; }`), "Look at src/api/index.ts:12, src/web/index.ts and docs/plan.md로, also apps/web/client/.");
     await page.getByRole("link", { name: "src/web/index.ts" }).tap();
     await until(() => /\/file\/.*src%2Fweb%2Findex\.ts$/.test(page.url()));
+  } },
+
+  "a name in a chat that no file has stays as it was written, and leads to the file once its agent has made one (#2873)": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.files.set("/home/me/shop/src/pay/total.py", "def total(): ...\n");
+    pc.another("pay", talk({ type: "text", text: "It goes to `utils.py` and helper.py, not to `docs.rs`. The sum is in `total.py:1`, and what it is for in README.md. [This](notes.md) and `src/none.ts` say where they lead." }));
+    await open();
+    const says = page.locator(".says"), links = async (): Promise<string[]> => await says.getByRole("link").evaluateAll((all) => all.map((one) => one.getAttribute("title")!));
+    const found = ["total.py:1", "README.md", "notes.md", "src/none.ts"];
+    await until(async () => (await links()).join() === found.join());
+    deepEqual(await says.locator("code").allTextContents(), ["utils.py", "docs.rs"]);
+    ok((await says.innerText()).startsWith("It goes to utils.py and helper.py, not to docs.rs. The sum is in total.py:1"));
+    // while it works, and somebody sees that it has not been there
+    pc.change("pay", { status: "working", since: Date.now() });
+    await see(page.getByRole("button", { name: "Stop" }));
+    pc.files.set("/home/me/shop/utils.py", "def add(): ...\n");
+    pc.change("pay", { status: "done", since: Date.now() });
+    await until(async () => (await links()).join() === ["utils.py", ...found].join());
+    // what is there is asked for once, and nothing that stands in a folder or that its text makes a link of
+    const asked = pc.came.filter((path) => path.startsWith("/v1/files")).map((path) => new URLSearchParams(path.split("?")[1]).get("path")!);
+    deepEqual([...new Set(asked)].sort(), ["README.md", "docs.rs", "helper.py", "total.py", "utils.py"]);
+    deepEqual(asked.filter((name) => name === "README.md" || name === "total.py").sort(), ["README.md", "total.py"]);
+    await says.getByRole("link", { name: "utils.py" }).tap();
+    await see(page.getByText("def add(): ..."));
   } },
 
   "a shortened name of a file is copied with its whole path as plain and as rich text, and a part of it as that part": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {

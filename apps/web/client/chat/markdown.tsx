@@ -14,6 +14,7 @@ import { type FootnoteNumber, numbersOf } from "./footnotes.ts";
 import { Grows } from "./left-open.ts";
 import { addressesIn, BoxAddress, Linked } from "./linked.tsx";
 import { t } from "./words.ts";
+import { useNone } from "./names.ts";
 import { isFolder, isPath, pageIn, pathsIn, sharedEnds } from "./paths.ts";
 import { isHtml, partsOf, reader, takenOf, tokensOf, wordsOf } from "./lexer.ts";
 import "../written.css";
@@ -266,7 +267,7 @@ function Image({ href, label, children }: { href: string; label: string; childre
 function Link({ href, written, code = false, children }: { href: string; written?: string | undefined; code?: boolean; children: ReactNode }) {
   const address = useContext(BoxAddress);
   if (useContext(Within)) return children;
-  if (!isFar(href)) { const path = pathIn(href), name = nameIn(written, path); return path === null ? <span title={href} data-to={href}>{children}</span> : <OfThePc path={name ?? path}>{name === null && children}</OfThePc>; }
+  if (!isFar(href)) { const path = pathIn(href), name = nameIn(written, path); return path === null ? <span title={href} data-to={href}>{children}</span> : <OfThePc path={name ?? path} linked>{name === null && children}</OfThePc>; }
   const box = isLocalPage(href) ? address(href) : sessionAt(href);
   const [sign, name] = signOf(href), bare = !code && name && href === written;
   return <a className={sign ? `web ${bare ? "chip" : ""}` : undefined} data-to={href === written ? undefined : href} aria-label={bare ? name : undefined} href={box ?? href} {...box ? {} : { target: "_blank", rel: "noreferrer" }}>{sign}{bare ? <><span data-name={name} /><span className="whole">{href}</span></> : children}</a>;
@@ -312,10 +313,10 @@ document.addEventListener("copy", () => {
   classList.add("copying");
   setTimeout(() => classList.remove("copying", "of-foot"));
 }, true);
-/** A file or a folder of the PC; a press opens it. `children`: what a link to it says in words of its own; `within`: how it stands in the words of a link. */
-function OfThePc({ path, within = path, children }: { path: string; within?: ReactNode; children?: ReactNode }) {
-  const own = useContext(Own), whole = askedOf(path, own) ?? path, file = useContext(BoxAddress)(whole), shared = useContext(Shared);
-  if (useContext(Within) || askedOf(path, own) === null) return within;
+/** A file or a folder of the PC; a press opens it. `children`: what a link to it says in words of its own; `linked`: its text makes a link of it; `within`: how it stands in the words of another link, and where there is no such file. */
+function OfThePc({ path, within = path, linked = false, children }: { path: string; within?: ReactNode; linked?: boolean; children?: ReactNode }) {
+  const inside = useContext(Within), asked = askedOf(path, useContext(Own)), whole = asked ?? path, file = useContext(BoxAddress)(whole), shared = useContext(Shared), isNone = useNone(inside || linked || asked === null ? null : placed(asked).path);
+  if (inside || asked === null || isNone) return within;
   const said = <>{whole !== path && <span className="whole">@</span>}<FileName path={whole} shared={shared} words={children} /></>;
   const to = children ? whole : undefined;
   return file === null ? <span className="file" title={whole} data-to={to}>{said}</span> : <a className="file" href={file} title={whole} data-to={to} aria-label={children ? undefined : whole}>{said}</a>;
