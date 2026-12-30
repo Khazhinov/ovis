@@ -205,7 +205,7 @@ export class Chats {
     const lines = await Promise.all(paths.map(async (path) => [...await this.#linesOf(records, path), ...this.writes.get(path)?.split("\n") ?? []]));
     // what stands above the place where it started, or began a conversation, is of another one, and what a tool printed may be anybody's
     const unsaid = agent.unsaid?.(terminal) ?? null, since = unsaid ?? agent.since?.(terminal) ?? null, its = agent.said?.(since ?? terminal) ?? since ?? terminal;
-    const text = (typed: string): string => without(its, agent.written?.(terminal) ?? "", typed);
+    const text = (typed: string): string => without(its, agent.written?.(terminal) ?? agent.typed?.(terminal) ?? "", typed);
     const fits = (typed: string): ReturnType<typeof belongs> => belongs(text(typed), lines, paths.indexOf(known!), just, typed, Boolean(running.session && paths[0]?.includes(running.session)));
     const found = fits(said), sent = this.sent.get(pane);
     // what was sent just now may begin as something in another one. Until the record has it nobody can tell, and nothing is typed into the one it was
