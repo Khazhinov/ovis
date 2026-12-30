@@ -1,5 +1,5 @@
 import { equal, ok } from "node:assert/strict";
-import type { Entry } from "../../../packages/wire/v1.ts";
+import type { Entry, Work } from "../../../packages/wire/v1.ts";
 import { talk } from "./shop.ts";
 import { box, gone, leftBelow, see, until, type Ways } from "./ways.ts";
 
@@ -107,4 +107,32 @@ export const READING_WAYS: Ways = {
       await until(async () => await leftBelow(scroller) === 0);
     }
   } },
+  ...Object.fromEntries([["on a phone", {}], ["on a PC", DESK]].map(([where, how]) => [`${where as string} a device that may only watch sees all of what goes on there that the one that writes does, and nothing to press that it may not`, { ...how as object, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.change("pay", { status: "working" });
+    const from = Date.now() - 600_000, task = (id: string, state: "runs" | "done" | "failed"): Work["tasks"][number] => ({ id, title: `Job ${id}`, state, began: from, ended: state === "runs" ? null : from + 5_000, kind: "command" });
+    const plan: Work["plan"] = [{ title: "Look", state: "done", began: from, ended: from + 1_000 }, { title: "Mend", state: "now", began: from + 1_000, ended: null }], goal = { text: "All of the tests pass", state: "active" as const };
+    const handed: Work["handed"] = [{ id: "h1", out: true, pane: "count", agent: { id: "codex", name: "Codex" }, title: "Count the bolts", state: "sent", began: from, ended: null }];
+    await page.addInitScript(`localStorage["ovis:show-delegated-tasks"] = "true"`);
+    for (const work of [{ tasks: [task("a", "runs")], plan: [] }, { tasks: [], plan }, { tasks: [task("b", "failed"), task("c", "done")], plan, goal }, { tasks: [], plan: [], handed }] satisfies Work[]) {
+      pc.work.set("pay", work);
+      const seen: string[] = [];
+      for (const watch of [false, true]) {
+        pc.watch = watch;
+        await open();
+        if (watch) await see(page.getByText("This device can only watch.")); else await see(box(page));
+        const chip = page.locator("form, footer").getByRole("button", { name: /^(?:Plan: 1 of 2|1 background task|1 delegated)/ }).first();
+        await see(chip);
+        const label = await chip.getAttribute("aria-label");
+        await chip.click();
+        const list = page.getByRole("dialog").filter({ hasText: /Job|Look|Count the bolts/ });
+        await see(list);
+        // how long it has gone on for grows meanwhile
+        seen.push(`${label}: ${(await list.innerText()).replace(/\d+[hms]\b/g, "").replace(/\s+/g, " ")}`);
+        if (watch) equal(await list.getByRole("button", { name: /^Cancel task/ }).count(), 0);
+        await page.keyboard.press("Escape");
+      }
+      equal(seen[1], seen[0]);
+    }
+  } }] as const)),
 };
