@@ -33,6 +33,8 @@ const SEND_AFTER_MS = 600, REQ_MS = 10_000, READ_EVERY_MS = 30_000, MAX_CONFLICT
  */
 const LEAVES_MS = 3_000;
 const SIDES: Readonly<Record<string, "dark" | "light" | undefined>> = { darkTheme: "dark", lightTheme: "light" };
+/** Browsers let no more than 64 KiB outlive a page, and a letter takes three bytes at most. */
+const MOST_KEPT = 20_000;
 
 export interface SaveState { failed: string | null; retrying: boolean; blocked: boolean; saving: boolean; loaded: boolean }
 /**
@@ -64,6 +66,7 @@ export const useSaveState = (): SaveState => useSyncExternalStore((fn) => { watc
 export const saveStateNow = (): SaveState => state;
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v), stringList = (v: unknown): string[] | null => Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : null;
 const needsRevision = (batch: Record<string, unknown>): boolean => "customThemes" in batch || Object.values(batch).some(Array.isArray) || Object.keys(batch).some((k) => MAP_KEYS.has(k));
+const bodyOf = (batch: Record<string, unknown>): string => JSON.stringify({ settings: batch, ...(needsRevision(batch) && revision !== undefined ? { expected_revision: revision } : {}) });
 
 /** Whether the PC said what it has of it, or that it has nothing. */
 export const isHeard = (key: Shared): boolean => revision !== undefined || (said.byPc !== UNSAID && TOLD.has(key));
@@ -277,7 +280,7 @@ export async function askAgain(): Promise<void> {
   } catch { /* later */ }
   if (state.blocked) block();
 }
-document.addEventListener("visibilitychange", () => { if (!document.hidden) void askAgain(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden) putAway(); else void askAgain(); });
 export function syncPc(pc: { address: string; watch: boolean; connection: string }): void {
   const switched = lastPc !== undefined && pc.address !== lastPc.address, reconnected = wasConn !== undefined && wasConn !== "live" && pc.connection === "live", watchChanged = wasWatch !== undefined && pc.watch !== wasWatch;
   lastPc = pc; wasWatch = pc.watch; wasConn = pc.connection;
@@ -358,14 +361,27 @@ addEventListener(TOOK, () => {
   for (const [k, v] of Object.entries(said.byPc)) if (!pending.has(k)) pcPrefs[k] = v;
   found(said.byPc);
 });
+/** Sends all that waits past whatever is under way, and so that it outlives the page. Nobody hears what becomes of it. */
+function sendOff(): void {
+  const made: Record<string, unknown> = {}, plain: Record<string, unknown> = {}, themes = edited(edits);
+  for (const [key, value] of Object.entries(unsent)) if (!MERGED.includes(key)) plain[key] = value; else if (isRead(key)) made[key] = value;
+  if (themes) made["customThemes"] = themes;
+  // what was made from what the PC had goes by itself and first: where that is another one by now it is refused, and is to take nothing else with it
+  for (const batch of [made, plain]) if (Object.keys(batch).length > 0) void fetch(`${lastPc?.address ?? ""}/api/preferences`, { method: "PUT", headers: { "content-type": "application/json" }, keepalive: true, body: bodyOf(batch) }).catch(() => {});
+}
 addEventListener("pagehide", () => {
   if (left || !waits()) return;
   clearTimeout(timer); left = true;
-  const batch: Record<string, unknown> = { ...unsent }, themes = edited(edits);
-  for (const key of MERGED) if (!isRead(key)) delete batch[key];
-  if (themes) batch["customThemes"] = themes;
-  if (Object.keys(batch).length > 0) void fetch(`${lastPc?.address ?? ""}/api/preferences`, { method: "PUT", headers: { "content-type": "application/json" }, keepalive: true, body: JSON.stringify({ settings: batch, ...(needsRevision(batch) && revision !== undefined ? { expected_revision: revision } : {}) }) }).catch(() => {});
+  sendOff();
 });
+/** A phone may end a page that is out of sight without another word, or let it go on hours later: what waits is saved at once. */
+function putAway(): void {
+  if (left || !waits()) return;
+  clearTimeout(timer);
+  // a save that was begun in sight ends with the page, and an answer to go by may come too late
+  if (saving || readsFirst()) sendOff();
+  void drain(lastPc?.address ?? "");
+}
 const waits = (): boolean => Object.keys(unsent).length > 0 || edits.length > 0;
 /** Nobody heard what became of what was sent as the page was left. It is not sent again by itself, however long ago that was. */
 function giveUp(why: string): void {
@@ -440,12 +456,14 @@ const messageOf = async (res: Response): Promise<string> => (await refusalOf(res
 function drain(base: string): Promise<void> {
   return saving ??= send(base).finally(() => { saving = undefined; });
 }
+/** Whether the PC has to say what it has before what waits can be made from that. */
+const readsFirst = (): boolean => revision === undefined || (edits.length > 0 && serverCustom === undefined) || MERGED.some((key) => key in unsent && !isRead(key));
 async function send(base: string): Promise<void> {
   const url = `${base}/api/preferences`;
   while (!left && waits()) {
     let mine = edits, batch: Record<string, unknown> = { ...unsent, ...mine.length > 0 && { customThemes: null } };
     try {
-      if (revision === undefined || (edits.length > 0 && serverCustom === undefined) || MERGED.some((key) => key in unsent && !isRead(key))) {
+      if (readsFirst()) {
         const got = await fetch(url, { signal: within(REQ_MS) });
         if (!got.ok) { failBatch(batch, mine, await messageOf(got)); continue; }
         learn(await got.json() as SharedPreferencesDoc); rebase();
@@ -473,7 +491,7 @@ async function send(base: string): Promise<void> {
 /** Saves `batch` at the PC; answers why it did not take it. */
 async function put(url: string, batch: Record<string, unknown>, mine: readonly ThemeEdit[]): Promise<string | null> {
   for (let attempt = 0; attempt < MAX_CONFLICTS; attempt++) {
-    const res = await fetch(url, { method: "PUT", headers: { "content-type": "application/json" }, signal: within(REQ_MS), body: JSON.stringify({ settings: batch, ...(needsRevision(batch) && revision !== undefined ? { expected_revision: revision } : {}) }) });
+    const body = bodyOf(batch), res = await fetch(url, { method: "PUT", headers: { "content-type": "application/json" }, signal: within(REQ_MS), keepalive: document.hidden && body.length < MOST_KEPT, body });
     if (res.ok) {
       const doc = await res.json() as SharedPreferencesDoc;
       learn(doc);
