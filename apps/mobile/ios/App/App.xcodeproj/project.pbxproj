@@ -45,6 +45,8 @@
 		5C0BE9A70000000000000002 /* ScopePath.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C0BE9A70000000000000001 /* ScopePath.swift */; };
 		5C0BE9A70000000000000004 /* OpeningWatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C0BE9A70000000000000003 /* OpeningWatch.swift */; };
 		5C0BE9A70000000000000006 /* ShellHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C0BE9A70000000000000005 /* ShellHost.swift */; };
+		A67F098E31CE4D459B249001 /* OvisTerminal in Frameworks */ = {isa = PBXBuildFile; productRef = A67F098E31CE4D459B249002 /* OvisTerminal */; };
+		A67F098E31CE4D459B249004 /* OvisTerminalPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A67F098E31CE4D459B249005 /* OvisTerminalPlugin.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -104,6 +106,7 @@
 		5C0BE9A70000000000000005 /* ShellHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellHost.swift; sourceTree = "<group>"; };
 		958DCC722DB07C7200EA8C5F /* debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = debug.xcconfig; path = ../debug.xcconfig; sourceTree = SOURCE_ROOT; };
 		6A0E5C1D0000000000000001 /* hosted-origin.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = hosted-origin.xcconfig; path = ../hosted-origin.xcconfig; sourceTree = SOURCE_ROOT; };
+		A67F098E31CE4D459B249005 /* OvisTerminalPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OvisTerminalPlugin.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -123,6 +126,7 @@
 				A67F098E31CE4D459B240005 /* OvisPushCore in Frameworks */,
 				5E55A0000000000000000009 /* OvisSshCore in Frameworks */,
 				7B0E5C1D0000000000000003 /* OvisHomeCore in Frameworks */,
+				A67F098E31CE4D459B249001 /* OvisTerminal in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -169,6 +173,7 @@
 				C11B0A4D0000000000000001 /* OvisClipboardPlugin.swift */,
 				D1EC7A0000000000000000A1 /* OvisDirectPlugin.swift */,
 				D1EC7A0000000000000000B1 /* OvisLayoutPlugin.swift */,
+				A67F098E31CE4D459B249005 /* OvisTerminalPlugin.swift */,
 				5E55A0000000000000000001 /* OvisSshPlugin.swift */,
 				5E55A0000000000000000003 /* SshSetupView.swift */,
 				5E55A0000000000000000005 /* SshWords.swift */,
@@ -236,6 +241,7 @@
 				A67F098E31CE4D459B240006 /* OvisPushCore */,
 				5E55A0000000000000000008 /* OvisSshCore */,
 				7B0E5C1D0000000000000002 /* OvisHomeCore */,
+				A67F098E31CE4D459B249002 /* OvisTerminal */,
 			);
 			productName = App;
 			productReference = 504EC3041FED79650016851F /* App.app */;
@@ -272,6 +278,7 @@
 				D4C12C0A2AAA248700AAC8A2 /* XCLocalSwiftPackageReference "CapApp-SPM" */,
 				5E55A0000000000000000007 /* XCLocalSwiftPackageReference "OvisSshCore" */,
 				7B0E5C1D0000000000000001 /* XCLocalSwiftPackageReference "OvisHomeCore" */,
+				A67F098E31CE4D459B249003 /* XCLocalSwiftPackageReference "OvisTerminal" */,
 			);
 			productRefGroup = 504EC3051FED79650016851F /* Products */;
 			projectDirPath = "";
@@ -373,6 +380,7 @@
 				C11B0A4D0000000000000002 /* OvisClipboardPlugin.swift in Sources */,
 				D1EC7A0000000000000000A2 /* OvisDirectPlugin.swift in Sources */,
 				D1EC7A0000000000000000B2 /* OvisLayoutPlugin.swift in Sources */,
+				A67F098E31CE4D459B249004 /* OvisTerminalPlugin.swift in Sources */,
 				5E55A0000000000000000002 /* OvisSshPlugin.swift in Sources */,
 				5E55A0000000000000000004 /* SshSetupView.swift in Sources */,
 				5E55A0000000000000000006 /* SshWords.swift in Sources */,
@@ -670,6 +678,10 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = "../OvisHomeCore";
 		};
+		A67F098E31CE4D459B249003 /* XCLocalSwiftPackageReference "OvisTerminal" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "../OvisTerminal";
+		};
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -697,6 +709,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 7B0E5C1D0000000000000001 /* XCLocalSwiftPackageReference "OvisHomeCore" */;
 			productName = OvisHomeCore;
+		};
+		A67F098E31CE4D459B249002 /* OvisTerminal */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A67F098E31CE4D459B249003 /* XCLocalSwiftPackageReference "OvisTerminal" */;
+			productName = OvisTerminal;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

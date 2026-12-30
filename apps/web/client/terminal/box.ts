@@ -1,4 +1,5 @@
 import { type Handles, HERDR_MOUSE_SCROLL_LINES, type Link, type ModifierLatch, NO_MODIFIER_LATCH, openTerminal, releaseLatched, type Reads, type StickyModifiers, stepModifier, type Taken, type TerminalView } from "../../../../packages/terminal/index.ts";
+import { nativeTerminal, openNativeTerminal } from "../../../../packages/terminal/native.ts";
 import { copy } from "../copy.ts";
 import boldAt from "../fonts/JetBrainsMono-Bold.woff2?url";
 import { within } from "../outbox.ts";
@@ -216,7 +217,7 @@ export class TerminalBox {
   #moved: ReturnType<typeof setTimeout> | undefined;
 
   constructor(private readonly box: HTMLElement, private readonly host: HTMLElement, private readonly opened: Opened) {
-    this.view = openTerminal(host, {
+    this.view = (nativeTerminal() ? openNativeTerminal : openTerminal)(host, {
       font: settings.font, size: this.#size, lineHeight: settings.lineHeight, colors: colorsNow(), wheelSpeed: settings.wheelSpeed, pictures: settings.pictures ?? opened.keeps, touch,
       pc: opened.pc, pane: opened.pane, agent: opened.agent, isConsole: () => this.line?.isConsole() ?? false, whole: opened.whole, asks: opened.asks, copiesMarks: opened.copies, lines: this.#lines, marksItself: this.#marksItself,
       key: () => true,
