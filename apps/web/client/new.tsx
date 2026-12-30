@@ -209,7 +209,7 @@ function Form({ place, pcs, pc, own, workspace, link, earlier, tree: wants, setT
   useSyncExternalStore(subscribeSettings, settingsVersion);
   // that of the last work in this folder, until somebody chose here
   const groups = groupsNow(), [grouped, setGrouped] = useState(() => writtenIn(begun)?.group?.name), group = !groups ? null : grouped === undefined ? groupIn(pc.address, inFolder, groups.names) : groups.names.find((name) => name === grouped) ?? null;
-  const live = pc.connection === "live", choose = <T,>(before: T, pick: (value: T) => void) => (value: T): void => { untouched.current = false; pick(value); if (value !== before) setState({}); }, setFolder = choose(folder, (one: string) => { pickFolder(one); write(begun, { folder: one === usual ? undefined : one }); returns(); setPressed(false); setMeant(null); }), setPicked = choose<string | null>(agent, (agent) => { pickAgent(agent ?? ""); if (writtenIn(begun)?.agent !== undefined) write(begun, { agent: undefined }); plan({ ...planned, agent: agent ?? undefined }); });
+  const live = pc.connection === "live", choose = <T,>(before: T, pick: (value: T) => void) => (value: T): void => { untouched.current = false; pick(value); if (value !== before) setState({}); }, setFolder = choose(folder, (one: string) => { pickFolder(one); write(begun, { folder: one === usual ? undefined : one }); returns(); setPressed(false); setMeant(null); }), setPicked = choose<string | null>(agent, (agent) => { pickAgent(agent ?? ""); if (writtenIn(begun)?.agent !== undefined) write(begun, { agent: undefined }); plan({ ...planned, agent: agent ?? undefined, hears: agents?.find(({ id }) => id === agent)?.first }); });
   /** What an agent is started with: as in the settings, but for what was chosen here, and only what this PC knows of it. */
   const kept = startsWith(agent ?? "", pcOf(own)?.settings, pcOf(pc)?.settings), one = agents?.find(({ id }) => id === agent);
   const permits = (id: string | null, permission: string): Pick<Start, "permission"> => agents?.find((one) => one.id === id)?.permissions?.includes(permission) ? { permission } : {};
@@ -219,7 +219,7 @@ function Form({ place, pcs, pc, own, workspace, link, earlier, tree: wants, setT
   const named = LaunchModel.safeParse(wish.model).success ? wish.model : undefined, listed = useAnswer<Models>(pc, one?.models ? `/v1/agents/${encodeURIComponent(one.id)}/models` : null)?.models, model = listed?.find(({ id }) => id === named);
   // of a model that nobody lists, as an alias, it is not known which it has
   const efforts = one?.efforts?.filter((effort) => !model || model.efforts.includes(effort)) ?? [];
-  const runs = { ...named !== undefined && { model: named }, ...efforts.includes(wish.effort) && { effort: wish.effort } }, hears = one?.first === true, long = hears && first.trimEnd().length > MOST, /* until the PC has told of its agents, what was written for the chosen one counts: the branch would change under whoever types over it */ called = treeFor(planned, hears || (agents === null && picked !== "") ? first : "");
+  const runs = { ...named !== undefined && { model: named }, ...efforts.includes(wish.effort) && { effort: wish.effort } }, hears = one?.first === true, long = hears && first.trimEnd().length > MOST, /* before the PC has told of its agents it is as it was left: the branch would change under whoever types over it */ called = treeFor(planned, hears || (agents === null && planned.hears && planned.agent === picked) ? first : "");
   const setRuns = (now: { model?: string; effort?: string }): void => { const how = { agent: agent!, ...chosen, ...now }; setHow(how); write(begun, { how }); pin(); setState({}); };
   // nor is it begun as the settings said before, where somebody chose otherwise in them since
   const asked = state.maybe && "start" in state.maybe ? state.maybe.start : undefined, now: Partial<Start> = { ...allowed, ...runs };
@@ -410,7 +410,7 @@ function Form({ place, pcs, pc, own, workspace, link, earlier, tree: wants, setT
                 <option value="">{WORDS.usual}</option>{efforts.map((effort) => <option key={effort} value={effort}>{effort}</option>)}
               </select></Field>}
             </div>}
-            {hears && <Field label={WORDS.firstMessage}><textarea className={`${FIELD} field-sizing-content h-auto min-h-14.5 max-h-40 resize-none py-2 touch:h-auto sheet:h-auto`} rows={2} value={first} placeholder={WORDS.tellFirst} aria-label={WORDS.firstMessage} onChange={({ target }) => { setFirst(target.value); write(begun, { first: target.value }); setState({}); }} />{long && <p className="text-sm text-blocked" role="status">{chat.tooMuch(MOST)}</p>}</Field>}
+            {hears && <Field label={WORDS.firstMessage}><textarea className={`${FIELD} field-sizing-content h-auto min-h-14.5 max-h-40 resize-none py-2 touch:h-auto sheet:h-auto`} rows={2} value={first} placeholder={WORDS.tellFirst} aria-label={WORDS.firstMessage} onChange={({ target }) => { setFirst(target.value); write(begun, { first: target.value }); plan({ ...planned, agent: one.id, hears }); setState({}); }} />{long && <p className="text-sm text-blocked" role="status">{chat.tooMuch(MOST)}</p>}</Field>}
           </>}
         </fieldset>
       </div>

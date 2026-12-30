@@ -663,6 +663,38 @@ export const MENU_WAYS: Ways = {
     deepEqual([await branch.inputValue(), await name.inputValue()], ["fix/mine", "fix-mine"]);
   } },
 
+  "a worktree is called as it was left while the PC has not told of its agents, also for one that nobody chose and one that takes no message": { ...PC, async walk({ page, pc, open }) {
+    withTrees(pc);
+    pc.agents = pc.agents.map((one) => ({ ...one, first: one.id === "claude" || undefined }));
+    const other = pc.agents.find(({ id }) => id !== "claude")!;
+    await page.addInitScript(() => localStorage.setItem("ovis:new-session-agent", "claude"));
+    await open("/pane/pay");
+    const checkout = row(page, "workspace", "|checkout"), branch = field(page, "Branch"), first = field(page, "First message (optional)");
+    const reopen = async (): Promise<void> => { await menuOf(page, checkout); await entry(page, "New worktree").click(); await see(make(page)); };
+    /** What the branch is before the PC has told, and after. */
+    const again = async (): Promise<[string, string]> => {
+      await page.keyboard.press("Escape");
+      await gone(make(page));
+      const told = pc.hold(/^\/v1\/agents$/);
+      await reopen();
+      ok(await make(page).isDisabled());
+      const before = await branch.inputValue();
+      told();
+      await until(() => make(page).isEnabled());
+      return [before, await branch.inputValue()];
+    };
+    await reopen();
+    await first.fill("Fix the login error");
+    const called = await branch.inputValue();
+    ok(/^worktree\/fix-login-error-[0-9a-f]{4}$/.test(called));
+    deepEqual(await again(), [called, called]);
+    await picks(page, other.name);
+    await gone(first);
+    const proposed = await branch.inputValue();
+    ok(/^worktree\/[a-z]+-[a-z]+-[0-9a-f]{4}$/.test(proposed));
+    deepEqual(await again(), [proposed, proposed]);
+  } },
+
   "what is typed as a worktree is opened that has an agent in it already goes to no agent": { ...PC, async walk({ page, pc, open }) {
     withTrees(pc);
     pc.gone("question:q1");
