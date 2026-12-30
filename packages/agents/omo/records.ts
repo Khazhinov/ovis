@@ -1,9 +1,9 @@
-import { join, resolve } from "node:path";
-import type { Records, Running } from "../agent.ts";
-import { homeIn, toldTo } from "../homes.ts";
+import { join } from "node:path";
+import type { Records } from "../agent.ts";
 import { endedOf, goalIn, type Json, type Told, unescaped } from "../jsonl.ts";
 import { ended, note, piRecords, tell, textOf, timeOf, user } from "../pi/records.ts";
 import { askedAfter, jobsIn } from "./jobs.ts";
+import { placeOf } from "./store.ts";
 
 /** OmO wakes itself with lines it hides, as they are written for the model. What they tell of its tasks and its goal is told. */
 function own(line: Json): Told[] {
@@ -62,14 +62,7 @@ function activity(line: Json): Told[] {
   return message?.role === "assistant" && message.stopReason ? [{ type: "activity", source: "reply", working: message.stopReason === "toolUse", failed: message.stopReason === "error", at }] : [];
 }
 
-/** The first of these that OmO was given is the folder it keeps all in, or the usual one where that is empty. */
-const MOVED = ["OMO_CODING_AGENT_DIR", "SENPI_CODING_AGENT_DIR", "PI_CODING_AGENT_DIR"];
-async function storeOf({ folder, processes: [front] }: Pick<Running, "folder" | "processes">): Promise<string> {
-  const told = await toldTo(front), home = homeIn(told), agent = MOVED.map(told).find((given) => given !== undefined) || join(home, ".omo", "agent");
-  return join(resolve(folder, agent.replace(/^~(?=[\\/]|$)/, () => home)), "sessions");
-}
-
-const kept = piRecords(".omo", (line) => [...own(line), ...jobsIn(line), ...activity(line)], storeOf);
+const kept = piRecords(".omo", (line) => [...own(line), ...jobsIn(line), ...activity(line)], async (running) => join((await placeOf(running)).agent, "sessions"));
 /** Each process of OmO notes which conversation it has open, and takes that back as it leaves it for another. */
 export const records: Records = {
   ...kept, holds: true, own: async (running, _records, fresh) => running.held?.("omo", fresh), crowded: (running) => running.crowded?.() === true,
