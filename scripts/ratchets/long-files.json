@@ -13,15 +13,14 @@
       "apps/host/core/status.ts": 76784,
       "apps/host/dialogs/claude.ts": 97897,
       "apps/host/herdr-core/core-wire-answers.ts": 92197,
-      "apps/host/index.ts": 82273,
+      "apps/host/index.ts": 82453,
       "apps/host/panes/prompt-answer.ts": 82984,
       "apps/host/panes/prompt-read.ts": 75678,
       "apps/host/panes/session-history.ts": 72226,
       "apps/mobile/android/app/src/main/java/sh/ovis/app/MainActivity.java": 85788,
-      "apps/mobile/ios/App/App/HerdrBridgeViewController.swift": 104957,
+      "apps/mobile/ios/App/App/HerdrBridgeViewController.swift": 104807,
       "apps/web/bridge/lib/relay/transport.ts": 88175,
       "packages/mux/relay-mux-engine.ts": 73299,
-      "packages/protocol/protocol.ts": 75216,
       "scripts/check.ts": 83886
     }
   }
