@@ -83,18 +83,18 @@ it("follows whoever comes and goes in a pane, at once where herdr says something
       const pane: Told = { told: null, commands: [SHELL] };
       using there = telling("herdr", [pane]);
       const runtime = herdr(there.socket, undefined, false), chats = new Chats(runtime), questions = new Questions(runtime, chats), list = new List(runtime, "desk", 1_000, chats, questions), [id] = there.ids as [string];
-      let time = Date.parse("2026-12-30T10:00:00Z"), last = "";
+      let time = Date.parse("2026-12-30T10:00:00Z"), last = "", bare = false;
       for (const { agent, front, beside, after, ...said } of steps) {
         Object.assign(pane, said, { commands: agent ? [...front, agent.argv, ...beside] : [SHELL] });
         setSystemTime(time += after);
         await list.refresh();
         const seen = { list: list.pane(id)!.agent?.id ?? null, chat: (await chats.find(id)).agent?.id ?? null, card: (await questions.look(id))?.agent?.id ?? null }, now = JSON.stringify([said.told, said.told && said.change, said.title.replace("✳ ", "")]);
         expect(seen).toEqual(all(seen.list));
-        // of a shell alone herdr's word is all there is
-        if (after > (said.told ? 10_000 : 2_000) || now !== last) expect(seen).toEqual(all(agent ? agent.id : said.title === TITLE && ["pi", "claude"].includes(said.told!) ? "omo" : said.told));
-        last = now;
+        // of a shell alone herdr's word is all there is, and that may come a moment before the shell gives way to its program
+        if (after > (said.told ? 10_000 : 2_000) || now !== last || bare) expect(seen).toEqual(all(agent ? agent.id : said.title === TITLE && ["pi", "claude"].includes(said.told!) ? "omo" : said.told));
+        [last, bare] = [now, !agent && said.told !== null];
       }
-    }), { numRuns: 25 });
+    }), { numRuns: 25, examples: [[[null, { id: "omo", argv: ["omo"] }].map((agent) => ({ told: "claude", agent, front: [], beside: [], title: "", change: 0, after: 300 }))]] });
   } finally { setSystemTime(); }
 }, 20_000);
 

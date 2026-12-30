@@ -141,7 +141,8 @@ export function herdr(socket: string, command: readonly string[] = [process.env[
     // on Windows herdr names its shell alone, or what that started first
     const own = by === undefined || windows ? await owner?.({ folder: pane.foreground_cwd || pane.cwd || "", shell, processes: running }).catch(() => undefined) : undefined;
     const who = { agent: own ?? agent, pid: running[by ?? 0]?.pid };
-    if (seen) inside.set(id, { said, at: Date.now(), lasts: told && by !== undefined && isOf(told, who.agent!) ? MEANT_MS : KNOWN_MS, who });
+    // herdr's word alone is kept for no other look: a launcher may give way to the agent, as none can on Windows
+    if (seen) inside.set(id, { said, at: Date.now(), lasts: !told || (by === undefined && windows) ? KNOWN_MS : by === undefined ? 0 : isOf(told, who.agent!) ? MEANT_MS : KNOWN_MS, who });
     return who;
   };
   /** What is known of an agent that herdr has no word for: what its title says, or nothing, until its own record does. */

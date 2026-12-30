@@ -162,7 +162,8 @@ describe("the list of a real runtime", () => {
     await runtime.read();
     asked.length = 0;
     expect((await runtime.state(of(true)))?.status).toBe("blocked");
-    expect(asked).toEqual(["agent.get"]);
+    // only a shell is there, so that its programs are looked at each time
+    expect(asked).toEqual(["agent.get", "pane.process_info"]);
     expect(await runtime.state(of(false))).toBeNull();
     await ask(live.socket, "pane.move", { pane_id: of(true), destination: { type: "new_workspace" } });
     expect((await runtime.state(of(true)))?.status).toBe("blocked");
