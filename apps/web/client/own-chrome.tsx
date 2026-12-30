@@ -1,4 +1,4 @@
-import { AppWindow, Check, LoaderCircle, LockKeyhole, Monitor, Plus, Search, Unplug } from "lucide-react";
+import { Check, LoaderCircle, LockKeyhole, Monitor, Search, Unplug } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { ChromeBegun, type ChromeChange, ChromeComputers, ChromeOffer, chromesIn, type OwnChrome } from "../../../packages/wire/v1.ts";
 import { Mark } from "./parts.tsx";
@@ -118,7 +118,7 @@ export function ConnectChrome({ pc, begun, onClose }: { pc: PcView; begun: OwnCh
         {browsers.length > 1 && <div role="group" aria-label={t.which} className="flex flex-wrap items-center gap-2"><span className="mr-1 text-sm font-semibold text-strong">{t.which}</span>
           {browsers.map(({ id, name }) => <button key={id} type="button" className={`${BTN} aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-accent`} aria-pressed={id === wanted} disabled={busy !== null} onClick={() => { setWanted(id); setFailed(false); }}>{name}</button>)}</div>}
         <p className="text-text">{its(() => t.lead)}</p>
-        {comes && (IN_CHROME ? <Card><Row icon={AppWindow} label={t.thisOne} note={t.thisNote}><button type="button" className={BTN_PRIMARY} disabled={busy !== null} onClick={() => void offers()}>{busy === "" && <Spins />}{t.connectThis}</button></Row></Card> : ELSEWHERE && <p className="text-sm text-text">{t.itself(ELSEWHERE)}</p>)}
+        {comes && (IN_CHROME ? <Card><Row label={t.thisOne} note={t.thisNote}><button type="button" className={BTN_PRIMARY} disabled={busy !== null} onClick={() => void offers()}>{busy === "" && <Spins />}{t.connectThis}</button></Row></Card> : ELSEWHERE && <p className="text-sm text-text">{t.itself(ELSEWHERE)}</p>)}
         {comes && !extensionOnly && <h3 className="pt-2 text-sm font-semibold text-strong">{t.elsewhere}</h3>}
         {comes && IN_CHROME && ELSEWHERE && <p className="text-xs text-dim">{t.itself(ELSEWHERE)}</p>}
         {extensionOnly ? (!comes || !IN_CHROME) && <p className="text-sm text-text">{t.openChrome}</p> : <p className="text-xs text-dim">{its(() => t.does)}</p>}
@@ -150,8 +150,8 @@ export function OwnChromes({ pc, watchOnly }: { pc: PcView; watchOnly: boolean }
   /** Asks before the end of that one, or no more. What came to nothing before that is not said of it. */
   const asksEnd = (one: OwnChrome | null): void => { setFailed(false); setEnds(one); };
   return <Card group="own-chrome" title={t.title}>
-    {all.length === 0 && <Row icon={AppWindow} label={t.title} note={t.what}>{!watchOnly && <button type="button" className={BTN} disabled={pc.connection !== "live"} onClick={() => setConnects({ begun: null })}>{t.connect}</button>}</Row>}
-    {all.map((one) => <Row key={one.id} icon={AppWindow} label={named(one.browser, (keep) => t.on(keep(one.name), one.profile && keep(one.profile)))}
+    {all.length === 0 && <Row label={t.title} note={t.what}>{!watchOnly && <button type="button" className={BTN} disabled={pc.connection !== "live"} onClick={() => setConnects({ begun: null })}>{t.connect}</button>}</Row>}
+    {all.map((one) => <Row key={one.id} label={named(one.browser, (keep) => t.on(keep(one.name), one.profile && keep(one.profile)))}
       note={<><span className={`mr-1.5 inline-block size-1.75 rounded-full align-middle ${one.is === "ready" ? "bg-done" : "border border-dim"}`} aria-hidden />{named(one.browser, (keep) => one.is === "ready" ? t.ready : one.is !== "away" ? t.waits[one.is] : one.comes ? t.awayOwn : one.why ? t.whys(keep(hostOf(pc)))[one.why] : t.away)}</>}
       state={isConnected(one) && <div className="flex flex-col gap-1.5 rounded-md border border-hair px-3 py-2">
         <span className="text-xs text-dim">{one.panes.length ? t.may : t.nobody}</span>
@@ -160,7 +160,7 @@ export function OwnChromes({ pc, watchOnly }: { pc: PcView; watchOnly: boolean }
       {!watchOnly && one.is === "away" && !one.comes && <button type="button" className={BTN} disabled={busy} onClick={() => void act({ do: "again", chrome: one.id })}>{t.again}</button>}
       {!watchOnly && (isConnected(one) ? <button type="button" className={BTN} onClick={() => asksEnd(one)}><Unplug size={14} aria-hidden />{t.end}</button> : <button type="button" className={BTN} onClick={() => setConnects({ begun: one })}>{t.goOn}</button>)}
     </Row>)}
-    {all.length > 0 && !watchOnly && <Row icon={Plus} label={t.more}><button type="button" className={BTN} disabled={pc.connection !== "live"} onClick={() => setConnects({ begun: null })}>{t.connect}</button></Row>}
+    {all.length > 0 && !watchOnly && <Row label={t.more}><button type="button" className={BTN} disabled={pc.connection !== "live"} onClick={() => setConnects({ begun: null })}>{t.connect}</button></Row>}
     {failed && !ends && <p role="alert" className="px-4 py-2.5 text-xs text-blocked">{t.notDone}</p>}
     {connects && <ConnectChrome pc={pc} begun={connects.begun} onClose={() => setConnects(null)} />}
     {/* nothing closes there while nobody reaches it */}

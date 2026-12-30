@@ -1,4 +1,3 @@
-import { ChartColumn, Info } from "lucide-react";
 import { useContext, useEffect, useRef, useState } from "react";
 import { UPDATE_HEADER } from "../../../packages/wire/preferences.ts";
 import type { Counts, Updates } from "../../../packages/wire/updates.ts";
@@ -55,7 +54,7 @@ export function VersionRow({ own: { address }, watchOnly }: { own: PcView; watch
   const { phase = "idle", available, latest_version: newer, latest_revision: revision, blocked_reason: blocked } = now ?? {}, busy = asking || phase === "checking" || phase === "building" || phase === "restarting", offered = available && newer && revision ? { version: newer, revision } : null, isOld = offered && !blocked && !now?.revision_bound_install, fits = !blocked && !isOld ? offered : null;
   const wrong = failed?.code === "update_offer_changed" || now?.error_code === "update_offer_changed" ? w.changed : failed && !(failed === LOST && phase === "error") ? failed.message : now?.error;
   const stands = phase === "building" ? w.building : phase === "restarting" ? w.restarting : busy ? w.checking : offered ? w.newer(`v${offered.version}`) : now?.checked_at && !blocked && !wrong ? w.latest : null;
-  return <><Row icon={Info} label={w.version} help={w.versionHelp} wide state={!busy && wrong ? <span role="alert" className="text-blocked">{wrong}</span> : blocked ? w.blocked(blocked) : isOld ? w.restartFirst : null}>
+  return <><Row label={w.version} help={w.versionHelp} wide state={!busy && wrong ? <span role="alert" className="text-blocked">{wrong}</span> : blocked ? w.blocked(blocked) : isOld ? w.restartFirst : null}>
     <span className="text-sm text-dim">{w.running(`v${version}`)}</span>
     {stands && <span role="status" className="text-xs text-dim">{stands}</span>}
     {offered && !busy && <span className="text-xs"><Out to="CHANGELOG.md">{w.changelog}</Out></span>}
@@ -77,7 +76,7 @@ export function CountsRow({ own: { address }, watchOnly }: { own: PcView; watchO
     setFailed(answer.why?.message ?? null); setSaving(false);
   };
   const { enabled, blocked_by_env: blocked, next, active, counts, settings_use: changed } = now;
-  return <Row icon={ChartColumn} label={w.old.telemetry} help={w.old.telemetryHelp} state={<>
+  return <Row label={w.old.telemetry} help={w.old.telemetryHelp} state={<>
     {failed && <p role="alert" className="text-blocked">{failed}</p>}
     {blocked && <p>{w.about.countsBlocked}</p>}
     <details><summary className="w-fit cursor-pointer text-dim touch:py-3">{w.about.sent}</summary><pre tabIndex={0} className="max-h-56 overflow-auto rounded-sm border border-hair bg-well px-3 py-2 font-mono">{[next, active, counts, changed].filter(Boolean).map((one) => JSON.stringify(one, null, 2)).join("\n\n")}</pre><Out to="docs/guide.md#anonymous-usage-counts">{w.about.fields}</Out></details>

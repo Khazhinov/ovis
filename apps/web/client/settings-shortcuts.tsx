@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { HERDR_PREFIX_ACTIONS } from "./herdr-binding.ts";
 import { nameOf } from "./key-name.ts";
 import { choosing, composes, type Key, KEYS, MAC, ownKey, usualOf, whole, withChord, written } from "./keys.ts";
-import { BTN, Card, Choice, Fold, Row, SwitchRow } from "./settings-parts.tsx";
+import { AT_ROW, BTN, BTN_GHOST, Card, Choice, Row, SwitchRow } from "./settings-parts.tsx";
 import { set, settings } from "./settings.ts";
 import { keptAs, LISTED, riskOf } from "./shortcut-rules.ts";
 import { t } from "./words.ts";
@@ -54,9 +54,9 @@ export function ShortcutsPage({ w }: { w: SettingsWords }) {
   const warns = (key: Key, value: string): string | undefined => { const risk = riskFor(key, value); return risk ? s[risk](short(whole(value))) : undefined; };
   const row = (key: Key) => {
     const own = ownKey(key), usual = usualOf(key), its = written(key) === undefined ? null : own ? whole(own) : usual, lost = usual !== null && isTaken(key, usual), label = s.names[key];
-    const on = asks?.key === key, waits = sure?.key === key ? sure.value : null, caps = its === null || waits !== null ? null : <Caps chord={its} />;
+    const on = asks?.key === key, waits = sure?.key === key ? sure.value : null;
     // only these screens have it, so there is no name to keep another key under. Today's settings, which do not know it, may have given its key away
-    if (KEYS[key][1] === null) return <Row key={key} label={label} wide>{its === null ? <span className="text-sm text-dim">{w.off}</span> : <Caps chord={its} said />}</Row>;
+    if (KEYS[key][1] === null) return <Row key={key} label={label}><span className="pr-7">{its === null ? <span className="text-sm text-dim">{s.none}</span> : <Caps chord={its} said />}</span></Row>;
     const note = on ? asks.problem ?? s.press : waits !== null ? warns(key, waits) : own ? warns(key, own) : undefined;
     const options = [
       { value: "default", label: usual === null ? w.off : short(usual), disabled: lost },
@@ -65,16 +65,17 @@ export function ShortcutsPage({ w }: { w: SettingsWords }) {
       ...LISTED.map((one) => { const taken = isTaken(key, whole(one)), label = short(whole(one)); return { value: one, label: taken ? `${label} — ${s.taken}` : label, disabled: taken }; }),
     ];
     return <Row key={key} label={label} wide note={note && <span role="status">{note}</span>} keywords={own ? warns(key, own) : undefined} undo={own !== undefined && !lost && (() => choose(key, undefined))}>
-      <span data-whole="" className={`flex min-w-0 items-center gap-2 sheet:w-full sheet:flex-wrap ${waits !== null ? "justify-end" : ""}`}>{caps}
-      <button type="button" ref={(button) => { if (button) buttons.current.set(key, button); else buttons.current.delete(key); }} aria-pressed={on} aria-label={s.recordFor(label)} className={`${BTN} aria-pressed:border-accent aria-pressed:text-strong`} onClick={() => { setSure(null); setAsks(on ? null : { key }); }}>{on ? s.pressing : o.record}</button>
-      {waits !== null ? <><button type="button" className={BTN} onClick={() => sureOf(key, waits)}>{s.saveAnyway}</button><button type="button" className={BTN} onClick={() => settle(key)}>{t.cancel}</button></>
-        : <span className="w-38 sheet:flex-1"><Choice label={label} value={own ?? (usual === null || its !== null ? "default" : "off")} options={options} stretch onChange={(value) => choose(key, value === "default" ? undefined : value === "off" ? null : value)} /></span>}</span>
+      <span data-whole="" className="flex min-w-0 flex-wrap items-center justify-end gap-1">
+        <button type="button" ref={(button) => { if (button) buttons.current.set(key, button); else buttons.current.delete(key); }} aria-pressed={on} aria-label={s.recordFor(label)} className={on ? `${BTN} border-accent` : `${BTN_GHOST} text-dim ${waits === null ? AT_ROW : ""}`} onClick={() => { setSure(null); setAsks(on ? null : { key }); }}>{on ? s.pressing : o.record}</button>
+        {waits !== null ? <><button type="button" className={BTN} onClick={() => sureOf(key, waits)}>{s.saveAnyway}</button><button type="button" className={BTN} onClick={() => settle(key)}>{t.cancel}</button></>
+          : <Choice label={label} value={own ?? (usual === null || its !== null ? "default" : "off")} face={its === null ? <span className="text-sm text-dim">{s.none}</span> : <Caps chord={its} />} options={options} onChange={(value) => choose(key, value === "default" ? undefined : value === "off" ? null : value)} />}
+      </span>
     </Row>;
   };
   return <>
     <Card>{ORDER.map(row)}</Card>
-    <div><button type="button" className={BTN} onClick={() => { setSure(null); setAsks(null); set("shortcutOverrides", {}); }}>{o.resetShortcuts}</button></div>
-    <Fold title={w.more}><HerdrKeys w={w} /></Fold>
+    {Object.keys(settings.keys).length > 0 && <div><button type="button" className={BTN} onClick={() => { setSure(null); setAsks(null); set("shortcutOverrides", {}); }}>{o.resetShortcuts}</button></div>}
+    <HerdrKeys w={w} />
   </>;
 }
 
@@ -110,6 +111,6 @@ function HerdrKeys({ w }: { w: SettingsWords }) {
 /** As they are written there. */
 const Written = ({ keys }: { keys: readonly string[] }) => <span className="flex flex-wrap justify-end gap-1">{keys.map((key) => <kbd key={key} className={KBD}>{key}</kbd>)}</span>;
 
-const KBD = "grid min-h-4.5 place-items-center rounded-xs bg-key px-1 font-mono text-xs leading-none font-medium text-dim";
+const KBD = "grid h-5.5 min-w-5.5 place-items-center rounded-xs bg-key px-1.5 font-mono text-xs leading-none text-text";
 /** `said`: nothing beside them tells a screen reader which they are. */
 const Caps = ({ chord, said = false }: { chord: string; said?: boolean }) => <span className="inline-flex items-center gap-1" aria-hidden={!said}>{partsOf(chord).map((key) => <kbd key={key} className={KBD}>{SHORT[key] && key !== "Shift" ? SHORT[key] : key}</kbd>)}</span>;
