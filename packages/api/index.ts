@@ -531,9 +531,9 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
     const given = PinChange.safeParse(await request.json().catch(() => null));
     if (!given.success || !host?.pins) return failure(400, "invalid", "This pins nothing");
     await list.refresh();
-    const { entities } = list.all(), here = entities.find((entity) => entity.kind === "pc"), there = new Set(entities.flatMap((entity) => entity.kind === "pane" ? `pane ${entity.own ?? entity.id}` : entity.kind === "workspace" ? `workspace ${entity.id}` : []));
+    const { entities } = list.all(), there = new Set(entities.flatMap((entity) => entity.kind === "pane" ? `pane ${entity.own ?? entity.id}` : entity.kind === "workspace" ? `workspace ${entity.id}` : []));
     // herdr gives an id out again, whose pin would then be another one's. Of the panes of another PC nobody here knows that they are closed
-    const gone = ({ pc, kind, id }: Pin): boolean => pc === undefined && here?.problem === null && !there.has(`${kind} ${id}`);
+    const gone = ({ pc, kind, id }: Pin): boolean => pc === undefined && !list.isStale && !there.has(`${kind} ${id}`);
     try { host.pins.pin(given.data.pin, given.data.on, gone, given.data.before); } catch (error) { return failure(500, "failed", error instanceof Error ? error.message : String(error)); } finally { void list.news(); }
     // an Ovis from before does not know `before`, and says nothing of it
     return given.data.before === undefined ? new Response(null, { status: 204 }) : Response.json({ placed: true });
