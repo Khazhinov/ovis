@@ -1,0 +1,163 @@
+import { expect, it, setSystemTime, spyOn } from "bun:test";
+import { readFileSync } from "node:fs";
+import { basename, join } from "node:path";
+import { agentOf } from "../agents/index.ts";
+import { type Drawing, DRAWINGS, drawn, type Held, type View } from "../agents/pastes.fixture.ts";
+import { recordings } from "../agents/recordings.ts";
+import { fc } from "../protocol/property.test-helpers.ts";
+import { pane } from "./talk.fixture.ts";
+
+/** Words as people send them, and as the screens of agents have them too. */
+const PLAIN = ["Fix the login", "hi", "y", "ok", "no", "this", "cancel", "환불 버튼을 누르면", "안녕하세요", "환불되는 문제가 있어요.", "ログイン画面を直して", "请修复登录页面", "Look at this:", "1", "42"];
+const ODD = [
+  "(2/2) say what is there", "It says: press Enter to confirm, esc to cancel", "Esc to cancel · Tab to amend", "❯ 1. Yes", "› 2. No, and say why", "→ an arrow", "> quoted", "$ ls -la", "? for shortcuts", "ctrl+o transcript", "☤", "What is it   esc",
+  "─".repeat(12), "─".repeat(200), "┌──────┐", "│ ab   │", "╰─ x", "[Image #1]", "a\tb\tc", "\tfmt.Println(\"x\")", "```ts", "# Title", "👍🏽", "👨‍👩‍👧‍👦 on", "?", "…", "\x1b[31mred\x1b[0m", "zero\u200bwidth", "e\u0301te\u0301", "한글", `https://example.com/${"a1b2c3d4/".repeat(30)}`,
+];
+const words = fc.constantFrom(...PLAIN, ...ODD), row = fc.oneof({ weight: 1, arbitrary: fc.constant("") }, { weight: 6, arbitrary: fc.array(words, { minLength: 1, maxLength: 5 }).map((all) => all.join(" ")) });
+/** One word, a few rows, up to sixty of them, or one row of up to 5,000 letters. */
+const message = fc.oneof(
+  words, fc.array(row, { minLength: 1, maxLength: 5 }).map((rows) => rows.join("\n")), fc.array(row, { minLength: 6, maxLength: 60 }).map((rows) => rows.join("\n")),
+  fc.tuple(fc.constantFrom(...PLAIN), fc.oneof(fc.integer({ min: 1, max: 1_200 }), fc.integer({ min: 1, max: 5_000 }))).map(([word, letters]) => `${word} `.repeat(Math.ceil(letters / (word.length + 1))).slice(0, letters)),
+).filter((text) => text.trim() !== "");
+const view: fc.Arbitrary<View> = fc.record({ columns: fc.integer({ min: 40, max: 160 }), rows: fc.integer({ min: 14, max: 50 }), over: fc.array(fc.constantFrom("", ...PLAIN), { maxLength: 40 }) });
+const nameOf = ({ agent, of }: Drawing): string => `${agent} ${of}`, drawing = fc.constantFrom(...DRAWINGS.map(nameOf)), drawingOf = (name: string): Drawing => DRAWINGS.find((one) => nameOf(one) === name)!;
+
+/** No time passes in it but what it waits, and that is soon over. */
+async function inNoTime<T>(act: () => Promise<T>): Promise<T> {
+  let now = 1_790_000_000_000;
+  using _ = spyOn(Bun, "sleep").mockImplementation(async (ms) => { setSystemTime(now += 30 * Number(ms)); });
+  setSystemTime(now);
+  try { return await act(); } finally { setSystemTime(); }
+}
+/** What Ovis types to send `text` where the terminal shows `empty` first, and this by the time the words are in it. */
+const typedFor = (agent: string, text: string, empty: string, screen: (paste: string) => string, files: string[] = []): Promise<string[]> => inNoTime(async () => {
+  const { talk, typed } = pane(agent, (after) => { const [first] = typed; return after === 1 && first && "text" in first ? screen(first.text) : empty; }, (after) => ({ mark: after > 1 ? "3" : "1" }));
+  await talk.message("p", { request: crypto.randomUUID(), text, files, conversation: null });
+  return typed.map((input) => "key" in input ? input.key : "words");
+});
+
+const recording = (agent: string, name: string): string => readFileSync(new Bun.Glob(`${name}.{ansi,txt}`).scanSync({ cwd: join(import.meta.dir, "../agents", agent, "recordings"), absolute: true }).next().value!, "utf8");
+const rowsOf = (many: number, row: (at: number) => string): string => Array.from({ length: many }, (_, at) => row(at + 1)).join("\n");
+const wide = (at: number): string => `${at - 1}: word0 word1 double  space 한글 단어 word4 word5 word6 double  space word8`;
+const dialog = "Look at the dialog.\nIt says: press Enter to confirm, esc to cancel", asked = "Which one is better?\n1. Yes, and keep it\n2. No\n3. Tell me more", points = rowsOf(11, (at) => `${at}. point number ${at}`), long = `${"word ".repeat(500)}end`;
+/** What of a long message was in sight in a terminal of twelve rows. */
+const inSight = Bun.stripANSI(recording("claude", "2.1.354-draft-low-62")).split("\n").slice(0, 9).map((row) => row.trim()).join(" ");
+/** Messages as the programs themselves drew them: the recording of their empty line, the one with the words in it, and what else there is to say of the view. */
+const recorded: { of: string; text: string; seen: readonly [idle: string | null, pasted: string]; rows?: number; proposes?: string }[] = [
+  { of: "omp 18.14.0", text: rowsOf(30, (at) => `Line ${at} of a longer text that somebody pasted`), seen: ["19.4.5-idle", "18.14.0-pasted-lines"] }, { of: "omp 19.4.5", text: long, seen: ["19.4.5-idle", "19.4.5-pasted-long"] },
+  { of: "omp 18.14.0", text: rowsOf(9, wide), seen: ["19.4.5-idle", "18.14.0-draft-cut-60"], rows: 23 },
+  { of: "pi 1.4.0", text: dialog, seen: ["1.4.0-idle", "1.4.0-pasted-cancel"] }, { of: "pi 1.4.0", text: "\nSecond row alone", seen: ["1.4.0-idle", "1.4.0-pasted-second-row"] }, { of: "pi 1.4.0", text: points, seen: ["1.4.0-idle", "1.4.0-pasted-lines"] },
+  { of: "pi 1.4.0", text: `Look at this:\n${"─".repeat(60)}\n total 42\n${"─".repeat(60)}`, seen: ["1.4.0-idle", "1.4.0-pasted-rules"] }, { of: "pi 1.4.0", text: rowsOf(9, wide), seen: ["1.4.0-idle", "1.4.0-draft-cut-60"], rows: 20 },
+  { of: "opencode 2.2.2", text: "hi", seen: ["2.2.2-start", "2.2.2-pasted-hi"] }, { of: "grok 1.0.116", text: "ok", seen: ["1.0.116-idle", "1.0.116-pasted-ok"] }, { of: "omp 19.4.5", text: "hi", seen: ["19.4.5-idle", "19.4.5-pasted-hi"], proposes: "s" },
+  { of: "omp 19.4.5", text: "Go to (1/2) and then\n(2/2) say what is there", seen: ["19.4.5-idle", "19.4.5-pasted-pages"], proposes: "fore" }, { of: "codex 0.180.0", text: "👍", seen: ["0.180.0-idle", "0.180.0-pasted-emoji"] },
+  { of: "hermes 0.21.5", text: "func main() {\n\tfmt.Println(\"x\")\n}", seen: ["0.21.5-idle", "0.21.5-pasted-tabs"] }, { of: "hermes 0.21.5", text: points, seen: ["0.21.5-idle", "0.21.5-pasted-lines"] },
+  { of: "hermes 0.21.5", text: "결제 화면에서 환불 버튼을 누르면 두 번 환불되는 문제가 있어요. ".repeat(30), seen: ["0.21.5-idle", "0.21.5-pasted-long"] },
+  { of: "grok 1.0.116 --minimal", text: dialog, seen: ["1.0.116-minimal-idle", "1.0.116-minimal-pasted-cancel"] }, { of: "grok 1.0.116 --minimal", text: dialog, seen: ["1.0.116-minimal-suggestion", "1.0.116-minimal-pasted-cancel"] },
+  { of: "grok 1.0.116", text: asked, seen: ["1.0.116-idle", "1.0.116-pasted-lines"] }, { of: "grok 1.0.116", text: long, seen: ["1.0.116-idle", "1.0.116-pasted-long"] },
+  { of: "opencode 2.2.2", text: asked, seen: ["2.2.2-start", "2.2.2-pasted-lines"] }, { of: "opencode 2.2.2", text: "a\tb\tc\n1\t2\t3", seen: ["2.2.2-start", "2.2.2-pasted-tabs"] },
+  { of: "claude 2.1.358", text: asked, seen: ["2.1.358-idle", "2.1.358-pasted-lines"] }, { of: "claude 2.1.358", text: "a\tb\tc\n1\t2\t3", seen: ["2.1.358-idle", "2.1.358-pasted-tabs"] },
+  { of: "claude 2.1.358", text: `${dialog}\n${inSight}`, seen: ["2.1.358-idle", "2.1.354-draft-low-62"], rows: 11 },
+  { of: "codex 0.180.0", text: long, seen: ["0.180.0-idle", "0.180.0-pasted-long"] }, { of: "omo 5.1.203", text: points, seen: ["5.1.203-idle", "5.1.203-pasted-lines"] },
+  { of: "agy 1.6.3", text: "half a thought", seen: ["1.6.3-input-idle-46", "1.6.3-input-draft-46"] }, { of: "devin 3000.18.13", text: "hello there", seen: ["3000.18.13-idle", "3000.18.13-draft"] },
+  { of: "gjc 0.23.4", text: "Two lines of a draft\nand the second that is much longer than the pane is wide, so that it has to go on in another row of the box here\n\nlast", seen: [null, "0.23.4-draft"] }, { of: "gjc 0.23.4", text: rowsOf(31, String), seen: [null, "0.23.4-draft-long"] },
+  { of: "kimi 2.11.1", text: "first line\nsecond line\n\nfourth line that is a good deal longer than the others, so that it does not fit into the box and has to go on below", seen: [null, "2.11.1-draft"] }, { of: "kimi 2.11.1", text: rowsOf(15, String), seen: [null, "2.11.1-draft-paste"] },
+  { of: "muse 1.5.5", text: "one line\n/two of them\n  /clear  third", seen: [null, "1.5.5-draft-lines"] }, { of: "muse 1.5.5", text: "x".repeat(1_370), seen: [null, "1.5.5-pasted"] },
+  { of: "gemini 0.74.1", text: "one\ntwo\n\nfour", seen: [null, "0.74.1-draft-lines"] }, { of: "gemini 0.74.1", text: rowsOf(31, String), seen: [null, "0.74.1-draft-pasted"] },
+];
+
+it("knows from the recordings how each agent draws what was pasted into its line", () => {
+  // where a row wraps, what stands beside it, and where Hermes keeps a paste is left out
+  const flat = (rows: readonly string[]): string => Bun.stripANSI(rows.join("")).replace(/[\s│┃█▄]+/g, "").replace(/(?<=lines→)[^\]]*/, "");
+  const cut: typeof recorded = [{ of: "codex 0.179.0 on a ground of its own", text: rowsOf(60, (at) => `row ${at}`), seen: [null, "0.179.0-draft-cut-80"], rows: 24 }];
+  for (const { of, text, seen: [, name], rows, proposes } of [...recorded, ...cut]) {
+    const { agent, ...drawing } = drawingOf(of), all = recording(agent, name).trimEnd().split("\n"), view: View = { columns: Math.max(...all.map((row) => Bun.stringWidth(Bun.stripANSI(row).trimEnd()))), rows: rows ?? 40, over: [], ...proposes !== undefined && { proposes } };
+    const line = drawing.line({ paste: text }, view), drawn = drawing.screen(view, { paste: text }, line), end = drawn.findLastIndex((row) => flat([row]).includes(flat([line.rows.at(-1)!])));
+    expect([name, flat(all)]).toEqual([name, expect.stringContaining(flat(drawn.slice(end - line.rows.length + 1, end + 1)))]);
+    // the size of omp's stands on a card of its own
+    for (const size of drawn.filter((row) => /^╰ \+?\d/.test(Bun.stripANSI(row)))) expect([name, flat(all)]).toEqual([name, expect.stringContaining(flat([size]))]);
+  }
+});
+
+/** So much of it that a small terminal has no room for all its rows. */
+const SMALL: View = { columns: 40, rows: 15, over: [] }, HIGH: View = { ...SMALL, rows: 40 }, much = (times: number): string => "Fix the login ".repeat(times).trim();
+/** For each drawing something short, something that is cut and something that is folded, whatever the seed. */
+const each = DRAWINGS.flatMap((one) => ["hi", much(35), rowsOf(30, (at) => `Line ${at}`)].map((text) => ({ of: nameOf(one), text, ...SMALL })));
+/** What went wrong in one of them only. */
+const odd: { of: string; text: string }[] = [
+  // the sign for a tab, and a first row in sight that reads like a sign of its own
+  { of: "hermes 0.21.5", text: `${"x".repeat(37)}\ty` }, { of: "hermes 0.21.5", text: `Look\n? for shortcuts\n${"Fix it. ".repeat(30).trim()}\n${"─".repeat(40)}` },
+  // no letter in sight, or none at all
+  { of: "grok 1.0.116", text: `Fix the login\n${"─".repeat(400)}` }, { of: "pi 1.4.0", text: `Fix the login\n${"─".repeat(400)}` }, { of: "omp 18.14.0 as box", text: "?\n…" },
+  { of: "claude 2.1.358", text: "\x1b[31mred\x1b[0m" },
+];
+type Sent = { of: string; text: string } & (View | { seen: readonly [idle: string | null, pasted: string] });
+it("sends whatever words stand in the line of an agent as it draws them: short or long, folded or cut, and also its own words for a dialog (#NEW, #7425, #7506)", async () => {
+  const sent: fc.Arbitrary<Sent> = fc.tuple(drawing, message, view).map(([of, text, view]) => ({ of, text, ...view }));
+  await fc.assert(fc.asyncProperty(sent, async ({ of, text, ...how }) => {
+    const drawing = drawingOf(of), { agent } = drawing, view = "seen" in how ? { columns: 100, rows: 40, over: [] } : how, [idle, pasted] = "seen" in how ? how.seen : [];
+    expect(await typedFor(agent, text, idle ? recording(agent, idle) : drawn(drawing, view), (paste) => pasted ? recording(agent, pasted) : drawn(drawing, view, { paste }))).toEqual(["words", "enter"]);
+  }), { numRuns: 300, examples: [...recorded, ...each, ...odd.map((one) => ({ ...one, ...SMALL })), ...["omp 18.14.0", "omp 18.14.0 as claude"].map((of) => ({ of, text: much(60), ...HIGH }))].map((one): [Sent] => [one]) });
+});
+
+/** A picture goes along by its path, also with the number by which the words speak of it; or somebody wrote that path, in a row of its own where it has blanks. */
+const PICTURE = "/home/me/shop/.ovis/0a1b2c3d-shot.png", pictured = {
+  beside: (words: string, path: string) => ({ text: words, files: [path], path }), numbered: (words: string, path: string) => ({ text: `${words} [Image #1]`, files: [`Image 1: ${path}`], path }),
+  below: (words: string, path: string) => ({ text: `${words}\n${path}`, files: [], path }), within: (words: string) => ({ text: `See ${PICTURE} ${words}`, files: [], path: PICTURE }),
+};
+it("sends a picture whose path the agent has taken for a sign, and nothing where that shows neither of them (#NEW)", async () => {
+  const how = fc.constantFrom(...Object.keys(pictured) as (keyof typeof pictured)[]), path = fc.constantFrom(PICTURE, "/home/me/My Shop/the shot.heic");
+  await fc.assert(fc.asyncProperty(drawing, how, fc.constantFrom("", ...PLAIN), path, fc.boolean(), async (of, how, words, wanted, isShown) => {
+    const drawing = drawingOf(of), { text, files, path } = pictured[how](words, wanted), named = agentOf(drawing.agent)!.names?.(path) ?? path;
+    const typed = await typedFor(drawing.agent, text, drawn(drawing, SMALL), (paste) => drawn(drawing, SMALL, { paste: [named, path].reduce((all, path) => all.replace(path, isShown ? "[Image #1]" : ""), paste) }), files);
+    expect(typed).toEqual(isShown ? ["words", "enter"] : ["words"]);
+  }), { examples: (["beside", "numbered", "below", "within"] as const).flatMap((how): [string, typeof how, string, string, boolean][] => [["codex 0.180.0", how, "", "/home/me/My Shop/the shot.heic", true], ["claude 2.1.358", how, "Fix the login", PICTURE, true], ["claude 2.1.358", how, "Fix the login", PICTURE, false]]) });
+});
+
+const read = (text: string): string => text.normalize("NFC").replaceAll("^I", " ").replace(/[^\p{L}\p{N}]+/gu, "");
+/** What each program counts in its own way, so that the size of a paste does not tell it from one with a few letters more. */
+const COUNTED = /\t|\p{M}|\p{Extended_Pictographic}/u;
+/** What else a line may hold in that moment: words that somebody typed there too, the sign that makes a command of ours, other ones, a part of ours, or none. */
+const others = {
+  before: (paste: string): Held => ({ paste, before: "half a thought " }), behind: (paste: string): Held => ({ paste, behind: " and one more" }), shell: (paste: string): Held => ({ paste, before: "!" }), another: (): Held => ({ paste: "Something else that nobody here sent" }),
+  longer: (paste: string): Held => ({ paste: `${paste}\nand\nthree\nmore rows` }), "a part": (paste: string): Held => ({ paste: paste.slice(0, paste.length / 2) }), "its end": (paste: string): Held => ({ paste: paste.slice(paste.length / 2) }), nothing: (): undefined => undefined,
+};
+it("sends nothing where the line of an agent holds anything but those words, as far as that is in sight (#NEW)", async () => {
+  await fc.assert(fc.asyncProperty(drawing, view, message, fc.constantFrom(...Object.keys(others) as (keyof typeof others)[]), async (of, view, text, other) => {
+    const drawing = drawingOf(of);
+    let isSeen = true;
+    const typed = await typedFor(drawing.agent, text, drawn(drawing, view), (paste) => {
+      const held = others[other](paste), screen = drawn(drawing, view, held), line = held && drawing.line(held, view), text = read(line?.rows.join("") ?? "");
+      // so much of the same end is all that is in sight of words without room. And only letters tell words, but for that sign
+      const isEnd = read(paste).endsWith(text) && (text === read(paste) || text.length >= 40 || line!.rows.length >= 3);
+      isSeen = screen !== drawn(drawing, view, { paste }) && !(line && (other === "shell" ? line.cut : isEnd || (COUNTED.test(paste) && /\d chars/.test(screen))));
+      return screen;
+    });
+    fc.pre(isSeen);
+    expect(typed).toEqual(["words"]);
+    // the first one just fills the terminal, with the rule over the line out of sight
+  }), { numRuns: 220, examples: [["claude 2.1.358", SMALL, much(30), "before"], ["claude 2.1.358", SMALL, asked, "behind"], ["opencode 2.2.2", SMALL, asked, "longer"], ...DRAWINGS.flatMap((one) => (["before", "behind", "shell", "its end"] as const).map((other): [string, View, string, typeof other] => [nameOf(one), SMALL, "Fix the login", other]))] });
+});
+
+it("types nothing where somebody's words stand in the line of an agent, and tells them only where all of them are in sight (#NEW)", async () => {
+  await fc.assert(fc.asyncProperty(drawing, message, view, async (of, text, view) => {
+    const drawing = drawingOf(of), line = drawing.line({ paste: text }, view), { talk, typed } = pane(drawing.agent, () => drawn(drawing, view, { paste: text }));
+    const { result, draft } = await inNoTime(() => talk.message("p", { request: crypto.randomUUID(), text: "Fix it", files: [], conversation: null })) as { result: string; draft?: string };
+    expect([result, typed]).toEqual(["refused", []]);
+    if (draft !== undefined) expect([line.cut, read(draft)]).toEqual([false, read(line.rows.join(""))]);
+  }), { examples: [...each, { of: "omp 18.14.0 as field", text: "\nFix the login" }, { of: "omp 19.4.5", text: `${" ".repeat(12)}Fix the login` }].map(({ of, text }): [string, string, View] => [of, text, SMALL]) });
+});
+
+/** Every screen that was recorded with something else in the place of the line, and one with a single row there. Not the one that shows the end of a line. */
+const covered = [
+  ...recordings().filter(({ file }) => file.endsWith(".ansi") && !file.includes("draft-low")).map(({ file, agent }) => ({ of: `${agent.id}: ${basename(file)}`, agent, screen: readFileSync(file, "utf8") })),
+  { of: "claude: one row", agent: agentOf("claude")!, screen: ["─".repeat(40), " Press Enter to go on", "─".repeat(40)].join("\n") },
+].filter(({ agent, screen }) => agent.input?.(screen) === null);
+it("sends nothing into a dialog or a list that came up in the place of the line, also where the message quotes it (#NEW)", async () => {
+  // so many rows of it, over so many others
+  const rows = fc.record({ quotes: fc.integer({ min: 1, max: 25 }), over: fc.nat(3) });
+  await fc.assert(fc.asyncProperty(fc.constantFrom(...covered.map(({ of }) => of)), view, fc.oneof(message, rows), async (name, view, text) => {
+    const { agent, screen } = covered.find(({ of }) => of === name)!, drawing = DRAWINGS.find((one) => one.agent === agent.id)!, rows = Bun.stripANSI(screen).split("\n").filter((row) => /[\p{L}\p{N}]/u.test(row));
+    const quoted = typeof text === "string" ? text : rows.slice(0, rows.length - text.over).slice(-text.quotes).join("\n") || "Fix it";
+    expect(await typedFor(agent.id, quoted, drawn(drawing, view), () => screen)).toEqual(["words"]);
+  }), { numRuns: 120, examples: [["claude: one row", SMALL, { quotes: 1, over: 0 }], ["claude: 2.1.354-resume.ansi", SMALL, { quotes: 10, over: 0 }], ["pi: 1.4.0-settings.ansi", SMALL, { quotes: 13, over: 2 }], ["codex: 0.179.0-model.ansi", SMALL, { quotes: 12, over: 0 }], ["grok: 1.0.92-resume.ansi", SMALL, { quotes: 22, over: 0 }]] });
+});
