@@ -21030,7 +21030,7 @@ export async function until(done: () => boolean | Promise<boolean>): Promise<voi
   throw new Error(`Never came true: ${done.toString()}`);
 }
 
-async function inView(what: Locator): Promise<boolean> {
+export async function inView(what: Locator): Promise<boolean> {
   const size = what.page().viewportSize()!, place = await what.boundingBox();
   return place !== null && place.y >= 0 && place.y + place.height <= size.height;
 }

@@ -6,7 +6,7 @@ import { nameOf as lastOf } from "../box/files.ts";
 import { useBackMeanwhile } from "../back.ts";
 import type { Drafts } from "../drafts.ts";
 import { isOpen, isTrouble, type Sent } from "../outbox.ts";
-import { Mark, shortOf } from "../parts.tsx";
+import { Mark, shortOf, useNarrow } from "../parts.tsx";
 import { keyIn, useKey, written } from "../keys.ts";
 import { later } from "../later.ts";
 import type { PcView } from "../pc.ts";
@@ -21,18 +21,19 @@ import { Carded, CollieHome, Elapsed, NamesAt, RowView, type Acts, type Live, Wo
 import { NoteRow } from "./notes.tsx";
 import type { ChatReader } from "./reader.ts";
 import type { Place, Revealed } from "./search.tsx";
-import { aboveOf, awaited, begunAt, found, GONE_MS, isAbove, isAside, isBack, isEnd, isJoined, isMissing, isPersons, isUnwritten, lastTold, MANY, neverCame, printedBy, type Row, rowsOf, shown, spent, steady } from "./rows.ts";
+import { aboveOf, awaited, begunAt, found, GONE_MS, isAbove, isAside, isBack, isEnd, isJoined, isMissing, isPersons, isUnwritten, lastTold, MANY, neverCame, printedBy, type Row, rowsOf, shown, spent, steady, wroteIn } from "./rows.ts";
 import { usePassage } from "./comments.ts";
 import { putsKeyboardAway } from "./reads.ts";
 import { useFolds } from "./folds.ts";
 import { Answer, Grows, hashOf, putDown } from "./left-open.ts";
 import { HANGS, isLeft, isNear, stopRoll, useReading } from "./scroll.ts";
 import { useSteps } from "./steps.ts";
+import { FEW } from "./ticks.ts";
 import { useShown } from "./task.tsx";
 import { isIn, type Line, type TurnRow } from "./turns.ts";
 import "../written.css";
 
-const useSearch = later(() => import("./search.tsx"));
+const useSearch = later(() => import("./search.tsx")), useMap = later(() => import("./map.tsx"));
 
 /** So near its beginning, the chat reads on by itself; further from it for whoever goes up, so that it is there before them. */
 const EARLY = 400, SOONER = 2_000;
@@ -354,8 +355,8 @@ export const ChatBox = memo(function ChatBox({ ref, reader, pc, pane, sent, card
     const more = at < 0 ? reader.older() : reader.fill();
     goOn(() => read(at < 0 ? "older" : "between", more));
     return { above: above ?? row.id, more };
-  }, mine = useRef({ near: nearMine, last: lastMine }), seeksMine = useRef<AbortController>(undefined), [fetches, setFetches] = useState(false);
-  useLayoutEffect(() => { mine.current = { near: nearMine, last: lastMine }; });
+  }, mine = useRef({ near: nearMine, last: lastMine, to: bring }), seeksMine = useRef<AbortController>(undefined), [fetches, setFetches] = useState(false);
+  useLayoutEffect(() => { mine.current = { near: nearMine, last: lastMine, to: bring }; });
   useEffect(() => () => seeksMine.current?.abort(), [key]);
   /** To the last that a person wrote above what is read now, and from there to the one before; or to the `last` of all. What is not here yet is read until there is one or nothing more, or they do anything else. */
   const toMine = useCallback(async (which: "near" | "last" = "near"): Promise<void> => {
@@ -372,6 +373,7 @@ export const ChatBox = memo(function ChatBox({ ref, reader, pc, pane, sent, card
     over.abort();
   }, []);
   useKey("mine", front ? () => void toMine() : undefined);
+  const narrow = useNarrow(), asks = useMemo(() => narrow ? [] : stand.filter((row): row is Row => isSent(row)), [narrow, stand]), map = useMap(asks.length >= FEW), goThere = useCallback((row: string): void => mine.current.to(row), []);
   useEffect(() => {
     if (!offer || !pane.agent) return;
     offer([{ id: "find", icon: TextSearch, label: t.findInChat, keys: front ? written("find") : undefined, act: find }, { icon: ArrowUp, label: t.toMine, keys: front ? written("mine") : undefined, act: () => void toMine() }]);
@@ -498,6 +500,7 @@ export const ChatBox = memo(function ChatBox({ ref, reader, pc, pane, sent, card
           {isSeen && connected && !failed && view && <Late reader={reader} awaits={isSlow && !isLong} />}
         </div>
       </div>
+      {map && asks.length >= FEW && <map.ChatMap messages={asks} words={wroteIn} first={from} atEnd={atEnd} scroller={scroller} content={content} go={goThere} />}
       {!atEnd && <div ref={down} className={`pointer-events-none absolute inset-x-0 bottom-[calc(.75rem+var(--over,0px))] flex justify-center gap-2 ${fits ? "" : "invisible"}`}>
         {hasMine && <button type="button" className={`${ROUND} rounded-full`} aria-label={t.toMyLast} title={t.toMyLast} aria-busy={fetches} onClick={() => void toMine("last")}>{fetches ? <LoaderCircle size={18} className="animate-spin" /> : <MessageSquareReply size={18} />}</button>}
         <button type="button" className={`${ROUND} ${news ? "rounded-md font-medium text-strong" : "rounded-full"}`} aria-label={news ? t.newBelow : t.toEnd} onClick={toNewest}>{news && t.newBelow}<ArrowDown size={18} /></button>

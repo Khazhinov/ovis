@@ -1,7 +1,7 @@
 import { equal, ok } from "node:assert/strict";
 import type { Entry, Work } from "../../../packages/wire/v1.ts";
 import { talk } from "./shop.ts";
-import { box, gone, leftBelow, see, until, type Ways } from "./ways.ts";
+import { box, gone, inView, leftBelow, see, until, type Ways } from "./ways.ts";
 
 const DESK = { size: { width: 1280, height: 800 }, device: { platform: "Linux x86_64", touch: 0 } } as const;
 
@@ -219,6 +219,41 @@ export const READING_WAYS: Ways = {
     await goes("/pane/pay");
     await see(page.getByText("Done."));
     equal((await marks()).join(), [...all, "$tidy"].join());
+  } },
+  "beside a wide chat stands a line for each message of one's own, says which one is read, shows its words and leads there, and none where there is no room": { ...DESK, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    const asked = (n: number): Entry[] => talk(...Array.from({ length: n }, (_, i) => [{ type: "user" as const, text: `Question ${i + 1}?` }, { type: "text" as const, text: `Answer ${i + 1}. ${"It goes on for a while. ".repeat(90)}` }]).flat());
+    const map = page.getByRole("navigation", { name: "Your messages" }), lines = map.getByRole("button"), log = page.getByRole("log");
+    const now = (): Promise<number> => lines.evaluateAll((all) => all.findIndex((one) => one.getAttribute("aria-current") === "true"));
+    pc.another("pay", asked(12));
+    await open();
+    await until(async () => await lines.count() === 12 && await now() === 11);
+    const words = (await log.getByText("Question 12?").boundingBox())!;
+    await lines.nth(2).hover();
+    await see(map.getByText("Question 3?"));
+    await lines.nth(2).click();
+    await until(async () => await inView(log.getByText("Question 3?")) && await now() === 2);
+    await page.mouse.move(700, 400);
+    await gone(map.getByText("Question 3?"));
+    await lines.nth(2).focus();
+    await page.keyboard.press("ArrowDown");
+    await see(map.getByText("Question 4?"));
+    await page.keyboard.press("Enter");
+    await until(async () => await inView(log.getByText("Question 4?")) && await now() === 3);
+    // whoever scrolls hears of it too, also with the mouse on the map itself
+    await lines.nth(6).hover();
+    for (let i = 0; i < 40 && await now() < 5; i++) { await page.mouse.wheel(0, 120); await Bun.sleep(30); }
+    ok(await now() >= 5, `It stayed at ${await now()}`);
+    await page.setViewportSize({ width: 900, height: 800 });
+    await gone(map);
+    await page.setViewportSize({ width: 1280, height: 260 });
+    await until(async () => await lines.count() === 12 || await map.count() === 0);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await see(map);
+    pc.another("pay", asked(3));
+    await gone(map);
+    // it takes no room of the words
+    equal((await log.getByText("Question 3?").boundingBox())!.x + (await log.getByText("Question 3?").boundingBox())!.width, words.x + words.width);
   } },
   "a chat that is only the text of its terminal says why, in every language, and leads there": { async walk({ page, pc, open }) {
     pc.gone("question:q1");

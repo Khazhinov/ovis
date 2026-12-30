@@ -366,6 +366,12 @@ export function isMissing({ request, what, state, entry, settled }: Sent, view: 
   });
 }
 
+/** The beginning of what a person wrote in it, without the files that went along. */
+export function wroteIn(row: Row): string {
+  const text = row.kind === "sent" && row.sent.what.kind === "message" ? row.sent.what.text : row.kind === "entry" && "text" in row.entry ? attachedIn(row.entry.text.slice(0, 2_000), () => false).words : "";
+  return text.slice(0, 400).replace(/\s+/g, " ").trim().slice(0, 120);
+}
+
 /** Whether that is told of it: not while anything waits in the agent's own queue, as this may be it. */
 export const neverCame = (item: Sent, view: ChatView, sent: readonly Sent[], has: Places): boolean => !view.waits && isMissing(item, view, sent, has);
 
