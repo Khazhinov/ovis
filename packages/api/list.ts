@@ -12,6 +12,7 @@ import { Pulls } from "./pulls.ts";
 import { Questions } from "./questions.ts";
 import { Rests } from "./rests.ts";
 import { Repos } from "./repos.ts";
+import { ReposThere } from "./repos-there.ts";
 import type { Runtime } from "./runtime.ts";
 import { TreeCalled } from "./tree-called.ts";
 
@@ -48,7 +49,7 @@ export class List {
   #askedAt = 0;
   /** By pane and mark, what those are that the runtime calls blocked and that ask nothing. */
   #instead = new Map<string, Status>();
-  #repos = new Repos();
+  readonly #repos: Repos;
   #pulls: Pulls;
   #names = new Names();
   readonly #called: Called;
@@ -60,6 +61,7 @@ export class List {
   #left = new Map<string, { pane: Pane; at: number }>();
 
   constructor(private readonly runtime: Runtime, name: string, private readonly everyMs = 1_000, private readonly chats = new Chats(runtime), private readonly questions = new Questions(runtime, chats), private readonly rests = new Rests(runtime, chats), private readonly limits: Limits | null = null, private readonly known: (pane: string) => Pick<Pane, "quiet" | "finish" | "parent" | "context" | "plan" | "page" | "handed"> & { /** What the host asks a person for it. */ asks?: Question | undefined } = () => ({}), private readonly told: () => Pick<Pc, "run" | "server" | "others" | "usage" | "stopped" | "settings" | "only_marks" | "browses" | "pages" | "glances" | "chromes"> = () => ({}), private readonly asksPulls: () => boolean = () => true, readonly locks: Locks = new Locks(null), private readonly callsTrees: () => boolean = () => true) {
+    this.#repos = new Repos(runtime.exec && new ReposThere(runtime.exec));
     this.#pulls = new Pulls(chats);
     this.#called = new Called(chats);
     this.#pc = { kind: "pc", name, runtime: runtime.kind, version: null, problem: null, workspaces: [], looks: true, puts: true, locks: true };
@@ -181,7 +183,7 @@ export class List {
         if (selection && !(agent && agentOf(agent.id)?.activity)) turns.set(id, `${marks.get(id) ?? status} ${selection}`);
         if (!this.runtime.elsewhere && terminal !== undefined) bare.set(id, `${terminal} ${selection}`);
       }
-      const [stood, rested, chats] = await Promise.all([this.runtime.elsewhere ? workspaces.map((workspace) => ({ ...workspace, worktrees: undefined })) : this.#repos.place(workspaces, found), this.#ask(this.#called.of(named, bare, turns), marks).then((panes) => this.rests.of(panes, turns)), this.chats.marks(found.map(({ id }) => id))]), first = this.#pc.version === null, placed = this.callsTrees() ? this.#trees.of(stood, rested, tabs, new Set(found.flatMap(({ id, given }) => given ? [id] : []))) : stood;
+      const [stood, rested, chats] = await Promise.all([this.#repos.place(this.runtime.elsewhere ? workspaces.map((workspace) => ({ ...workspace, worktrees: undefined })) : workspaces, found), this.#ask(this.#called.of(named, bare, turns), marks).then((panes) => this.rests.of(panes, turns)), this.chats.marks(found.map(({ id }) => id))]), first = this.#pc.version === null, placed = this.callsTrees() ? this.#trees.of(stood, rested, tabs, new Set(found.flatMap(({ id, given }) => given ? [id] : []))) : stood;
       this.#pc = { ...this.#pc, version, problem: null, off: undefined, workspaces: workspaces.map(({ id }) => id), logout, lost, front, ended: this.#endings(), ...this.told() };
       this.locks.reads(found, (id) => [...tabs.filter(({ shape }) => panesIn(shape).includes(id)), ...workspaces.filter(({ panes }) => panes.includes(id))].map((one) => one.id));
       const here = new Set(found.map(({ id }) => id));
