@@ -40,7 +40,7 @@ import { Terminals, type Wired } from "./terminals.ts";
 import { Turns } from "./turns.ts";
 import { Passed } from "./passed.ts";
 import { AgentUpdatesService, type DetectedAgent } from "./updates.ts";
-import { keep, Lent, Pieces } from "./upload.ts";
+import { keep, Lent, Pieces, truly } from "./upload.ts";
 import { baseOf, PULLED, standsAt } from "./worktrees.ts";
 import { asking, change as begin, conversations, installed, sweepFirsts, type Tells } from "./work.ts";
 import { FarWriting, type Source as Writes, telling, Writing } from "./writing.ts";
@@ -209,6 +209,11 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
   collie?.follow(() => void list.news());
   const pieces = new Pieces(join(folder ?? join(tmpdir(), "ovis"), "next-pieces"));
   const asides = new Asides(chats), named = new Named(files.closed);
+  /** Keeps a file for `pane`, and answers its path; null for one that is too large. */
+  const keeps = async (pane: string, name: string, body: ReadableStream<Uint8Array> | null, access: AbortSignal): Promise<string | null> => {
+    [name, body] = await truly(name, body, access);
+    return await keep((await runtime.running(pane)).folder, name, body, access);
+  };
   const turns = new Turns(), terminals = new Terminals(runtime, turns, (pane) => host?.typed(pane), folder && join(folder, "next-sizes.json"));
   const firstsIn = folder && join(folder, "next-first");
   if (firstsIn) sweepFirsts(firstsIn);
@@ -757,7 +762,7 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
       if (refused) return refused;
       if (what === "files") {
         return whileMay(until, async (access) => {
-          const path = await runtime.running(pane).then(({ folder }) => keep(folder, searchParams.get("name") ?? "", request.body, access)).catch(() => undefined);
+          const path = await keeps(pane, searchParams.get("name") ?? "", request.body, access).catch(() => undefined);
           return path ? Response.json({ path } satisfies Uploaded)
             : path === null ? failure(413, "too_large", "A file may have 32 MB") : access.aborted ? refusal(revoked()) : failure(500, "failed", "The file could not be kept");
         });
@@ -772,7 +777,7 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
           const piece = typeof turn === "number" || !searchParams.has("at") ? null : new Uint8Array(await request.arrayBuffer());
           if (at + (piece?.byteLength ?? 0) > size) return wrong();
           if (piece && access.aborted) return refusal(revoked());
-          const there = await (piece ? pieces.add(of, sum, size, at, piece, async (whole) => what === "pieces" ? keep((await runtime.running(pane)).folder, name, whole, access) : lent!.keep(name, whole, of, access), access) : pieces.there(of, sum, size));
+          const there = await (piece ? pieces.add(of, sum, size, at, piece, async (whole) => what === "pieces" ? keeps(pane, name, whole, access) : lent!.keep(name, whole, of, access), access) : pieces.there(of, sum, size));
           if (there !== null) return Response.json((typeof there === "number" ? { there, ...waits } : { there: size, path: there }) satisfies Piece);
         } catch { /* as where it is not kept */ } finally { if (typeof turn === "function") turn(); }
         return access.aborted ? refusal(revoked()) : failure(500, "failed", "The file could not be kept"); });

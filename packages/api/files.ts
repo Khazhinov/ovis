@@ -356,7 +356,7 @@ async function list(path: string): Promise<Folder> {
 }
 
 /** UTF-8 without a NUL; the last letter may be missing where it is only the start of a file. */
-function isText(bytes: Uint8Array, start = false): boolean {
+export function isText(bytes: Uint8Array, start = false): boolean {
   if (bytes.includes(0)) return false;
   try { new TextDecoder("utf-8", { fatal: true }).decode(bytes, { stream: start }); return true; } catch { return false; }
 }
