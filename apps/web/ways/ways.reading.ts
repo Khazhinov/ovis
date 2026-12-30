@@ -44,7 +44,7 @@ export const READING_WAYS: Ways = {
     await gone(mine);
     equal(await page.getByRole("log").getByText("Then push it").count(), 1);
   } },
-  ...Object.fromEntries([["on a phone", {}], ["on a PC", DESK]].map(([where, how]) => [`a message that was just sent stands still ${where as string}, whatever is said of it until the agent has it`, { ...how as object, async walk({ page, pc, open }) {
+  ...Object.fromEntries([["on a phone", {}], ["on a PC", DESK]].map(([where, how]) => [`a message that was just sent stands still ${where as string}, whatever is said of it until the agent has it (#5535)`, { ...how as object, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.chats.set("pay", talk(...Array.from({ length: 30 }, (_, i) => ({ type: i % 5 === 0 ? "user" as const : "text" as const, text: `Line ${i}. ${"More words of it. ".repeat(i % 7)}` }))));
     await page.clock.install();
@@ -78,7 +78,7 @@ export const READING_WAYS: Ways = {
       await see(page.getByText(`Done with ${n}.`));
     }
   } }] as const)),
-  "what a finger rests on at the end of a chat stays under it, whatever comes in meanwhile, and once it is off again the end is followed as before": { async walk({ page, pc, open }) {
+  "what a finger rests on at the end of a chat stays under it, whatever comes in meanwhile, and once it is off again the end is followed as before (#5530)": { async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.change("pay", { status: "working", since: Date.now() - 60_000 });
     pc.another("pay", talk({ type: "user", text: "Go on" }, ...Array.from({ length: 40 }, (_, i) => ({ type: "text" as const, text: `Line ${i}.` }))));
@@ -107,7 +107,7 @@ export const READING_WAYS: Ways = {
       await until(async () => await leftBelow(scroller) === 0);
     }
   } },
-  ...Object.fromEntries([["on a phone", {}], ["on a PC", DESK]].map(([where, how]) => [`${where as string} a device that may only watch sees all of what goes on there that the one that writes does, and nothing to press that it may not`, { ...how as object, async walk({ page, pc, open }) {
+  ...Object.fromEntries([["on a phone", {}], ["on a PC", DESK]].map(([where, how]) => [`${where as string} a device that may only watch sees all of what goes on there that the one that writes does, and nothing to press that it may not (#3618)`, { ...how as object, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.change("pay", { status: "working" });
     const from = Date.now() - 600_000, task = (id: string, state: "runs" | "done" | "failed"): Work["tasks"][number] => ({ id, title: `Job ${id}`, state, began: from, ended: state === "runs" ? null : from + 5_000, kind: "command" });
@@ -170,7 +170,7 @@ export const READING_WAYS: Ways = {
     await Bun.sleep(2_500);
     equal(await awaits.count(), 0);
   } },
-  ...Object.fromEntries([360, 520, 800].map((height) => [`whoever closes something long at the end of a chat stays there and goes on with what comes, in a window ${height} px high`, { ...DESK, size: { width: 1100, height }, async walk({ page, pc, open }) {
+  ...Object.fromEntries([360, 520, 800].map((height) => [`whoever closes something long at the end of a chat stays there and goes on with what comes, in a window ${height} px high (#4991)`, { ...DESK, size: { width: 1100, height }, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.change("pay", { status: "idle" });
     const scroller = page.locator(".chat .scroller"), less = page.getByRole("button", { name: "Show less" }), lines = (n: number): string => Array.from({ length: n }, (_, i) => `const n${i} = ${i};`).join("\n");
@@ -220,7 +220,7 @@ export const READING_WAYS: Ways = {
     await see(page.getByText("Done."));
     equal((await marks()).join(), [...all, "$tidy"].join());
   } },
-  "beside a wide chat stands a line for each message of one's own, says which one is read, shows its words and leads there, and none where there is no room": { ...DESK, async walk({ page, pc, open }) {
+  "beside a wide chat stands a line for each message of one's own, says which one is read, shows its words and leads there, and none where there is no room (#2757, #1289)": { ...DESK, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     const asked = (n: number): Entry[] => talk(...Array.from({ length: n }, (_, i) => [{ type: "user" as const, text: `Question ${i + 1}?` }, { type: "text" as const, text: `Answer ${i + 1}. ${"It goes on for a while. ".repeat(90)}` }]).flat());
     const map = page.getByRole("navigation", { name: "Your messages" }), lines = map.getByRole("button"), log = page.getByRole("log");
