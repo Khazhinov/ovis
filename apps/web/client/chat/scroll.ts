@@ -613,10 +613,11 @@ function drawFrom(first: Element | null | undefined, room: number, above = false
   for (let row = first, left = room; row && left > 0; row = above ? row.previousElementSibling : row.nextElementSibling) { row.classList.add("drawn"); left -= (row as HTMLElement).offsetHeight; }
 }
 
-/** Back to the beginning of what was folded, where that has gone out above: once the chat has put its rows where they were. */
+/** Back to the beginning of what is being folded, where that has gone out above: once the chat has put its rows where they were. Whoever reads at the end stays there, and goes on with what comes. */
 export function upTo(folded: HTMLElement): void {
+  const box = folded.closest<HTMLElement>(".scroller");
+  if (!box || restIn(box) < AT_END) return;
   requestAnimationFrame(() => requestAnimationFrame(() => {
-    const box = folded.closest(".scroller");
-    if (box && folded.getBoundingClientRect().top < box.getBoundingClientRect().top) folded.scrollIntoView({ block: "start" });
+    if (folded.getBoundingClientRect().top < box.getBoundingClientRect().top) folded.scrollIntoView({ block: "start" });
   }));
 }

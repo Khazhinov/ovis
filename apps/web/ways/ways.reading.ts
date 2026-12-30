@@ -170,6 +170,32 @@ export const READING_WAYS: Ways = {
     await Bun.sleep(2_500);
     equal(await awaits.count(), 0);
   } },
+  ...Object.fromEntries([360, 520, 800].map((height) => [`whoever closes something long at the end of a chat stays there and goes on with what comes, in a window ${height} px high`, { ...DESK, size: { width: 1100, height }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.change("pay", { status: "idle" });
+    const scroller = page.locator(".chat .scroller"), less = page.getByRole("button", { name: "Show less" }), lines = (n: number): string => Array.from({ length: n }, (_, i) => `const n${i} = ${i};`).join("\n");
+    pc.details.set("ran", { given: { command: "bun test" }, answer: lines(90) });
+    const long = (text: string, ...after: Parameters<typeof talk>): Entry[] => talk({ type: "user", text: "Show it." }, { type: "text", text }, ...after);
+    const all: { what: string; entries: Entry[]; opens: RegExp }[] = [
+      ...[40, 120].flatMap((n) => ["", "\n\nThe last words."].map((after) => ({ what: `${n} lines of code${after && ", and words after them"}`, entries: long(`Here it is.\n\n\`\`\`ts\n${lines(n)}\n\`\`\`${after}`), opens: /Show all/ }))),
+      { what: "a message of one's own", entries: long("Yes?", { type: "user", text: Array.from({ length: 60 }, (_, i) => `Point ${i} of it.`).join("\n\n") }), opens: /Show full message/ },
+    ];
+    for (const [at, { what, entries, opens }] of all.entries()) {
+      pc.another("pay", entries);
+      if (at === 0) await open();
+      await page.getByRole("button", { name: opens }).click();
+      await see(less);
+      await scroller.evaluate((box) => { box.scrollTo(0, box.scrollHeight); });
+      await until(async () => await leftBelow(scroller) < 1);
+      await less.click();
+      await gone(less);
+      await Bun.sleep(300);
+      ok(await leftBelow(scroller) < 1, `${what}: ${Math.round(await leftBelow(scroller))} px are below`);
+      pc.say("pay", { type: "text", id: `next${at}`, at: Date.now(), text: "It goes on.", ends: true });
+      await see(page.getByText("It goes on."));
+      await until(async () => await leftBelow(scroller) < 1);
+    }
+  } }] as const)),
   "a chat that is only the text of its terminal says why, in every language, and leads there": { async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.unread.add("pay");
