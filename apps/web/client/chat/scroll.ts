@@ -389,10 +389,19 @@ export function useReading(scroller: RefObject<HTMLElement | null>, content: Ref
     };
     const release = (): void => { down = false; look(); };
     const heard = new AbortController(), { signal } = heard;
+    // a finger that rests there may be about to read back, and nothing that comes in takes along what it is on. That it scrolls is no end of it,
+    // and its end is told to what it began on, also where that is gone by then
+    const touched = ({ target, touches }: TouchEvent): void => {
+      if (touches.length > 1 || !scroller.current?.contains(target as Node)) return;
+      down = true;
+      look();
+      for (const over of ["touchend", "touchcancel"]) target!.addEventListener(over, release, { once: true, signal });
+    };
     document.addEventListener("selectionchange", anew, { signal });
     document.addEventListener("pointerdown", press, { signal });
+    document.addEventListener("touchstart", touched, { signal, passive: true });
     // a press that opens the menu of the browser may not be told to end
-    for (const over of ["pointerup", "pointercancel", "contextmenu"] as const) window.addEventListener(over, release, { signal });
+    for (const over of ["pointerup", "pointercancel", "contextmenu"] as const) window.addEventListener(over, ({ pointerType }) => { if (pointerType !== "touch" || over === "contextmenu") release(); }, { signal });
     return () => { heard.abort(); marking.current = false; };
   }, [scroller, content, hold, settle, toEnd]);
   const begin = useCallback((): void => {

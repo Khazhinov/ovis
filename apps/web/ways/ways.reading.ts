@@ -1,6 +1,7 @@
 import { equal, ok } from "node:assert/strict";
+import type { Entry } from "../../../packages/wire/v1.ts";
 import { talk } from "./shop.ts";
-import { box, gone, see, until, type Ways } from "./ways.ts";
+import { box, gone, leftBelow, see, until, type Ways } from "./ways.ts";
 
 const DESK = { size: { width: 1280, height: 800 }, device: { platform: "Linux x86_64", touch: 0 } } as const;
 
@@ -77,4 +78,33 @@ export const READING_WAYS: Ways = {
       await see(page.getByText(`Done with ${n}.`));
     }
   } }] as const)),
+  "what a finger rests on at the end of a chat stays under it, whatever comes in meanwhile, and once it is off again the end is followed as before": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.change("pay", { status: "working", since: Date.now() - 60_000 });
+    pc.another("pay", talk({ type: "user", text: "Go on" }, ...Array.from({ length: 40 }, (_, i) => ({ type: "text" as const, text: `Line ${i}.` }))));
+    const scroller = page.locator(".chat .scroller");
+    await open();
+    await see(page.getByText("Line 39."));
+    await until(async () => await leftBelow(scroller) === 0);
+    const tell = (what: Element, type: string): void => { what.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), { touches: type === "touchstart" ? [{ target: what }] : [] })); };
+    let n = 0;
+    const lines = (count: number): string => Array.from({ length: count }, (_, i) => `Word ${n}.${i}.`).join("\n\n"), entry = (more: object): Entry => ({ id: `in${n += 1}`, at: Date.now(), ...more }) as Entry;
+    const comes: readonly (() => string)[] = [
+      () => { const all = entry({ type: "text", text: lines(1) }); pc.say("pay", all); return `Word ${n - 1}.0.`; }, () => { pc.say("pay", entry({ type: "text", text: lines(30) })); return `Word ${n - 1}.29.`; },
+      () => { pc.say("pay", entry({ type: "tool", name: "Bash", summary: `bun test ${n}`, ok: null, detail: true })); return `bun test ${n - 1}`; }, () => { pc.say("pay", entry({ type: "user", text: `Said ${n} elsewhere`, files: [] })); return `Said ${n - 1} elsewhere`; },
+      // the line that says what it does goes, and with it what the finger is on
+      () => { pc.change("pay", { status: "done", since: Date.now() }); pc.say("pay", entry({ type: "text", text: lines(3), ends: true })); return `Word ${n - 1}.2.`; },
+    ];
+    for (const [i, come] of comes.entries()) {
+      const on = (await page.locator(".chat .row").filter({ hasText: i === comes.length - 1 ? /Said/ : /\S/ }).last().elementHandle())!, read = await page.locator(".chat .row").nth(-2).elementHandle(), top = async (): Promise<number> => Math.round((await read!.boundingBox())!.y);
+      const before = await top();
+      await on.evaluate(tell, "touchstart");
+      await page.getByText(come()).last().waitFor({ state: "attached" });
+      await Bun.sleep(250);
+      const during = await top();
+      ok(Math.abs(during - before) <= 1, `${i}: it moved by ${during - before} px under the finger`);
+      await on.evaluate(tell, "touchend");
+      await until(async () => await leftBelow(scroller) === 0);
+    }
+  } },
 };
