@@ -26,7 +26,7 @@ it("tells at once that the runtime has stopped, and of one that is late only the
   await fc.assert(fc.asyncProperty(fc.array(step, { minLength: 1, maxLength: 8 }), async (steps) => {
     let does: Does = "answers", asked = 0, isGone: boolean | undefined;
     const pin: Pin = { kind: "workspace", id: "another" }, pins: Host["pins"] = { all: () => [], pin(_, __, gone) { isGone = gone(pin); } };
-    const next = createNext({ kind: "herdr", read: async () => { asked++; if (does !== "answers") await ask(SOCKETS[does], "session.snapshot", {}, 1); return reading; } } as unknown as Runtime, null, { usage: () => false, hidden: () => null, order: () => [], kept: [], run: () => undefined, access: () => "all", finish: () => undefined, muted: () => false, server: () => undefined, others: () => [], pins } as unknown as Host);
+    const next = createNext({ kind: "herdr", read: async () => { asked++; if (does !== "answers") await ask(SOCKETS[does], "session.snapshot", {}, does === "is late" ? 1 : undefined); return reading; } } as unknown as Runtime, null, { usage: () => false, hidden: () => null, order: () => [], kept: [], run: () => undefined, access: () => "all", finish: () => undefined, muted: () => false, server: () => undefined, others: () => [], pins } as unknown as Host);
     const post = async (path: string, body: object): Promise<number> => (await next.fetch(new Request(`http://pc${path}`, { method: "POST", body: JSON.stringify(body) })))!.status;
     /** Why its list may be old, as a page is told. */
     const problem = async (): Promise<string | null | undefined> => {
