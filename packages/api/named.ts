@@ -3,8 +3,8 @@ import { isAbsolute, join, relative, sep } from "node:path";
 import { git } from "./changes.ts";
 
 const KEPT_MS = 10_000, FRESH_MS = 1_000, FOLDERS = 8, MOST_ENDING = 30, MOST_DOCUMENTS = 1_000, /** So many are asked for their time at once, and no more once that took so long. */ AT_ONCE = 64, TIMES_MS = 1_500, MOST_LIST = 16 * 1024 * 1024, MOST_FILES = 100_000, GIT_MS = 3_000;
-/** Where no Git tells which files are somebody's: so many, so deep and so long at most, and nothing of these. */
-const WALK = { files: 20_000, deep: 8, ms: 1_500 }, SKIPPED = new Set([".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "target", ".next", ".cache", "Library", ".ssh", ".aws", ".gnupg", ".claude", ".codex"]);
+/** Where no Git tells which files are somebody's: so many, so deep and so long at most, of each folder so many at its turn, and nothing of these. */
+const WALK = { files: 20_000, deep: 8, ms: 1_500, share: 100 }, SKIPPED = new Set([".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "target", ".next", ".cache", "Library", ".ssh", ".aws", ".gnupg", ".claude", ".codex"]);
 
 /** The files below a folder that somebody means by a few letters of their name. */
 export class Named {
@@ -140,19 +140,20 @@ const isWorktree = async (folder: string, entries: readonly Dirent[]): Promise<b
 /** `worktrees`: also what is in second ones. */
 async function walked(folder: string, worktrees: boolean): Promise<string[]> {
   const files: string[] = [], over = Date.now() + WALK.ms;
+  // the nearer ones first, and what is left of one after its turn comes behind the others: they would have none beside thousands of files
+  const turns: { below: string; deep: number; left?: { files: Dirent[]; folders: Dirent[] } }[] = [{ below: "", deep: 0 }];
   async function walk(): Promise<void> {
-    let level = [""];
-    for (let deep = 0; deep < WALK.deep && level.length > 0; deep++) {
-      const next: string[] = [];
-      for (const below of level) {
-        if (files.length >= WALK.files || Date.now() > over) return;
+    for (const { below, deep, left } of turns) {
+      if (files.length >= WALK.files || Date.now() > over) return;
+      let own = left;
+      if (!own) {
         const entries = await entriesOf(join(folder, below));
         if (!worktrees && below && await isWorktree(join(folder, below), entries)) continue;
-        for (const entry of entries) {
-          if (entry.isDirectory()) { if (!SKIPPED.has(entry.name)) next.push(`${below}${entry.name}/`); } else if (entry.isFile() && files.length < WALK.files) files.push(below + entry.name);
-        }
+        own = { files: entries.filter((entry) => entry.isFile()), folders: deep + 1 < WALK.deep ? entries.filter((entry) => entry.isDirectory() && !SKIPPED.has(entry.name)) : [] };
       }
-      level = next;
+      files.push(...own.files.slice(0, WALK.share).map(({ name }) => below + name));
+      turns.push(...own.folders.slice(0, WALK.share).map(({ name }) => ({ below: `${below}${name}/`, deep: deep + 1 })));
+      if (Math.max(own.files.length, own.folders.length) > WALK.share) turns.push({ below, deep, left: { files: own.files.slice(WALK.share), folders: own.folders.slice(WALK.share) } });
     }
   }
   await Promise.race([walk(), Bun.sleep(WALK.ms * 2)]);
