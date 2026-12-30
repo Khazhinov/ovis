@@ -360,7 +360,8 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
     return done;
   };
   const inOrder: Runtime = { ...runtime, change: (wanted, access) => inTurn(wanted, access) };
-  const adds = (agent: string, place: string): readonly string[] => host?.adds?.(agent, place) ?? [];
+  // what lies on this PC is nothing to an agent that starts on another machine
+  const adds = (agent: string, place: string): readonly string[] => runtime.elsewhere ? [] : host?.adds?.(agent, place) ?? [], ownFolder = runtime.elsewhere ? null : folder;
   const passed = new Passed();
   let isOver = false;
   collie?.hands(async ({ name, agent, folder: place, text }) => {
@@ -421,8 +422,8 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
     try {
       const wanted = Change.safeParse(asked);
       if (!wanted.success) return failure(400, "invalid", "This is no change of a layout");
-      const firsts: Parameters<Tells["went"]>[] = [], tells: Tells = { place: firstsIn, went: (...one) => { firsts.push(one); } };
-      const pane = await begin(counted, wanted.data, turns, access, asking(folder, (agent) => host?.asks?.(agent) ?? true), tells, adds);
+      const firsts: Parameters<Tells["went"]>[] = [], tells: Tells = { place: ownFolder && firstsIn, went: (...one) => { firsts.push(one); } };
+      const pane = await begin(counted, wanted.data, turns, access, asking(ownFolder, (agent) => host?.asks?.(agent) ?? true), tells, adds);
       for (const [first, how] of pane ? firsts : []) {
         const expect = (): void => { list.expect(pane!); writing.expect(pane!); void list.refresh(); };
         if (how !== "later") talk.begun(first.request, how === "told");
