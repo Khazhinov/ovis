@@ -16,9 +16,9 @@ function listed({ sessionId, waitingOn, restoring }: Json, at: number | null): T
 }
 
 /** By OmO's words for it: `completed (exit code 0)`, `exited_3`, `signal_SIGTERM`, `was killed at the 600s hard limit`. An earlier one was `completed` with any code. */
-const how = (words: string): Exclude<Task["state"], "runs"> => /^completed(?!.*code:? -?[1-9])/.test(words) ? "done" : /^(?:killed|cancelled|signal_)/.test(words) ? "cancelled" : /^exited\b(?!_)/.test(words) ? "unknown" : "failed";
-/** How a command stands, as the first line of what OmO answers to who asks after it says. */
-const stands = (text: string): Exclude<Task["state"], "runs"> | undefined => { const words = /^status: (.*)/.exec(text)?.[1]; return !words || words === "running" ? undefined : how(words); };
+const how = (words: string): Exclude<Task["state"], "runs"> => /^completed(?!.*code:? -?[1-9])/.test(words) ? "done" : /^(?:killed|cancelled|signal_)/.test(words) ? "cancelled" : /^(?:completed|failed|exited_|timed_out|start_error|was killed)/.test(words) ? "failed" : "unknown";
+/** How a command ended, as the first line of what OmO answers to who asks after it says; undefined where it goes on, as `running` or `paused`. */
+const stands = (text: string): Exclude<Task["state"], "runs"> | undefined => { const words = /^status: ((?:completed|exited|killed|signal_|timed_out|start_error).*)/.exec(text)?.[1]; return words === undefined ? undefined : how(words); };
 
 /** What the monitors of a notice came to. Their groups stand one after the other there, each behind what it was started for, with what it says of itself last. */
 function monitored(line: Json, at: number | null): Told[] {

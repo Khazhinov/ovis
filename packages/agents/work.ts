@@ -15,10 +15,14 @@ export interface GoesOn {
 
 /** So many steps of a plan are kept, and so many things that have ended. */
 const STEPS = 100, ENDED = 10;
+/** So long after its end something may still stand in the list that its program keeps of what goes on. */
+const BEHIND_MS = 60_000;
 
 type Call = Extract<Told, { type: "call" }>;
 type Kind = Pick<Call, "apart" | "until"> & Pick<Task, "kind" | "model">;
 type Ends = Extract<Told, { type: "ended" }>;
+/** `turn`: the one that started it. `list`: that of the program's own which has it, and since when it goes on by that. `told`: how it ended, as something else said while it stood there. */
+type Kept = Task & Kind & { turn: number; lives?: number; list?: { of: string; began: number | null }; told?: Pick<Task, "state" | "ended"> };
 
 /** What somebody says that may be a command, or one for the shell, and no word to the model. */
 const COMMAND = /^(?:\/|! )/;
@@ -30,8 +34,8 @@ export const kindOf = (tool: string): Pick<Task, "kind"> => { const kind = KINDS
 
 /** Follows what a record tells, one after the other, for what an agent has started, and for the plan it keeps. */
 export class Work {
-  /** By its name, with the turn that started it. The one that began or ended last stands last. */
-  readonly #tasks = new Map<string, Task & Kind & { turn: number; lives?: number; /** The list of the program's own that has it, and since when it goes on by that. */ list?: { of: string; began: number | null } }>();
+  /** By its name. The one that began or ended last stands last. */
+  readonly #tasks = new Map<string, Kept>();
   /** By a call that has no answer yet, what it is about, and what it says of what it starts. */
   readonly #calls = new Map<string, { title: string } & Pick<Call, "at" | "name" | "about"> & Kind>();
   /** What a person said that it has not read yet. */
@@ -182,10 +186,12 @@ export class Work {
 
   /** One that goes on by a message is not called by that, and has run since it began, or anew where it had ended. */
   #began(id: string, title: string, at: number | null, kind: Kind = {}): void {
-    const known = this.#tasks.get(id), { list, lives } = known?.state === "runs" ? known : {};
+    const known = this.#tasks.get(id), told = known?.state === "runs" ? toldOf(known) : undefined, isOn = known?.state === "runs" && !told;
+    // a list that had it since its end is of now. The one of before says nothing of this: the next may be without it still
+    const { list, lives }: Partial<Kept> = isOn || (told && known!.lives! > told.ended!) ? known! : {};
     // the one that began last stands last
-    if (known?.state !== "runs") this.#tasks.delete(id);
-    this.#tasks.set(id, { ...known?.kind && { kind: known.kind }, ...known?.model && { model: known.model }, ...list && { list }, ...lives !== undefined && { lives }, id, title: this.#about(id, title), state: "runs", began: known?.state === "runs" ? known.began : at, ended: null, turn: this.#turn, ...kind });
+    if (!isOn) this.#tasks.delete(id);
+    this.#tasks.set(id, { ...known?.kind && { kind: known.kind }, ...known?.model && { model: known.model }, ...list && { list }, ...lives !== undefined && { lives }, id, title: this.#about(id, title), state: "runs", began: isOn ? known.began : at, ended: null, turn: this.#turn, ...kind });
   }
 
   /** What a task is about, by the first words for it: its number alone is none. */
@@ -208,13 +214,18 @@ export class Work {
 
   #ended(name: string, { how = "done", at = null, rang, called }: Ends): void {
     // two that are called the same nobody can tell apart
-    const [one, other] = called ? [...this.#tasks.values()].filter(({ title, kind, state }) => title === called.title && kind === called.kind && (state === "runs" || state === "unknown")) : [];
+    const [one, other] = called ? [...this.#tasks.values()].filter((task) => task.title === called.title && task.kind === called.kind && (task.state === "unknown" || runs(task))) : [];
     const task = this.#tasks.get(name) ?? (other ? undefined : one);
     // how it came to its end may be told after that it did
     if (task?.state === "unknown") task.state = how;
     if (task?.state !== "runs" || (rang && task.apart)) return;
+    // whether that is so shows in the list
+    if (task.list) task.told = { state: how, ended: at }; else this.#close(task, { state: how, ended: at });
+  }
+
+  #close(task: Kept, how: Pick<Task, "state" | "ended">): void {
     this.#tasks.delete(task.id);
-    this.#tasks.set(task.id, { ...task, state: how, ended: at });
+    this.#tasks.set(task.id, { ...task, ...how });
     const over = [...this.#tasks.values()].filter(({ state }) => state !== "runs");
     // as `tasks` shows them, for an end may be told long after another one
     if (over.length > ENDED) this.#tasks.delete(over.reduce((first, other) => (other.ended ?? 0) < (first.ended ?? 0) ? other : first).id);
@@ -226,7 +237,10 @@ export class Work {
   #listed({ by, at, whole, tasks }: Extract<Told, { type: "listed" }>): void {
     if (this.#isOthers(by)) return;
     // what was only said to have begun before its first list, and is not in that, is of another one, or of a program before this
-    for (const [id, { list }] of [...this.#tasks]) if ((list ? whole.includes(list.of) : !this.#hasList) && !tasks.some((one) => one.id === id && one.began === (list ?? one).began)) this.#ended(id, { type: "ended", background: id, at, how: "unknown" });
+    for (const task of [...this.#tasks.values()]) {
+      const { id, state, list } = task;
+      if (state === "runs" && (list ? whole.includes(list.of) : !this.#hasList) && !tasks.some((one) => one.id === id && one.began === (list ?? one).began)) this.#close(task, toldOf(task) ?? { state: "unknown", ended: at });
+    }
     this.#hasList = true;
     for (const { of, id, title, began, kind } of tasks.toSorted((a, b) => (a.began ?? 0) - (b.began ?? 0))) {
       const known = this.#tasks.get(id), last = known?.list && known.list.began !== began ? `${id} ${known.list.began}` : null;
@@ -238,7 +252,7 @@ export class Work {
       }
       if (!known || last) this.titles.delete(id);
       // a helper that had ended goes on anew, and its list has when it was made
-      if (last || known?.state !== "runs") this.#began(id, title, known && !last && kind === "helper" ? at : began ?? at, { kind });
+      if (last || known?.state !== "runs" || (kind === "helper" && toldOf(known) && !toldOf(known, at ?? 0))) this.#began(id, title, known && !last && kind === "helper" ? at : began ?? at, { kind });
       Object.assign(this.#tasks.get(id)!, { title: this.#about(id, title), list: { of, began } });
       if (at !== null) this.lives(id, at);
     }
@@ -272,9 +286,9 @@ export class Work {
   tasks(since = 0): Task[] {
     const all = [...this.#tasks.values()].reverse();
     const workers = this.workers.map(({ at, ...worker }): Task => ({ ...worker, kind: "helper", ...worker.state === "runs" && !this.#works({ at, ...worker }, since) && { state: "lost", ended: Math.max(at, since, this.#stopped) } }));
-    const ended = all.flatMap((task) => task.state !== "runs" ? [task] : isLost(task, since) ? [{ ...task, state: "lost" as const, ended: since }] : []);
+    const ended = all.flatMap((task) => { const how = task.state !== "runs" ? {} : toldOf(task) ?? (isLost(task, since) ? { state: "lost" as const, ended: since } : null); return how ? [{ ...task, ...how }] : []; });
     return [...workers.filter(({ state }) => state === "runs"), ...all.filter((task) => runs(task) && !isLost(task, since)), ...[...workers.filter(({ state }) => state !== "runs"), ...ended].sort((a, b) => (b.ended ?? 0) - (a.ended ?? 0)).slice(0, ENDED)]
-      .map(({ turn: _turn, lives: _lives, list: _list, apart: _apart, until: _until, ...task }: Task & Kind & { turn?: number; lives?: number; list?: object }) => task);
+      .map(({ turn: _turn, lives: _lives, list: _list, told: _told, apart: _apart, until: _until, ...task }: Task & Partial<Kept>) => task);
   }
   /** By its name in the record, each tool that was called and has not answered. */
   get calls(): ReadonlyMap<string, string> { return new Map([...this.#calls].map(([call, { name }]) => [call, name])); }
@@ -285,7 +299,9 @@ export class Work {
   get plan(): Step[] { return [...this.#plan.values()]; }
 }
 
-const runs = ({ state, until = Infinity }: Pick<Task, "state"> & Kind): boolean => state === "runs" && until > Date.now();
+/** How it ended, as something told while it stood in a list of its program's own; undefined where it stands there still so long after, and so goes on. */
+const toldOf = ({ told, lives = 0 }: Kept, at = lives): Kept["told"] => told && at - (told.ended ?? 0) < BEHIND_MS ? told : undefined;
+const runs = (task: Kept): boolean => task.state === "runs" && !toldOf(task) && (task.until ?? Infinity) > Date.now();
 const isLost = ({ began, lives = began }: Pick<Task, "began"> & { lives?: number | null }, since: number): boolean => lives !== null && lives < since;
 
 const NEW: Step = { title: "", state: "open", began: null, ended: null };
