@@ -462,7 +462,7 @@ export const TERMINAL_WAYS: Ways = {
     } finally { hold(); }
   } },
 
-  ...Object.fromEntries(([["a PC", "en", { width: 1200, height: 800 }, /^herdr could not be started\. .*: \/srv\/herdr is not there, .* · (\d+)s$/], ["a phone", "ko", undefined, /^herdr를 시작하지 못했어요\. .*: \/srv\/herdr · (\d+)초$/]] as const).map(([device, language, size, says]): [string, Ways[string]] => [`on ${device} why the PC cannot open a terminal is said, and since when, until it can`, { ...size && { size }, async walk({ page, pc, open }) {
+  ...Object.fromEntries(([["a PC", "en", { width: 1200, height: 800 }, /^herdr could not be started\. .*: \/srv\/herdr is not there, .* · (\d+)s$/], ["a phone", "ko", undefined, /^herdr를 시작하지 못했어요\. .*: \/srv\/herdr · (\d+)초$/]] as const).map(([device, language, size, says]): [string, Ways[string]] => [`on ${device} why the PC cannot open a terminal is said, and since when, until it can (#1012)`, { ...size && { size }, async walk({ page, pc, open }) {
     const terminal = pc.terminal("pay"), start = new Date("2026-12-28T00:00:00Z"), notice = page.getByText(says);
     terminal.problem = "herdr could not be started. Set OVIS_HERDR_BIN to its full path: /srv/herdr is not there, or cannot be run";
     terminal.print("$ here");
