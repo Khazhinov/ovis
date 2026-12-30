@@ -7,7 +7,7 @@ import { type Chats, clearing, nameOf } from "./chats.ts";
 import type { Begins } from "./counts.ts";
 import { alike, type Look, type Questions } from "./questions.ts";
 import type { Receipts, Result } from "./receipts.ts";
-import type { Input, Runtime } from "./runtime.ts";
+import { type Input, type Runtime, typable } from "./runtime.ts";
 import { Turns } from "./turns.ts";
 
 /** How long an answer may take from its first key to its last, and how long a program may take to draw what a key did. */
@@ -442,7 +442,7 @@ export class Talk {
 
   /** `atRest`: only there. */
   async #message(pane: string, given: Message, access?: AbortSignal, atRest = false, firstProgram?: string, behind?: Behind): Promise<Result> {
-    const { request, text, files } = given;
+    const { request, files } = given, text = typable(given.text);
     let { conversation } = given;
     let typed = false, place: Place;
     try {

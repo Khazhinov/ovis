@@ -111,9 +111,10 @@ export interface Runtime {
   seen(pane: string, since: number | null): Promise<boolean>;
 }
 
-/** Text as a terminal hands on a paste: in its marks, a CR for each line break, and no control character that could end the paste or be a key. */
-export const pasted = (text: string): string =>
-  `\x1b[200~${text.replace(/\r\n?|\n/g, "\r").replace(/[^\P{Cc}\t\r]/gu, "")}\x1b[201~`;
+/** What of a text can be pasted: no control character that could end the paste or be a key. */
+export const typable = (text: string): string => text.replace(/\r\n?/g, "\n").replace(/[^\P{Cc}\t\n]/gu, "");
+/** Text as a terminal hands on a paste: in its marks, and a CR for each line break. */
+export const pasted = (text: string): string => `\x1b[200~${typable(text).replaceAll("\n", "\r")}\x1b[201~`;
 
 /** The folder each workspace works in: that of its first terminal, for as long as one of them has it. A tab that is put before the others is no move to another folder. */
 export class Homes {
