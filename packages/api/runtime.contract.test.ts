@@ -1,12 +1,13 @@
 import { describe, expect, it } from "bun:test";
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Entity, Event, Pane } from "../wire/v1.ts";
 import { ask, type Refusal } from "./ask.ts";
 import { core } from "./core.ts";
 import { herdr as connect } from "./herdr.ts";
+import { createNext } from "./index.ts";
 import { List } from "./list.ts";
-import { LIVE, type Live, until } from "./live.fixture.ts";
+import { LIVE, type Live, startLab, until } from "./live.fixture.ts";
 
 /** The list as a person sees it: names instead of the runtime's ids. */
 function shown(entities: readonly Entity[]): unknown {
@@ -215,3 +216,27 @@ describe("the list of a real runtime", () => {
     await until(() => { try { return !process.kill(pid, 0); } catch { return true; } });
   }, 60_000);
 });
+
+it.skipIf(!LIVE[1].here)("herdr-core: on another machine that it reaches worktrees hang together, a file arrives whole, and an agent starts in a folder of its home", async () => {
+  await using here = await LIVE[1].start();
+  await using lab = await startLab(here);
+  const { root, machine } = lab, shop = join(root, "shop"), next = createNext(core(here.socket, undefined, machine));
+  const post = async (path: string, body: string | Uint8Array<ArrayBuffer>): Promise<{ pane?: string; path?: string }> => { const answer = (await next.fetch(new Request(`http://pc${path}`, { method: "POST", body })))!, said = await answer.text(); expect([answer.status, said]).toEqual([200, expect.any(String)]); return JSON.parse(said) as object; };
+  const opens = (folder: string, start?: object): Promise<{ pane?: string }> => post("/v1/layout", JSON.stringify({ do: "new_workspace", folder, start }));
+  try {
+    for (const args of [["init", "-q", "-b", "main", shop], ["-C", shop, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "one"], ["-C", shop, "worktree", "add", "-q", join(root, "shop-fix"), "-b", "fix/pay"]]) Bun.spawnSync(["git", ...args]);
+    mkdirSync(join(root, ".local/bin"), { recursive: true });
+    writeFileSync(join(root, ".local/bin/claude"), `#!/bin/sh\nprintf '%s\\n' "$PWD" "$0" "$@" > "$HOME/started"\n`, { mode: 0o755 });
+    const { pane } = await opens("~/shop", { agent: "claude", permission: "plan" });
+    expect(await until(() => readFileSync(join(root, "started"), "utf8"))).toBe(`${shop}\n${root}/.local/bin/claude\n--permission-mode\nplan\n`);
+    await opens(join(root, "shop-fix"));
+    const reader = (await next.fetch(new Request("http://pc/v1/events")))!.body!.getReader(), { entities } = JSON.parse(new TextDecoder().decode((await reader.read()).value).replace("data: ", "")) as { entities: Entity[] };
+    await reader.cancel();
+    expect(entities.flatMap((one) => one.kind === "workspace" ? [[one.name, one.branch, one.repo]] : [])).toEqual([["shop", "main", { id: join(shop, ".git"), linked: false }], ["shop-fix", "fix/pay", { id: join(shop, ".git"), linked: true }]]);
+    // it takes 8 MiB of a file at once
+    for (const size of [3, 9_000_000]) {
+      const { path } = await post(`/v1/panes/${pane}/files?name=shot.png`, new Uint8Array(size).fill(size % 251));
+      expect([path!.startsWith(root), path!.endsWith(".png"), readFileSync(path!).equals(new Uint8Array(size).fill(size % 251))]).toEqual([true, true, true]);
+    }
+  } finally { await next.stop(); }
+}, 60_000);
