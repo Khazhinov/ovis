@@ -1,8 +1,8 @@
 import { expect, it, setSystemTime, spyOn } from "bun:test";
 import { readFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { agentOf } from "../agents/index.ts";
-import { type Drawing, DRAWINGS, drawn, type Held, type View } from "../agents/pastes.fixture.ts";
+import { AGENTS, agentOf } from "../agents/index.ts";
+import { type Drawing, DRAWINGS, drawn, type Held, isKnown, type View } from "../agents/pastes.fixture.ts";
 import { recordings } from "../agents/recordings.ts";
 import { fc } from "../protocol/property.test-helpers.ts";
 import { pane } from "./talk.fixture.ts";
@@ -14,12 +14,14 @@ const ODD = [
   "─".repeat(12), "─".repeat(200), "┌──────┐", "│ ab   │", "╰─ x", "[Image #1]", "a\tb\tc", "\tfmt.Println(\"x\")", "```ts", "# Title", "👍🏽", "👨‍👩‍👧‍👦 on", "?", "…", "\x1b[31mred\x1b[0m", "zero\u200bwidth", "e\u0301te\u0301", "한글", `https://example.com/${"a1b2c3d4/".repeat(30)}`,
 ];
 const words = fc.constantFrom(...PLAIN, ...ODD), row = fc.oneof({ weight: 1, arbitrary: fc.constant("") }, { weight: 6, arbitrary: fc.array(words, { minLength: 1, maxLength: 5 }).map((all) => all.join(" ")) });
-/** One word, a few rows, up to sixty of them, or one row of up to 5,000 letters. */
+/** One word, a command, whole or only begun, a few rows, up to sixty of them, or one row of up to 5,000 letters. */
 const message = fc.oneof(
-  words, fc.array(row, { minLength: 1, maxLength: 5 }).map((rows) => rows.join("\n")), fc.array(row, { minLength: 6, maxLength: 60 }).map((rows) => rows.join("\n")),
+  words, fc.constantFrom("/", "/m", "/mo", "/model", "/compact", "/cancel", "/goal fix the cart"), fc.array(row, { minLength: 1, maxLength: 5 }).map((rows) => rows.join("\n")), fc.array(row, { minLength: 6, maxLength: 60 }).map((rows) => rows.join("\n")),
   fc.tuple(fc.constantFrom(...PLAIN), fc.oneof(fc.integer({ min: 1, max: 1_200 }), fc.integer({ min: 1, max: 5_000 }))).map(([word, letters]) => `${word} `.repeat(Math.ceil(letters / (word.length + 1))).slice(0, letters)),
 ).filter((text) => text.trim() !== "");
-const view: fc.Arbitrary<View> = fc.record({ columns: fc.integer({ min: 40, max: 160 }), rows: fc.integer({ min: 14, max: 50 }), over: fc.array(fc.constantFrom("", ...PLAIN), { maxLength: 40 }) });
+const view: fc.Arbitrary<View> = fc.record({ columns: fc.integer({ min: 40, max: 160 }), rows: fc.integer({ min: 14, max: 50 }), over: fc.array(fc.constantFrom("", ...PLAIN), { maxLength: 40 }),
+  offers: fc.array(fc.tuple(fc.constantFrom("mo", "model", "models", "move", "compact", "cancel", "ok", "goal"), fc.constantFrom("Switch model", "/model", "/mo", "esc to cancel", "What is it   esc", "Name the conversation, or leave it as it is, and go on with that in another folder", ...PLAIN)), { maxLength: 14 }),
+});
 const nameOf = ({ agent, of }: Drawing): string => `${agent} ${of}`, drawing = fc.constantFrom(...DRAWINGS.map(nameOf)), drawingOf = (name: string): Drawing => DRAWINGS.find((one) => nameOf(one) === name)!;
 
 /** No time passes in it but what it waits, and that is soon over. */
@@ -42,8 +44,9 @@ const wide = (at: number): string => `${at - 1}: word0 word1 double  space 한�
 const dialog = "Look at the dialog.\nIt says: press Enter to confirm, esc to cancel", asked = "Which one is better?\n1. Yes, and keep it\n2. No\n3. Tell me more", points = rowsOf(11, (at) => `${at}. point number ${at}`), long = `${"word ".repeat(500)}end`;
 /** What of a long message was in sight in a terminal of twelve rows. */
 const inSight = Bun.stripANSI(recording("claude", "2.1.354-draft-low-62")).split("\n").slice(0, 9).map((row) => row.trim()).join(" ");
-/** Messages as the programs themselves drew them: the recording of their empty line, the one with the words in it, and what else there is to say of the view. */
-const recorded: { of: string; text: string; seen: readonly [idle: string | null, pasted: string]; rows?: number; proposes?: string }[] = [
+/** Messages as the programs themselves drew them: the recording of their empty line, the one with the words in it, and what else there is to say of the view: of a list of commands the first two. */
+interface Recorded { of: string; text: string; seen: readonly [idle: string | null, pasted: string]; rows?: number; proposes?: string; offers?: readonly (readonly [string, string])[] }
+const recorded: Recorded[] = [
   { of: "omp 18.14.0", text: rowsOf(30, (at) => `Line ${at} of a longer text that somebody pasted`), seen: ["19.4.5-idle", "18.14.0-pasted-lines"] }, { of: "omp 19.4.5", text: long, seen: ["19.4.5-idle", "19.4.5-pasted-long"] },
   { of: "omp 18.14.0", text: rowsOf(9, wide), seen: ["19.4.5-idle", "18.14.0-draft-cut-60"], rows: 23 },
   { of: "pi 1.4.0", text: dialog, seen: ["1.4.0-idle", "1.4.0-pasted-cancel"] }, { of: "pi 1.4.0", text: "\nSecond row alone", seen: ["1.4.0-idle", "1.4.0-pasted-second-row"] }, { of: "pi 1.4.0", text: points, seen: ["1.4.0-idle", "1.4.0-pasted-lines"] },
@@ -63,16 +66,38 @@ const recorded: { of: string; text: string; seen: readonly [idle: string | null,
   { of: "kimi 2.11.1", text: "first line\nsecond line\n\nfourth line that is a good deal longer than the others, so that it does not fit into the box and has to go on below", seen: [null, "2.11.1-draft"] }, { of: "kimi 2.11.1", text: rowsOf(15, String), seen: [null, "2.11.1-draft-paste"] },
   { of: "muse 1.5.5", text: "one line\n/two of them\n  /clear  third", seen: [null, "1.5.5-draft-lines"] }, { of: "muse 1.5.5", text: "x".repeat(1_370), seen: [null, "1.5.5-pasted"] },
   { of: "gemini 0.74.1", text: "one\ntwo\n\nfour", seen: [null, "0.74.1-draft-lines"] }, { of: "gemini 0.74.1", text: rowsOf(31, String), seen: [null, "0.74.1-draft-pasted"] },
+  { of: "dsh-tui 0.19.0", text: "leftover draft", seen: ["0.19.0-draft-empty", "0.19.0-draft-typed"] },
+  // with the list of commands that each opens meanwhile
+  { of: "claude 2.1.358", text: "/mo", seen: ["2.1.358-idle", "2.1.354-input-slash"], offers: [["model", "Switch model (currently Opus 5.6)"], ["mobile", "Show QR code to download the Claude mobile app"]] },
+  { of: "codex 0.180.0", text: "/mo", seen: ["0.180.0-idle", "0.179.0-input-slash"], offers: [["model", "GPT-6.3-Astra · choose model and reasoning effort"]] },
+  { of: "pi 1.4.0", text: "/mo", seen: ["1.4.0-idle", "1.4.0-slash"], offers: [["model", "<provider/model> — Select model (opens selector UI)"], ["skill:dori-mode", '[u] Turns a coding agent into a "Dori", an always-on messenger agent that takes requests from its']] },
+  { of: "omo 5.1.203", text: "/mo", seen: ["5.1.203-idle", "5.1.69-slash"], offers: [["model", "<provider/model> - Select model (opens selector UI)"], ["scoped-models", "Enable/disable models for Ctrl+P cycling"]] },
+  { of: "omp 18.14.0", text: "/mo", seen: ["19.4.5-idle", "18.14.0-slash"], offers: [["model", "Model: none selected"], ["modelpreset", "Presets: none saved"]] },
+  { of: "opencode 2.2.2", text: "/mo", seen: ["2.2.2-start", "2.4.3-slash"], offers: [["models", "Switch model"], ["effort", "Switch model variant"]] },
+  { of: "opencode 2.2.2", text: "/mo", seen: ["2.2.2-start", "2.4.3-start-slash"], offers: [["models", "Switch model"], ["effort", "Switch model variant"]] },
+  { of: "opencode 2.2.2", text: "@effect", seen: ["2.2.2-start", "2.0.32-mention-38"] },
+  { of: "agy 1.6.3", text: "/", seen: ["1.6.3-input-idle-46", "1.6.4-menu-over-tray-130"], offers: [["add-dir", "Add a directory to the workspace"], ["agents", "Inspect subagents and list custom agents"]] },
+  { of: "devin 3000.18.13", text: "/", seen: ["3000.18.13-idle", "3000.18.13-menu"], offers: [["model [adaptive|swe-2.1|swe-2|...]", "Interactively choose a model, or specify one directly"], ["usage", "Show session usage of credits / ACUs"]] },
+  { of: "dsh-tui 0.19.0", text: "/mo", seen: ["0.19.0-draft-empty", "0.19.0-draft-slash"], offers: [["model", "Show the active model"]] },
+  { of: "kimi 2.11.1", text: "/com", seen: [null, "2.11.1-completion"], offers: [["compact", "<instruction> — Compact the conversation context"], ["secondary-model", "Configure the secondary model for subagents"]] },
+  { of: "muse 1.5.5", text: "/", seen: [null, "1.5.5-menu-slash"], offers: [["goal", "Start or manage continuous work toward a goal"], ["model", "Choose model"]] },
+  { of: "muse 1.5.5", text: "look at @pri", seen: [null, "1.5.5-menu-at"] },
+  { of: "gemini 0.74.1", text: "/", seen: [null, "0.74.1-slash"], offers: [["clear", "Clear the screen and start a new session"], ["compress", "Compresses the context by replacing it with a summary"]] },
 ];
 
-it("knows from the recordings how each agent draws what was pasted into its line", () => {
+it("knows from the recordings how each agent draws what was pasted into its line, and lists its commands meanwhile", () => {
   // where a row wraps, what stands beside it, and where Hermes keeps a paste is left out
   const flat = (rows: readonly string[]): string => Bun.stripANSI(rows.join("")).replace(/[\s│┃█▄]+/g, "").replace(/(?<=lines→)[^\]]*/, "");
-  const cut: typeof recorded = [{ of: "codex 0.179.0 on a ground of its own", text: rowsOf(60, (at) => `row ${at}`), seen: [null, "0.179.0-draft-cut-80"], rows: 24 }];
-  for (const { of, text, seen: [, name], rows, proposes } of [...recorded, ...cut]) {
-    const { agent, ...drawing } = drawingOf(of), all = recording(agent, name).trimEnd().split("\n"), view: View = { columns: Math.max(...all.map((row) => Bun.stringWidth(Bun.stripANSI(row).trimEnd()))), rows: rows ?? 40, over: [], ...proposes !== undefined && { proposes } };
-    const line = drawing.line({ paste: text }, view), drawn = drawing.screen(view, { paste: text }, line), end = drawn.findLastIndex((row) => flat([row]).includes(flat([line.rows.at(-1)!])));
+  const cut: Recorded[] = [{ of: "codex 0.179.0 on a ground of its own", text: rowsOf(60, (at) => `row ${at}`), seen: [null, "0.179.0-draft-cut-80"], rows: 24 }];
+  for (const { of, text, seen: [, name], rows, proposes, offers = [] } of [...recorded, ...cut]) {
+    const { agent, ...drawing } = drawingOf(of), all = recording(agent, name).trimEnd().split("\n"), view: View = { columns: Math.max(...all.map((row) => Bun.stringWidth(Bun.stripANSI(row).trimEnd()))), rows: rows ?? 40, over: [], offers, ...proposes !== undefined && { proposes } };
+    const line = drawing.line({ paste: text }, view), drawn = drawing.screen(view, { paste: text }, line);
+    // the last row of the line stands where a mark in its place does
+    const end = drawing.screen(view, { paste: text }, { ...line, rows: line.rows.with(-1, "⌖") }).findIndex((row) => row.includes("⌖"));
     expect([name, flat(all)]).toEqual([name, expect.stringContaining(flat(drawn.slice(end - line.rows.length + 1, end + 1)))]);
+    // the rows of a list read as they were recorded, and stand on the same side of the line
+    const listed = offers.map(([name, what]) => drawn.findIndex((row) => flat([row]).includes(flat([name, what])))), at = (row: number): number => all.findLastIndex((other) => flat([other]) === flat([drawn[row] ?? ""]));
+    expect([name, ...listed.map((row) => [flat([drawn[row] ?? "none"]), at(row) >= 0, row < end])]).toEqual([name, ...listed.map((row) => [flat([drawn[row] ?? "none"]), true, at(row) < at(end)])]);
     // the size of omp's stands on a card of its own
     for (const size of drawn.filter((row) => /^╰ \+?\d/.test(Bun.stripANSI(row)))) expect([name, flat(all)]).toEqual([name, expect.stringContaining(flat([size]))]);
   }
@@ -90,11 +115,23 @@ const odd: { of: string; text: string }[] = [
   { of: "grok 1.0.116", text: `Fix the login\n${"─".repeat(400)}` }, { of: "pi 1.4.0", text: `Fix the login\n${"─".repeat(400)}` }, { of: "omp 18.14.0 as box", text: "?\n…" },
   { of: "claude 2.1.358", text: "\x1b[31mred\x1b[0m" },
 ];
+it("gives each agent there is its message, and a command as well while its list of those is open (#NEW)", async () => {
+  const view: View = { columns: 100, rows: 40, over: ["Fix the login"], offers: [["compact", "Summarize what was said"], ["compare", "Look at two files"], ["model", "Switch model"]] };
+  for (const { id, input } of AGENTS) {
+    const drawings = DRAWINGS.filter(({ agent }) => agent === id);
+    // whoever tells its line has a drawing: what is said here of those is said of every agent
+    expect([id, drawings.length > 0]).toEqual([id, input !== undefined]);
+    for (const drawing of drawings) for (const text of ["Go on", "/compact", "/com"]) expect([nameOf(drawing), text, await typedFor(id, text, drawn(drawing, view), (paste) => drawn(drawing, view, { paste }))]).toEqual([nameOf(drawing), text, ["words", "enter"]]);
+    if (!input) expect([id, await typedFor(id, "Go on", "> ", (paste) => `> ${paste}`)]).toEqual([id, ["words", "enter"]]);
+  }
+});
+
 type Sent = { of: string; text: string } & (View | { seen: readonly [idle: string | null, pasted: string] });
 it("sends whatever words stand in the line of an agent as it draws them: short or long, folded or cut, and also its own words for a dialog (#NEW, #7425, #7506)", async () => {
   const sent: fc.Arbitrary<Sent> = fc.tuple(drawing, message, view).map(([of, text, view]) => ({ of, text, ...view }));
   await fc.assert(fc.asyncProperty(sent, async ({ of, text, ...how }) => {
     const drawing = drawingOf(of), { agent } = drawing, view = "seen" in how ? { columns: 100, rows: 40, over: [] } : how, [idle, pasted] = "seen" in how ? how.seen : [];
+    fc.pre(pasted !== undefined || isKnown(drawing, view, { paste: text }));
     expect(await typedFor(agent, text, idle ? recording(agent, idle) : drawn(drawing, view), (paste) => pasted ? recording(agent, pasted) : drawn(drawing, view, { paste }))).toEqual(["words", "enter"]);
   }), { numRuns: 300, examples: [...recorded, ...each, ...odd.map((one) => ({ ...one, ...SMALL })), ...["omp 18.14.0", "omp 18.14.0 as claude"].map((of) => ({ of, text: much(60), ...HIGH }))].map((one): [Sent] => [one]) });
 });

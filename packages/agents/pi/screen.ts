@@ -123,8 +123,10 @@ export function written(screen: Screen): string | null {
 /** Nothing of pi's own stands in the line. */
 export function input(screen: Screen): "empty" | "draft" | null {
   const lines = linesOf(screen), found = slot(screen);
-  // the keys of a dialog stand at its end or under it
-  if (!found || on(screen) || lines.some((line, at) => at > found.end && /^ ?Enter to |\besc to /i.test(line))) return null;
+  if (!found || on(screen)) return null;
+  // the keys of a dialog stand at its end or under it. Commands that are listed there while one is written may say the same of themselves
+  const lists = /^\/\S*$/.test(typedIn(screen)) && lines[found.end + 1]?.startsWith("→ ");
+  if (lines.some((line, at) => at > found.end && !(lists && /^(?:→| ) /.test(line)) && /^ ?Enter to |\besc to /i.test(line))) return null;
   // and it begins with an empty line: where the colours do not tell, words that read so may be one
   if (!isWritten(screen) && ((!found.inner[0] && found.inner.some(Boolean)) || /\bcancel\b|^\s*\(\d+\/\d+\)/i.test(found.inner.findLast(Boolean) ?? ""))) return null;
   return typedIn(screen) === "" ? "empty" : "draft";

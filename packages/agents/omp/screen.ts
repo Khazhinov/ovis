@@ -168,19 +168,28 @@ function lineOn(lines: readonly string[]): { top: number; from: number; to: numb
   return top >= 0 && (/ · .*\d%\/|◫/.test(lines[last]!) || (top < from && /\d%\/|◫/.test(lines[top]!))) ? { top, from, to } : null;
 }
 
+/**
+ * Where the list of commands begins that is open while the name of one is written, or -1. Its first row has the pointer, and stands right
+ * under the name, or under the lower one of two rules around that.
+ */
+const listAt = (lines: readonly string[]): number => lines.findLastIndex((line, at) => /^[❯\uf054] /.test(line) && !lines.slice(at).some(isRule)
+  && (isRule(lines[at - 1]) ? /^─{4,}.*─$/.test(lines[at - 3] ?? "") && /^(?:❯ | )\/\S*$/.test(lines[at - 2]!) : /^(?:╰─|[❯▎▐]) \/\S*(?: +(?:─╯|▌))?$/.test(lines[at - 1] ?? "")));
+
 /** What it draws beside a row of its line: `│ │` or `╰─ ─╯` of a box, `▐ ▌`, or a sign. */
 const EDGES = /^(?:│(.*)│|▐(.*?)▌?|(?:╰─|[❯▎])(.*?)(?:─╯)?)$/;
 /**
  * The rows of its line without what is omp's own there: a hint at the right, and what it proposes to say next, or how a word may
- * go on, in the faint colour of the `π` the status starts with, and a cursor that it draws itself, in the terminal's own colour. null
- * where the line is not on the screen.
+ * go on, in the faint colour of the `π` the status starts with, its list of commands, and a cursor that it draws itself, in the
+ * terminal's own colour. null where the line is not on the screen.
  */
 function rowsOn(screen: Screen): string[] | null {
   // a box that closes with a key has the keys
   const box = boxOn(linesOf(screen));
   if (box && (/^(?:Ask|Allow tool|Custom answer)\b/.test(box.title) || /⎋|\bEsc\b|\u{f12b7}/iu.test(box.parts.at(-1)!.at(-1) ?? ""))) return null;
-  const rows = screen.trimEnd().split(/\r?\n/).map((row) => cells(row).filter(({ char, dim, color }) => !dim && (char !== "▏" || color)));
-  const words = (row: readonly Cell[]) => row.map(({ char }) => char).join("").trimEnd(), at = lineOn(rows.map(words));
+  const all = screen.trimEnd().split(/\r?\n/).map((row) => cells(row).filter(({ char, dim, color }) => !dim && (char !== "▏" || color)));
+  const words = (row: readonly Cell[]) => row.map(({ char }) => char).join("").trimEnd(), lines = all.map(words), list = listAt(lines);
+  // its rows begin with the pointer or two blanks, and the status, which may stand under them, with one
+  const rows = all.filter((_, at) => list < 0 || at < list || !/^(?:[❯\uf054]| ) /.test(lines[at]!)), at = lineOn(rows.map(words));
   if (!at) return null;
   const isUnder = at.to === rows.length, from = isUnder ? at.top + 1 : at.from, faint = rows.at(isUnder ? at.top : -1)?.find(({ char }) => !/[╭─ ]/.test(char));
   const own = rows.slice(from, at.to).map((row) => words(faint?.char === "π" && faint.color ? row.filter(({ color }) => color !== faint.color) : row).replace(EDGES, "$1$2$3"));

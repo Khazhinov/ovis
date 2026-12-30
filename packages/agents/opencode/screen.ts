@@ -1,5 +1,5 @@
 import type { Asked, Choice, Press, Screen } from "../agent.ts";
-import { asProse, beginsText, type Cell, cells, joined, linesOf, numbered, paragraphs, placed, SENDS, showsText, tabsIn, unwrapped } from "../screen.ts";
+import { asProse, beginsText, type Cell, cells, joined, linesOf, numbered, paragraphs, parted, placed, SENDS, showsText, tabsIn, unwrapped } from "../screen.ts";
 
 /** A question, and how it stands. `null` in the place of a key: this answer cannot be given with keys. `had`: own words that it was answered with before, and whether they still count. */
 interface Dialog { asked: Asked; ticks: boolean[]; own: string[] | null; had?: { words: string; taken: boolean } | null; /** The words there have several lines, of which no key takes out more than one. */ lines?: boolean; page: string; keys: (string | null)[] }
@@ -134,9 +134,12 @@ const isLaidOver = (lines: readonly string[]): boolean => lines.some((line) => /
 
 /** The line to write on: a box closed by `╹▀▀▀`, its last line saying who works with which model. */
 function lineOn(screen: Screen): { box: Cell[][]; who: Cell[] } | null {
-  const lines = linesOf(screen), end = lines.findLastIndex((line) => /^ *╹▀{8,}/.test(line)), box = end < 0 ? [] : boxOn(screen.split(/\r?\n/).slice(0, end).join("\n"));
+  const lines = linesOf(screen), end = lines.findLastIndex((line) => /^ *╹▀{8,}/.test(line)), edge = Bun.stringWidth(/^ *╹▀+/.exec(lines[end] ?? "")?.[0] ?? "") - 1;
+  // what may be written there is listed over it, in the same box with a line at its right too, where no word of a text comes
+  const isListed = (line: string): boolean => parted(line, edge)[1].startsWith("┃"), from = lines.findLastIndex((line, at) => at < end && isListed(line)) + 1;
+  const box = end < 0 ? [] : boxOn([...from > 0 ? [""] : [], ...screen.split(/\r?\n/).slice(from, end)].join("\n"));
   // what somebody writes there may read as the corner of a list
-  if (box.length < 2 || isLaidOver(lines.toSpliced(end - box.length, box.length))) return null;
+  if (box.length < 2 || isLaidOver(lines.toSpliced(end - box.length, box.length).filter((line) => !isListed(line)))) return null;
   const who = box.pop()!;
   // behind `!` a message would be a command for the shell
   return /^ *(?:Shell)?$/.test(words(who)) ? null : { box, who };

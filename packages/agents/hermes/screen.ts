@@ -22,8 +22,10 @@ function footOf(screen: Screen): Foot | null {
   const first = isColored ? lines.findLastIndex((_, at) => at < end && isOwn(at)) + 1 : lines.findLastIndex((line, at) => at <= end && LINE.test(line) && lines[at - 1]?.startsWith("──"));
   const [mark, sign] = (!isColored || hasColor(first) ? LINE.exec(lines[first] ?? "") : null) ?? [""], over = lines[first - 2]?.startsWith(STATUS) ?? false;
   if (first < 0 || (!mark && (!isColored || first === 0 || end < first + 2))) return null;
-  const own = raw.slice(first, end + 1).map(cells);
-  own[0]!.splice(0, mark.length);
+  const rows = raw.slice(first, end + 1).map(cells), isDrawn = (row: readonly Cell[]): boolean => row.every(({ char, color, back }) => char === " " || color !== "" || back !== "");
+  rows[0]!.splice(0, mark.length);
+  // commands may be listed under the name of one. They have a look, as the rules have, and of what somebody typed only a tab has one
+  const own = /^\/\S*$/.test(lines[first]!.slice(mark.length)) && rows.slice(1).every(isDrawn) ? rows.slice(0, 1) : rows;
   return { above: lines.slice(0, first - (over ? 2 : 1)), status: under || over, sign: sign ?? (/^[☤⚠?✎]$/.test(mark) ? mark : ""), own };
 }
 
