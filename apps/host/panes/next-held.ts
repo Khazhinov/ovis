@@ -33,11 +33,10 @@ import { viewerSelection } from "../approvals/codex-selection.ts";
 import { launchFolder } from "../approvals/codex-server-wire.ts";
 import { agentGet, type ProcessInfo } from "../herdr/client.ts";
 import { optionValue } from "../herdr-core/codex-executable.ts";
-import { processStartIdentity } from "../platform/process-start.ts";
+import { processAlive, processStartIdentity } from "../platform/process-start.ts";
 import { remember } from "../platform/remember.ts";
-import { codexDisplayedThread } from "./codex-history-view.ts";
-import { processAlive } from "../platform/process-start.ts";
 import { POSIX_SHELL_NAME } from "../platform/shell-quote.ts";
+import { codexDisplayedThread } from "./codex-history-view.ts";
 import { capabilities } from "../runtime/capabilities.ts";
 
 /** The viewers whose app server was found on this PC, with the conversations of their home. */
