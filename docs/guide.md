@@ -856,9 +856,10 @@ See [INSTALL.md](../INSTALL.md#2-choose-the-install-method).
   app) is a PC of its own in the sidebar, reached through this PC's core with nothing of Ovis
   installed on it. You can use its terminals, start the agents it has, and attach pictures and files
   of up to 32 MB, which land on that machine; its worktrees stand under their repository. Its files
-  open where Ovis runs on it too, which decides what may be read there. Chats, earlier sessions, a
-  first message for a new agent, new worktrees, changes, file search and editing are not offered for
-  it. Temporary machines (`hc machine add --temp`) are not shown.
+  open where Ovis runs on it too, which decides what may be read there. Chat shows the text of an
+  agent's terminal, as the conversation is kept on that machine. Earlier sessions, a first message
+  for a new agent, new worktrees, changes, file search and editing are not offered for it. Temporary
+  machines (`hc machine add --temp`) are not shown.
 
 ## Configuration
 
