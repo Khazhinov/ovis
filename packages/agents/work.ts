@@ -18,6 +18,7 @@ const STEPS = 100, ENDED = 10;
 
 type Call = Extract<Told, { type: "call" }>;
 type Kind = Pick<Call, "apart" | "until"> & Pick<Task, "kind" | "model">;
+type Ends = Extract<Told, { type: "ended" }>;
 
 /** What somebody says that may be a command, or one for the shell, and no word to the model. */
 const COMMAND = /^(?:\/|! )/;
@@ -30,9 +31,9 @@ export const kindOf = (tool: string): Pick<Task, "kind"> => { const kind = KINDS
 /** Follows what a record tells, one after the other, for what an agent has started, and for the plan it keeps. */
 export class Work {
   /** By its name, with the turn that started it. The one that began or ended last stands last. */
-  readonly #tasks = new Map<string, Task & Kind & { turn: number; lives?: number }>();
+  readonly #tasks = new Map<string, Task & Kind & { turn: number; lives?: number; /** The list of the program's own that has it, and since when it goes on by that. */ list?: { of: string; began: number | null } }>();
   /** By a call that has no answer yet, what it is about, and what it says of what it starts. */
-  readonly #calls = new Map<string, { title: string } & Pick<Call, "at" | "name"> & Kind>();
+  readonly #calls = new Map<string, { title: string } & Pick<Call, "at" | "name" | "about"> & Kind>();
   /** What a person said that it has not read yet. */
   #queue: { text: string; began: number | null }[] = [];
   /** How many wait there in all. */
@@ -108,12 +109,13 @@ export class Work {
     if (item.type === "ended" && item.background === null) this.#stopped = item.at ?? 0;
     if (item.type === "call") {
       this.#over = false;
-      this.#calls.set(item.call, { title: summaryOf(item), at: item.at, name: item.name, apart: item.apart, until: item.until });
+      this.#calls.set(item.call, { title: summaryOf(item), at: item.at, name: item.name, about: item.about, apart: item.apart, until: item.until });
     } else if (item.type === "over") this.#over = true;
     else if (item.type === "answer") this.#answered(item);
     else if (item.type === "began") { if (!item.by || this.#calls.get(item.by.call)?.name === item.by.name) for (const { id, title, ...kind } of item.tasks) this.#began(id, title, item.at, kind); }
     else if (item.type === "tasks") this.#stand(item.tasks);
     else if (item.type === "ended") for (const id of item.background === null ? [...this.#tasks.keys()] : [item.background]) this.#ended(id, item);
+    else if (item.type === "listed") this.#listed(item);
     else if (item.type === "goal") this.goal = typeof item.goal !== "string" ? item.goal ?? undefined : this.goal && { ...this.goal, state: item.goal };
     else if (item.type === "runs") this.runs = { ...this.runs, ...item.runs };
     else if (item.type === "wakes") { this.#wakes = item.at; this.#rings = item.at ?? 0; }
@@ -164,9 +166,10 @@ export class Work {
     return at >= 0;
   }
 
-  #answered({ call, background, makes, waits }: Extract<Told, { type: "answer" }>): void {
-    const { title, at = null, name = "", ...kind } = this.#calls.get(call) ?? {};
+  #answered({ call, at: answered = null, background, makes, waits, ended }: Extract<Told, { type: "answer" }>): void {
+    const { title, at = null, name = "", about, ...kind } = this.#calls.get(call) ?? {};
     this.#calls.delete(call);
+    if (about && ended) this.#ended(about, { type: "ended", background: about, at: answered, how: ended });
     if (waits) this.#waits = { began: at };
     if (background && makes) this.made.add(background);
     if (background) this.#began(background, title ?? background, at, { ...kind, ...kindOf(name) });
@@ -174,11 +177,17 @@ export class Work {
 
   /** One that goes on by a message is not called by that, and has run since it began, or anew where it had ended. */
   #began(id: string, title: string, at: number | null, kind: Kind = {}): void {
-    const known = this.#tasks.get(id), about = this.titles.get(id) ?? title.slice(0, 300);
-    this.titles.set(id, about);
+    const known = this.#tasks.get(id), { list, lives } = known?.state === "runs" ? known : {};
     // the one that began last stands last
     if (known?.state !== "runs") this.#tasks.delete(id);
-    this.#tasks.set(id, { ...known?.kind && { kind: known.kind }, ...known?.model && { model: known.model }, id, title: about, state: "runs", began: known?.state === "runs" ? known.began : at, ended: null, turn: this.#turn, ...kind });
+    this.#tasks.set(id, { ...known?.kind && { kind: known.kind }, ...known?.model && { model: known.model }, ...list && { list }, ...lives !== undefined && { lives }, id, title: this.#about(id, title), state: "runs", began: known?.state === "runs" ? known.began : at, ended: null, turn: this.#turn, ...kind });
+  }
+
+  /** What a task is about, by the first words for it: its number alone is none. */
+  #about(id: string, title: string): string {
+    const known = this.titles.get(id), about = known === undefined || known === id ? title.slice(0, 300) : known;
+    this.titles.set(id, about);
+    return about;
   }
 
   /** By a list of all of them. One that began before the person's last word is of an earlier turn, also where that turn was not read. */
@@ -192,14 +201,35 @@ export class Work {
     }
   }
 
-  #ended(id: string, { how = "done", at = null, rang }: Extract<Told, { type: "ended" }>): void {
-    const task = this.#tasks.get(id);
+  #ended(name: string, { how = "done", at = null, rang, called }: Ends): void {
+    // two that are called the same nobody can tell apart
+    const [one, other] = called ? [...this.#tasks.values()].filter(({ title, kind, state }) => title === called.title && kind === called.kind && (state === "runs" || state === "unknown")) : [];
+    const task = this.#tasks.get(name) ?? (other ? undefined : one);
+    // how it came to its end may be told after that it did
+    if (task?.state === "unknown") task.state = how;
     if (task?.state !== "runs" || (rang && task.apart)) return;
-    this.#tasks.delete(id);
-    this.#tasks.set(id, { ...task, state: how, ended: at });
+    this.#tasks.delete(task.id);
+    this.#tasks.set(task.id, { ...task, state: how, ended: at });
     const over = [...this.#tasks.values()].filter(({ state }) => state !== "runs");
     // as `tasks` shows them, for an end may be told long after another one
     if (over.length > ENDED) this.#tasks.delete(over.reduce((first, other) => (other.ended ?? 0) < (first.ended ?? 0) ? other : first).id);
+  }
+
+  #listed({ at, whole, tasks }: Extract<Told, { type: "listed" }>): void {
+    for (const [id, { list }] of [...this.#tasks]) if (list && whole.includes(list.of) && !tasks.some((one) => one.id === id && one.began === list.began)) this.#ended(id, { type: "ended", background: id, at, how: "unknown" });
+    for (const { of, id, title, began, kind } of tasks.toSorted((a, b) => (a.began ?? 0) - (b.began ?? 0))) {
+      const known = this.#tasks.get(id), last = known?.list && known.list.began !== began ? `${id} ${known.list.began}` : null;
+      // the next program may call something else by the same name
+      if (known && last) {
+        const all = [...this.#tasks.values()];
+        this.#tasks.clear();
+        for (const task of all) this.#tasks.set(task === known ? last : task.id, task === known ? { ...task, id: last } : task);
+      }
+      if (!known || last) this.titles.delete(id);
+      if (last || known?.state !== "runs") this.#began(id, title, began ?? at, { kind });
+      Object.assign(this.#tasks.get(id)!, { title: this.#about(id, title), list: { of, began } });
+      if (at !== null) this.lives(id, at);
+    }
   }
 
   /** It was at work then, as somebody else tells: also where the program it began in is another one by now. */
@@ -232,7 +262,7 @@ export class Work {
     const workers = this.workers.map(({ at, ...worker }): Task => ({ ...worker, kind: "helper", ...worker.state === "runs" && !this.#works({ at, ...worker }, since) && { state: "lost", ended: Math.max(at, since, this.#stopped) } }));
     const ended = all.flatMap((task) => task.state !== "runs" ? [task] : isLost(task, since) ? [{ ...task, state: "lost" as const, ended: since }] : []);
     return [...workers.filter(({ state }) => state === "runs"), ...all.filter((task) => runs(task) && !isLost(task, since)), ...[...workers.filter(({ state }) => state !== "runs"), ...ended].sort((a, b) => (b.ended ?? 0) - (a.ended ?? 0)).slice(0, ENDED)]
-      .map(({ turn: _turn, lives: _lives, apart: _apart, until: _until, ...task }: Task & Kind & { turn?: number; lives?: number }) => task);
+      .map(({ turn: _turn, lives: _lives, list: _list, apart: _apart, until: _until, ...task }: Task & Kind & { turn?: number; lives?: number; list?: object }) => task);
   }
   /** By its name in the record, each tool that was called and has not answered. */
   get calls(): ReadonlyMap<string, string> { return new Map([...this.#calls].map(([call, { name }]) => [call, name])); }

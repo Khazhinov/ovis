@@ -3,6 +3,7 @@ import type { Records, Running } from "../agent.ts";
 import { homeIn, toldTo } from "../homes.ts";
 import { endedOf, goalIn, type Json, type Told, unescaped } from "../jsonl.ts";
 import { ended, note, piRecords, tell, textOf, timeOf, user } from "../pi/records.ts";
+import { askedAfter, jobsIn } from "./jobs.ts";
 
 /** OmO wakes itself with lines it hides, as they are written for the model. What they tell of its tasks and its goal is told. */
 function own(line: Json): Told[] {
@@ -26,7 +27,7 @@ function own(line: Json): Told[] {
   }
   const { role, toolName, details }: Json = line["message"] ?? {};
   if (role === "toolResult" && /^(?:create|update|get)_goal$/.test(toolName) && details?.goal !== undefined) return [...tell(line), ...goalIn(details.goal)];
-  return (role === "user" ? answered(line, line["message"].content) : null) ?? tell(line);
+  return (role === "user" ? answered(line, line["message"].content) : null) ?? tell(line).map((told) => askedAfter(told, toolName));
 }
 
 /** An answer that came while the agent went on stands in a frame, and words of the person's own under it, each behind its name. */
@@ -47,7 +48,9 @@ function activity(line: Json): Told[] {
     if (!["running", "waiting_background", "waiting_children", "waiting_human", "paused", "failed", "done", "idle"].includes(state)) return [];
     const jobs: Json[] = Array.isArray(waitingOn?.background) ? waitingOn.background : [];
     const number = (n: number): number => Number.isSafeInteger(n) && n > 0 ? n : 0;
-    const count = jobs.reduce((sum, job) => sum + (/^(?:terminal-monitors|terminal-background-sessions|senpi-codemode)$/.test(job?.["source"]) ? number(job["activeCount"]) : 0), number(waitingOn?.children));
+    // what a graph runs are helpers too, and counted as these: it counts itself only between two of them
+    const children = number(waitingOn?.children), graphs = number((waitingOn?.childSources as Json[] | undefined)?.find(({ source }) => source === "omo-dag")?.["activeCount"]);
+    const count = jobs.reduce((sum, job) => sum + (/^(?:terminal-monitors|terminal-background-sessions|senpi-codemode)$/.test(job?.["source"]) ? number(job["activeCount"]) : 0), Math.max(children - graphs, Math.min(graphs, 1)));
     return [{ type: "activity", source: state === "waiting_human" ? "waiting" : "lifecycle", working: data.runActive === true || state === "running", failed: state === "failed", at: Date.parse(since) || at, count }];
   }
   if (type === "custom_message" && WAKES.has(customType)) return [{ type: "activity", working: true, at, wake: true }];
@@ -64,4 +67,4 @@ async function storeOf({ folder, processes: [front] }: Pick<Running, "folder" | 
 }
 
 /** Each process of OmO notes which conversation it has open, and takes that back as it leaves it for another. */
-export const records: Records = { ...piRecords(".omo", (line) => [...own(line), ...activity(line)], storeOf), holds: true, own: async (running, _records, fresh) => running.held?.("omo", fresh), crowded: (running) => running.crowded?.() === true };
+export const records: Records = { ...piRecords(".omo", (line) => [...own(line), ...jobsIn(line), ...activity(line)], storeOf), holds: true, own: async (running, _records, fresh) => running.held?.("omo", fresh), crowded: (running) => running.crowded?.() === true };
