@@ -2,7 +2,8 @@ import { deepEqual, equal, ok } from "node:assert/strict";
 import { gone, see, type Ways } from "./ways.ts";
 
 export const FIRST_PICTURE_WAYS: Ways = {
-  "a page whose script is long on its way shows that something comes, in the middle of any window and in the colours somebody chose, and one whose script is there at once shows nothing of it": { async walk({ page, open }) {
+  // WebKit draws nothing of a page that has so little in it before its script has run (LocalFrameView.cpp, visualCharacterThreshold), and did not draw what 0.5.19 had there either
+  "a page whose script is long on its way shows that something comes, in the middle of any window and in the colours somebody chose, and one whose script is there at once shows nothing of it": { on: "chromium", async walk({ page, open }) {
     // which has all of it here from the second visit on
     await page.addInitScript("delete Navigator.prototype.serviceWorker");
     const held: (() => void)[] = [], ring = page.locator("#root > .boot > *");
