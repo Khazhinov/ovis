@@ -104,6 +104,8 @@ export interface BrowserControlsOptions {
   lastPress?: (() => ControlHolder) | undefined;
   /** where the file at a path of this PC stands that an agent gives a page. It fails, in words for that agent, where no page may have it; without it none is given */
   hands?: ((path: string) => Promise<string>) | undefined;
+  /** What an agent is to press has so long to be there and of use, where that is not as long as by itself (agent-does.ts). */
+  comesMs?: number | undefined;
   /** told as an agent in the pane begins to wait for its person in a page that it handed over, and as such a wait ends (`askedBy`) */
   asks?: ((paneId: string, waiting: boolean) => void) | undefined;
 }
@@ -379,8 +381,13 @@ export class BrowserControls implements PanelPages {
       this.end(held);
     }
     this.unchosen(pane.agent);
-    const control = this.keep(panelId, pane, { fresh, own: chrome, keyHash: hash(key) });
+    const control = this.keep(panelId, pane, { fresh, own: chrome, keyHash: hash(key) }), admitted = { turn: control.turn, keyHash: control.keyHash };
     const page = await this.open(control);
+    // they may have paused that browser as the page came there, and nobody has the key yet
+    if (chrome !== undefined && control.turn !== admitted.turn && control.holder === "agent") {
+      this.end(control);
+      throw new BrowserPanelRefused("browser_own_paused");
+    }
     let kept = false;
     await this.turn(control, async () => {
       const stop = new AbortController(), act = control.going = control.acts.begins("navigate");
@@ -424,7 +431,9 @@ export class BrowserControls implements PanelPages {
   /** Whether the page is in use by now: a person has it, a window shows it, a file is on its way, or its agent's turn goes on, which a page of a person waits for too. A roster that is not read says nothing of the agent. */
   private used(control: Control): boolean {
     const pane = this.local()?.state === "connected" ? this.paneOf(control) : undefined;
-    return !pane || ((control.keyHash !== null || control.opened !== null) && hasOngoingWork(paneStatus(pane))) || control.window !== null || this.heldByPerson(control.panelId) || control.page?.isSaving() === true;
+    return !pane || ((control.keyHash !== null || control.opened !== null) && hasOngoingWork(paneStatus(pane))) || control.window !== null || this.heldByPerson(control.panelId) || control.page?.isSaving() === true
+      // its agent goes on in it once they turn that browser on again
+      || (control.keyHash !== null && this.ownOf(control)?.paused === true);
   }
 
   private look(): void {
@@ -472,8 +481,9 @@ export class BrowserControls implements PanelPages {
     const lets = await this.isLet(control);
     if (control.ended) throw this.endedControl(control);
     if (!isKeyOf(control, key)) throw this.ended(control.panelId);
+    if (this.ownOf(control)?.paused) throw new BrowserPanelRefused("browser_own_paused");
     const cdp = control.own === undefined && this.cdp?.url(control.panelId) || null;
-    return { control: this.shown(control, true, !lets), key, ...(cdp === null ? {} : { cdp: { url: cdp, header: KEY_HEADER } }), last_press: this.options.lastPress?.() ?? "person" };
+    return { control: this.shown(control, true, !lets), key, ...(cdp === null ? {} : { cdp: { url: cdp, header: KEY_HEADER } }), last_press: this.options.lastPress?.() ?? "agent" };
   }
 
   /**
@@ -574,6 +584,17 @@ export class BrowserControls implements PanelPages {
         this.changed(control.panelId);
         if (asked(control)) this.asks(control, false);
       }
+    }
+  }
+
+  /** The person has paused that one of their Chromes: what an agent has under way there stops, and its page stays as it is. */
+  haltsOwn(chrome: string): void {
+    for (const control of this.controls.values()) {
+      if (control.own !== chrome || control.keyHash === null || control.holder === "person") continue;
+      control.turn += 1;
+      control.going?.ends("stopped");
+      control.inflight?.abort();
+      this.changed(control.panelId);
     }
   }
 
@@ -720,7 +741,9 @@ export class BrowserControls implements PanelPages {
   private agentTurn(control: Control, admitted: Admitted = control): ControlledPage {
     this.lapse(control);
     if (control.ended || control.page === null || control.keyHash !== admitted.keyHash) throw this.endedControl(control);
-    if (control.holder === "person" || control.turn !== admitted.turn) throw new BrowserPanelRefused("browser_control_paused");
+    if (control.holder === "person") throw new BrowserPanelRefused("browser_control_paused");
+    if (this.ownOf(control)?.paused) throw new BrowserPanelRefused("browser_own_paused");
+    if (control.turn !== admitted.turn) throw new BrowserPanelRefused("browser_control_paused");
     if (this.ownOf(control)?.away) throw new BrowserPanelRefused("browser_own_away");
     return control.page;
   }
@@ -763,7 +786,7 @@ export class BrowserControls implements PanelPages {
     const { turn, keyHash } = control, admitted = { turn, keyHash };
     const result = await this.turn(control, async () => {
       await this.stays(control, admitted, gone);
-      const stop = new AbortController(), over = gone ? AbortSignal.any([gone, stop.signal]) : stop.signal, letter = action.kind === "press" && !isNamed(action.key), act = control.going = control.acts.begins(letter ? "type" : action.kind, letter);
+      const stop = new AbortController(), over = gone ? AbortSignal.any([gone, stop.signal]) : stop.signal, letter = action.kind === "press" && !isNamed(action.key), act = control.going = control.acts.begins(letter ? "type" : action.kind === "wait" || action.kind === "collect" ? "read" : action.kind, letter);
       control.inflight = stop;
       try {
         const does = agentDoes(action, {
@@ -772,7 +795,7 @@ export class BrowserControls implements PanelPages {
             if (!this.options.hands) throw new ActionFailed(FILE_NOT_GIVEN.never);
             return this.options.hands(path);
           },
-          saw: () => control.seen, seen: (saw) => { control.seen = saw; }, sends: (sent) => { control.sent = sent; }, did: (...what) => { this.did(control, act, ...what); },
+          comesMs: this.options.comesMs, saw: () => control.seen, seen: (saw) => { control.seen = saw; }, sends: (sent) => { control.sent = sent; }, did: (...what) => { this.did(control, act, ...what); },
         });
         await does.catch(() => undefined);
         // done or failed, what came of it would tell what is on a page the person took meanwhile, or whose agent is another one by now
@@ -990,7 +1013,7 @@ export class BrowserControls implements PanelPages {
     watched = this.watch(panelId);
     if (control === undefined && watched.waiters.size === 0 && watched.frame === null) this.watched.delete(panelId);
     // shown first: a hold it finds lapsed is a change of its own, counted in the seq answered
-    const theirs = agent && control?.own !== undefined, shown = control === undefined ? null : this.shown(control, agent, theirs && !(lets && its() === now));
+    const theirs = agent && control?.own !== undefined, shown = control === undefined ? null : this.shown(control, agent, theirs && !(lets && its() === now && !this.ownOf(control)?.paused));
     const { frame, drawnIn = control?.page?.targetId ?? "", drawnOf } = watched;
     // what a window has come in front of since is not shown under the address of that. Nor is a page that has gone on: not to whoever comes only now, nor to an agent, as a person may have had it then
     const hides = shown === null || theirs || (agent && shown.holder === "person") || drawnIn !== shown.target_id || ((agent || after === undefined) && isPast(drawnOf, control?.page?.front()));
