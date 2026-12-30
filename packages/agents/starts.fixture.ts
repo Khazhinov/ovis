@@ -35,8 +35,8 @@ export const OTHERS: readonly Command[] = AGENTS.flatMap(({ id: name }) => [
   ["claude-code-router", "-p", name], ["node", `/srv/shop/${name}.js`], ["node", "/srv/shop/server.js", name], ["node", "-e", name], ["node", "--", `-${name}`], ["python3", "-m", name, `/usr/bin/${name}`], ["python3", "-c", `print("${name}")`, `/usr/bin/${name}`], ["python3", "-Xdev", "/srv/shop/manage.py", name],
 ]);
 
-/** What may stand before it in the same job: a launcher of the person's own, which has a name of its own, */
-export const LAUNCHERS: readonly Command[] = [["/home/sam/bin/team-runner", "--profile", "work"], ["bun", "/home/sam/team/launcher.ts"], ["/opt/ai/run", "omo"]];
+/** What may stand before it in the same job: a launcher of the person's own, or one for all of them, which has a name of its own, */
+export const LAUNCHERS: readonly Command[] = [["node", "/usr/local/bin/continues", "resume"], ["/home/sam/bin/team-runner", "--profile", "work"], ["bun", "/home/sam/team/launcher.ts"], ["/opt/ai/run", "omo"]];
 /** or a shell, or what only starts another program; or nothing. */
 export const FRONTS: readonly (readonly Command[])[] = [[], [["bash", "/home/sam/start.sh"]], [["sh", "-c", "agent; true"]], [["npm exec agent", ""], ["sh", "-c", "agent"]], [["uv", "run", "agent"]], [["C:\\Windows\\System32\\cmd.exe", "/c", "agent.cmd"]], ...LAUNCHERS.map((one) => [one])];
 

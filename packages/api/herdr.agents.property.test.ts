@@ -25,12 +25,12 @@ const seen = async (panes: readonly Told[], windows = false) => { using there = 
 const recorded = (name: string): string => readFileSync(new URL(`../agents/omo/recordings/5.1.188-${name}-56.ansi`, import.meta.url), "utf8");
 const TITLE = "OmO - Fix the login - shop", SHELL = ["C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"];
 
-it("goes by the agent that has a pane's terminal in the list, the chat and its cards alike, however it was started, whatever works for it there and whatever herdr calls it (#287, #2310, #2322, #224, #4225)", async () => {
+it("goes by the agent that has a pane's terminal in the list, the chat and its cards alike, however it was started, whatever works for it there and whatever herdr calls it (#287, #2310, #2322, #224, #3684, #4225)", async () => {
   const pane = fc.record({ told: word, agent: start, front, beside, title: fc.constantFrom("", TITLE, "✳ Fix the login", "~/shop") });
   const one: typeof pane extends fc.Arbitrary<infer One> ? One : never = { told: "claude", agent: { id: "omo", argv: ["omo"] }, front: [], beside: [FED["claude"]![0]!], title: TITLE }, gentle = STARTS.find(({ argv }) => argv[1]?.includes("gentle-shell"))!;
   await fc.assert(fc.asyncProperty(many(pane), async (panes) => {
     expect(await seen(panes.map(({ told, agent, front, beside, title }) => ({ told, title, commands: [...front, agent.argv, ...beside] })))).toEqual(panes.map(({ agent }) => all(agent.id)));
-  }), { ...RUNS, examples: [[[one]], [[{ ...one, told: null, beside: [] }]], [[{ ...one, told: "gentle-shell", agent: gentle, beside: [], title: "π - shop" }]]] });
+  }), { ...RUNS, examples: [[[one]], [[{ ...one, told: null, beside: [] }]], [[{ ...one, told: null, agent: { id: "codex", argv: ["codex"] }, front: [LAUNCHERS[0]!], beside: [], title: "" }]], [[{ ...one, told: "gentle-shell", agent: gentle, beside: [], title: "π - shop" }]]] });
 }, 20_000);
 
 it("takes herdr's word where no command is an agent's, whatever names stand in it, and nobody where that is the word of a program which another one feeds (#2310, #2322)", async () => {
