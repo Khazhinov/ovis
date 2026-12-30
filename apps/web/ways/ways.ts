@@ -8676,6 +8676,39 @@ export const WAYS: Ways = {
     equal(await drawn.locator(".wide").count(), 4);
   } },
 
+  "at every size of the letters, and in those of a terminal, the points and numbers of a list are whole, and the room between paragraphs goes with them (#2096, #2491, #3941)": { on: "chromium", size: { width: 1200, height: 2_000 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.another("pay", talk({ type: "user", text: "How?" }, { type: "text", text: "So it goes.\n\nIn parts.\n\n### Points\n\n- one\n- two\n  - below it\n\n1. one\n2. two\n\nWith others.\n\n1. first\n10. tenth\n100. hundredth\n\nAnd one.\n\n999999999. last\n\n- [ ] open\n- [x] done\n\n> Said.\n>\n> Again.\n\n---\n\nThe end." }, { type: "text", text: "And more." }, { type: "user", text: "Thanks." }, { type: "text", text: "That is all." }));
+    await open();
+    await see(page.getByText("That is all."));
+    // a row cuts off what stands beyond it: here one sees that
+    await page.addStyleTag({ content: ".row { content-visibility: visible !important; contain: none !important; overflow: visible !important; }" });
+    /** Letters `scale` times as large as usual in `font`, as the settings make them. */
+    const letters = (scale: number, font: string): Promise<void> => page.evaluate(([scale, font]) => { const { style } = document.documentElement; style.setProperty("--chat", scale!); style.setProperty("--font-chat", font!); }, [String(scale), font]);
+    /** The room above each row and each part of an answer. */
+    const rooms = (): Promise<number[]> => page.locator(".row, .says :not(.kind, svg *)").evaluateAll((all) => all.map((one) => parseFloat(getComputedStyle(one).marginTop)));
+    const usual = await rooms();
+    ok(usual.filter((room) => room > 0).length > 18, usual.join());
+    for (const font of ["sans-serif", "monospace"]) for (const size of [9, 11, 14, 16, 18, 20, 22, 24]) {
+      await letters(size / 14, font);
+      deepEqual((await rooms()).flatMap((room, i) => Math.abs(room - usual[i]! * size / 14) < .1 ? [] : [`${size}: ${room} where ${usual[i]} is usual`]), []);
+      const { x, y, height } = (await page.locator(".row", { hasText: "So it goes." }).boundingBox())!;
+      ok(y > 0 && y + height < 2_000, `${size}: not all of it is in sight`);
+      // a letter that stands at the edge itself may reach a hair over it
+      const beside = (await page.screenshot({ clip: { x: Math.floor(x) - 14, y, width: 13, height } })).toString("base64");
+      const drawn = await page.evaluate(async (png) => {
+        const picture = new Image();
+        picture.src = `data:image/png;base64,${png}`;
+        await picture.decode();
+        const ink = Object.assign(document.createElement("canvas"), { width: picture.width, height: picture.height }).getContext("2d")!;
+        ink.drawImage(picture, 0, 0);
+        const { data } = ink.getImageData(0, 0, picture.width, picture.height);
+        return data.filter((part, i) => Math.abs(part - data[i % 4]!) > 8).length;
+      }, beside);
+      equal(drawn, 0, `${font} ${size}: a point or a number goes ${drawn} times beyond the row`);
+    }
+  } },
+
   "a box that an agent drew closes in one line, whatever letters stand in it, and is copied as it was drawn": { async walk({ page, pc, open }) {
     pc.gone("question:q1");
     // each letter counted as one cell, as agents do
