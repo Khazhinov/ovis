@@ -8680,7 +8680,7 @@ export const WAYS: Ways = {
     equal(await drawn.locator(".wide").count(), 4);
   } },
 
-  "at every size of the letters, and in those of a terminal, the points and numbers of a list are whole, and the room between paragraphs goes with them (#2096, #2491, #3941)": { on: "chromium", size: { width: 1200, height: 2_000 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
+  "at every size of the letters, and in those of a terminal, the points and numbers of a list are whole, and the room between paragraphs goes with them (#2096, #2491, #3941)": { size: { width: 1200, height: 2_000 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.another("pay", talk({ type: "user", text: "How?" }, { type: "text", text: "So it goes.\n\nIn parts.\n\n### Points\n\n- one\n- two\n  - below it\n\n1. one\n2. two\n\nWith others.\n\n1. first\n10. tenth\n100. hundredth\n\nAnd one.\n\n999999999. last\n\n- [ ] open\n- [x] done\n\n> Said.\n>\n> Again.\n\n---\n\nThe end." }, { type: "text", text: "And more." }, { type: "user", text: "Thanks." }, { type: "text", text: "That is all." }));
     await open();
@@ -8713,7 +8713,7 @@ export const WAYS: Ways = {
     }
   } },
 
-  "a box that an agent drew closes in one line, whatever letters stand in it, and is copied as it was drawn": { async walk({ page, pc, open }) {
+  "a box that an agent drew closes in one line, whatever letters stand in it, and is copied as it was drawn (#7357)": { async walk({ page, pc, open }) {
     pc.gone("question:q1");
     // each letter counted as one cell, as agents do
     const boxes = ["┌──────────────────┐\n│ 주문 확인          │\n│ order            │\n│ 결제 완료 알림       │\n└──────────────────┘", "╔════════════════════════╗\n║ ┌────────────┬───────┐ ║\n║ │ 注文と支払      │ 済 ✅   │ ║\n║ ├────────────┼───────┤ ║\n║ │ 支付         │ a.ts  │ ║\n║ └────────────┴───────┘ ║\n║ 그 다음                   ║\n╚════════════════════════╝"];
