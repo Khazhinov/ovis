@@ -3,7 +3,7 @@ import { addressIn } from "../address.ts";
 import { isLocalPage } from "../box/pages.ts";
 import { sessionAt } from "../box/session.ts";
 import type { Token } from "./colours.ts";
-import { Drawing, isDrawing } from "./drawing.tsx";
+import { Drawn, useGaps } from "./drawing.tsx";
 import "./code.css";
 
 /** The address of the box that shows a file or a local page of the PC, as the text names it; null where it has none. `whole`: all of it is the name of a file, also `notes:12`. */
@@ -54,13 +54,13 @@ export function addressesIn(text: string, cut = false): { at: number; address: s
 
 /** Text as it is, in its colours where it has some, whose addresses can be pressed. */
 export function Linked({ text, tokens = [{ text, type: undefined }], cut = false }: { text: string; tokens?: readonly Token[]; /** More of it is not shown, and its last word may go on there. */ cut?: boolean }) {
-  const box = useContext(BoxAddress), drawn = isDrawing(text), all: ReactNode[] = [];
+  const box = useContext(BoxAddress), gaps = useGaps(text), all: ReactNode[] = [];
   let at = 0, inside: ReactNode[] = [];
   const links = [...useMemo(() => addressesIn(text, cut), [text, cut])];
   for (const { text: whole, type } of tokens) {
     for (let rest = whole; rest;) {
       const link = links[0], end = link ? at < link.at ? link.at : link.at + link.address.length : Infinity, part = rest.slice(0, end - at), key = at;
-      const shown = type ? <span key={key} className={`c-${type}`}>{part}</span> : <Drawing key={key} text={part} drawn={drawn} />;
+      const shown = type ? <span key={key} className={`c-${type}`}>{part}</span> : <Drawn key={key} text={part} gaps={gaps} from={at} />;
       (link && at >= link.at ? inside : all).push(shown);
       at += part.length;
       rest = rest.slice(part.length);

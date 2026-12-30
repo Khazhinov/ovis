@@ -8651,6 +8651,30 @@ export const WAYS: Ways = {
     equal(await drawn.locator(".wide").count(), 4);
   } },
 
+  "a box that an agent drew closes in one line, whatever letters stand in it, and is copied as it was drawn": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    // each letter counted as one cell, as agents do
+    const boxes = ["┌──────────────────┐\n│ 주문 확인          │\n│ order            │\n│ 결제 완료 알림       │\n└──────────────────┘", "╔════════════════════════╗\n║ ┌────────────┬───────┐ ║\n║ │ 注文と支払      │ 済 ✅   │ ║\n║ ├────────────┼───────┤ ║\n║ │ 支付         │ a.ts  │ ║\n║ └────────────┴───────┘ ║\n║ 그 다음                   ║\n╚════════════════════════╝"];
+    pc.another("pay", talk({ type: "text", text: `So it goes:\n\n\`\`\`\n${boxes[0]}\n\`\`\`\n\nAnd so:\n\n${boxes[1]}` }));
+    for (const size of [15, 24]) {
+      await page.addInitScript((size) => { localStorage.setItem("ovis:settings", JSON.stringify({ chatFontSize: size })); }, size);
+      await open();
+      await see(page.locator("pre", { hasText: "그 다음" }));
+      await until(async () => await page.evaluate("document.fonts.status") === "loaded");
+      /** Where the last edge of each row stands. */
+      const ends = await page.getByRole("log").locator("pre").evaluateAll((all) => all.map((pre) => {
+        const texts = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT), place = document.createRange(), rows = [0];
+        for (let node = texts.nextNode(); node; node = texts.nextNode()) for (const { 0: sign, index } of node.nodeValue!.matchAll(/[\n┐│┘╗║╝]/g)) {
+          if (sign === "\n") rows.push(0); else { place.setStart(node, index); place.setEnd(node, index + 1); rows[rows.length - 1] = Math.round(place.getBoundingClientRect().right); }
+        }
+        return rows.filter((right) => right > 0);
+      }));
+      deepEqual(ends.map(({ length }) => length), [5, 8]);
+      for (const rows of ends) ok(Math.max(...rows) - Math.min(...rows) <= 1, `${size}: ${ends.join(" | ")}`);
+      deepEqual((await page.getByRole("log").locator("pre").allTextContents()).map((text) => text.trimEnd()), boxes);
+    }
+  } },
+
   "from one place that was found one goes to the next, to the words themselves wherever they are folded, until the search is closed": { async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.change("pay", { status: "idle" });
