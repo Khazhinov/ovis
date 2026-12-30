@@ -3,7 +3,7 @@ import { access as reads } from "node:fs/promises";
 import { homedir, hostname, tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import type { Context } from "../wire/context.ts";
-import { NO_CONNECTION, PAGE_HOST, PAGE_POLICY } from "../wire/page.ts";
+import { PAGE_HOST, pageHeaders } from "../wire/page.ts";
 import { Find, type Found, type Lined, Lines } from "../wire/old-lines.ts";
 import { Again, type Agents, type AgentUpdates, AlertDevice, type AlertKey, AllowsChange, Answer, COLLIE, CollieAbout, ConversationChange, AsideQuestion, type Begun, type Branches, Change, type Changed, type Changes, type Chat, type Commands, type Conversations, type Counting, type Detail, type Event, type Failure, type Finds, type Handed, type HeldPages, isCollie, Late, Later as Wish, type Load, LockChange, Look, Message, ModelChange, NewCollie, type Models, MOST_BYTES, Mute, Numbered, type NamedFiles, Now, type OtherPc, OWN_ANSWERS, OWN_CHROME, type Pane, type Pc, type Piece, type Pin, PinChange, type PutAway, type PutAways, type Receipt, RunAgentUpdate, Seen, Stop, type Stopped, TakeBack, Tapped, Told, type Uploaded, type Work, type Worktrees, type Writing as Written, type Viewing, type Workspace } from "../wire/v1.ts";
 import { carried } from "./carried.ts";
@@ -23,6 +23,7 @@ import { type Begins, BY_CHANGE, type Counts, delivered, isPressed } from "./cou
 import { Far } from "./far.ts";
 import { Files, MOST_EDITED, Refused, revoked } from "./files.ts";
 import { FilesThere } from "./files-there.ts";
+import type { Films } from "./page.ts";
 import { Later } from "./later.ts";
 import { Limits, type Lists } from "./limits.ts";
 import { List } from "./list.ts";
@@ -48,8 +49,8 @@ import { FarWriting, type Source as Writes, telling, Writing } from "./writing.t
 /** Ends a stream, or what is about to be typed, when the right to it ends: takes what ends it, answers how to stop waiting for that. */
 export type Until = (end: () => void) => () => void;
 
-/** How an answer reaches whoever asks. `inParts`: what hands it on holds each part of it until that is through, and so gets small ones. */
-export interface Way { readonly inParts?: boolean }
+/** How an answer reaches whoever asks. `films`: where those of a page play for them, null where they reach no address of this PC. `inParts`: what hands it on holds each part of it until that is through, and so gets small ones. */
+export interface Way { readonly films?: Films | null; readonly inParts?: boolean }
 
 export interface Next {
   /** Answers a request that was already let in, or null when its path is none of these. `owner`: who asks, as the host knows them; null for the person at this PC. `types`: it may type, not only look, which it is told; what it asks for is let in or refused before. `person`: a person asks for sure, and no agent. */
@@ -183,7 +184,7 @@ const isForeign = (request: Request): boolean => !["same-origin", "none", null].
 /** Why git makes or deletes no worktree, by its own words in English, for what a person is told in theirs. */
 const BY_GIT = [["no_commits", /invalid reference: HEAD$/m], ["bad_branch", /is not a valid branch name/], ["dirty", /contains modified or untracked files|^dirty_worktree/]] as const;
 /** Of the document that an HTML file is drawn in. */
-const HOSTS = { "content-type": "text/html; charset=utf-8", "content-security-policy": PAGE_POLICY, [NO_CONNECTION[0]]: NO_CONNECTION[1], "cache-control": "no-cache", "x-content-type-options": "nosniff", "cross-origin-resource-policy": "same-origin" };
+const HOSTS = { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache", "x-content-type-options": "nosniff", "cross-origin-resource-policy": "same-origin" };
 /** What is read or written on this PC's own disk. */
 const DISK = /^\/v1\/(?:worktrees|files|load|limits|updates|panes\/[^/]+\/(?:files|pieces|changes|commands|model))$/;
 const COLLIES = /^\/v1\/collies(?:\/([^/]+)(\/gone)?)?$/;
@@ -270,14 +271,14 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
   }
 
   /** A file or a folder of this PC, or of the machine it stands for. */
-  async function file(request: Request, asked: URLSearchParams, until: Until | undefined, { inParts = false }: Way): Promise<Response> {
+  async function file(request: Request, asked: URLSearchParams, until: Until | undefined, { films = null, inParts = false }: Way): Promise<Response> {
     if (isForeign(request)) return failure(403, "cross_site", "Only Ovis itself reads files here");
     const path = asked.get("path") ?? "", pane = asked.get("pane"), access = new AbortController(), done = until?.(() => access.abort());
     try {
       const folder = pane === null ? null : (await runtime.running(pane)).folder;
       if (request.method === "GET") {
         const range = request.headers.get("range"), known = request.headers.get("if-none-match");
-        const read = (path: string): Promise<Response> => there ? there.read(asked, folder, { range, known, until }) : asked.has("page") ? files.page(path, folder, known) : files.read(path, folder, { range, known, download: asked.has("download"), anyLetters: asked.has("letters"), until, inParts });
+        const read = (path: string): Promise<Response> => there ? there.read(asked, folder, { range, known, until }) : asked.has("page") ? files.page(path, folder, known, films) : files.read(path, folder, { range, known, download: asked.has("download"), anyLetters: asked.has("letters"), until, inParts });
         const answer = await read(path).catch(async (error: unknown) => {
           if (folder === null || !isMissing(error)) throw error;
           const meant = await files.meant(path, folder, asked.get("named"), (below, end) => named.ending(below, end)), [one] = meant.files;
@@ -714,7 +715,7 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
       }
       if (pathname === "/v1/worktrees") return use("GET") ?? worktrees(searchParams.get("workspace"));
       if (pathname === "/v1/files") return (request.method === "PUT" ? null : use("GET")) ?? file(request, searchParams, until, way);
-      if (pathname === "/v1/page") return use("GET") ?? new Response(PAGE_HOST, { headers: HOSTS });
+      if (pathname === "/v1/page") return use("GET") ?? new Response(PAGE_HOST, { headers: { ...HOSTS, ...pageHeaders(way.films?.at ?? null) } });
       if (pathname === "/v1/counts") return use("POST") ?? count(request, types);
       if (pathname === "/v1/late") return use("POST") ?? late(request, types);
       if (pathname === "/v1/alerts/opened") {

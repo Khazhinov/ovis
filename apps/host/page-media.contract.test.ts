@@ -1,5 +1,6 @@
 import { expect, it } from "bun:test";
 import { mkdtempSync, rmSync, truncateSync, writeFileSync } from "node:fs";
+import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "./index.ts";
@@ -72,6 +73,31 @@ it("revoking a paired device ends the page media its renders were given", async 
     const phone = devices.find((device) => device.label === "phone")!;
     expect((await fetch(`${base}/api/devices/${phone.id}`, { method: "DELETE", headers: admin })).status).toBe(204);
     expect((await fetch(`${base}${address}`, { headers: fromPage })).status).toBe(404);
+  } finally { await close(); }
+});
+
+it("cuts a large film that plays in a page of the new screens as soon as the device that had the page drawn is removed", async () => {
+  const { root, server, base, close } = fixture(), admin = { authorization: "Bearer test-page-media", "x-herdr-machine": "1", "content-type": "application/json" };
+  try {
+    // it takes no room on the disk, and is far more than what is under way between the two
+    truncateSync(join(root, "clip.mp4"), 200 * 1024 * 1024);
+    const { code } = await (await fetch(`${base}/api/devices/pair/start`, { method: "POST", headers: admin })).json() as { code: string };
+    const paired = await fetch(`${base}/api/devices/pair`, { method: "POST", headers: { "x-herdr-machine": "1", "content-type": "application/json" }, body: JSON.stringify({ code, label: "phone" }) }), cookie = paired.headers.get("set-cookie")!.split(";")[0]!;
+    const page = await (await fetch(`${base}/v1/files?page&path=${encodeURIComponent(join(root, "report.html"))}`, { headers: { cookie } })).text(), { devices } = await (await fetch(`${base}/api/devices`, { headers: admin })).json() as { devices: { id: string; label: string }[] };
+    const came = await new Promise<number>((done, fail) => {
+      let bytes = 0;
+      // as a player that has enough for now: it reads no more until it needs that
+      const wire = connect(server.port!, "127.0.0.1", () => { wire.write(`GET ${ADDRESS.exec(page)![2]!} HTTP/1.1\r\nhost: 127.0.0.1:${server.port}\r\nrange: bytes=0-\r\n\r\n`); });
+      wire.on("data", (part) => {
+        bytes += part.length;
+        if (bytes < 1_000_000 || wire.isPaused()) return;
+        wire.pause();
+        fetch(`${base}/api/devices/${devices.find(({ label }) => label === "phone")!.id}`, { method: "DELETE", headers: admin }).then(() => wire.resume(), fail);
+        wire.removeAllListeners("data").on("data", (part: Buffer) => { bytes += part.length; });
+      });
+      wire.on("error", () => { /* it is cut */ }).on("close", () => done(bytes));
+    });
+    expect(came).toBeLessThan(40 * 1024 * 1024);
   } finally { await close(); }
 });
 

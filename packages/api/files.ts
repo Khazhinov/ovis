@@ -5,7 +5,7 @@ import { basename, dirname, isAbsolute, join, normalize, parse, relative, resolv
 import type { Folder } from "../wire/v1.ts";
 import type { Until } from "./index.ts";
 import type { Named } from "./named.ts";
-import { whole, within } from "./page.ts";
+import { type Films, whole, within } from "./page.ts";
 
 /** Why a file is not given or not written; `message` names no path. */
 export class Refused extends Error {
@@ -104,20 +104,22 @@ export class Files {
     return real;
   }
 
-  /** The page at `path`, as `read` gives a file and as a text too, with what it shows from its own folder put into it: nothing that `read` would not give, and nothing that only a link leads to. */
-  async page(path: string, folder: string | null, known: string | null = null): Promise<Response> {
+  /** The page at `path`, as `read` gives a file and as a text too, with what it shows from its own folder put into it: nothing that `read` would not give, and nothing that only a link leads to. `films`: where those play from that are too large for that. */
+  async page(path: string, folder: string | null, known: string | null = null, films: Films | null = null): Promise<Response> {
     const page = await this.reach(path, folder ?? ""), bytes = await this.#whole(page, MOST_TEXT);
     if (!bytes) throw new Refused(413, "too_large", "This page is too long to show");
     const letters = lettersOf(bytes, false);
     if (letters === null) throw new Refused(415, "no_text", "This is no page");
-    const html = await whole(new TextDecoder(letters).decode(bytes), page, async (path, most) => {
+    const { html, same, keep } = await whole(new TextDecoder(letters).decode(bytes), page, async (path, most) => {
       try {
         const real = await this.reach(path, "");
         return within(page, real) === null ? null : await this.#whole(real, most);
       } catch { return null; }
-    });
-    const headers = { ...ONLY_READ, "content-type": "text/plain; charset=utf-8", etag: tagOf(Buffer.from(html)) };
-    return known !== null && strong(known) === headers.etag ? new Response(null, { status: 304, headers }) : new Response(html, { headers });
+    }, films);
+    const headers = { ...ONLY_READ, "content-type": "text/plain; charset=utf-8", etag: tagOf(Buffer.from(same)) };
+    if (known !== null && strong(known) === headers.etag) return new Response(null, { status: 304, headers });
+    keep();
+    return new Response(html, { headers });
   }
   /** All of the file that stands at `real`, null for one of more than `most` bytes. */
   async #whole(real: string, most: number): Promise<Buffer<ArrayBuffer> | null> {
