@@ -8061,16 +8061,20 @@ export const WAYS: Ways = {
     await until(async () => (await links()).join() === found.join());
     deepEqual(await says.locator("code").allTextContents(), ["utils.py", "docs.rs"]);
     ok((await says.innerText()).startsWith("It goes to utils.py and helper.py, not to docs.rs. The sum is in total.py:1"));
-    // while it works, and somebody sees that it has not been there
-    pc.change("pay", { status: "working", since: Date.now() });
+    const asks = (): string[] => pc.came.filter((path) => path.startsWith("/v1/files")).map((path) => new URLSearchParams(path.split("?")[1]).get("path")!), before = asks().length;
+    // a PC may not know since when
+    pc.change("pay", { status: "working", since: undefined });
     await see(page.getByRole("button", { name: "Stop" }));
+    equal(asks().length, before);
     pc.files.set("/home/me/shop/utils.py", "def add(): ...\n");
-    pc.change("pay", { status: "done", since: Date.now() });
+    pc.change("pay", { status: "done" });
     await until(async () => (await links()).join() === ["utils.py", ...found].join());
-    // what is there is asked for once, and nothing that stands in a folder or that its text makes a link of
-    const asked = pc.came.filter((path) => path.startsWith("/v1/files")).map((path) => new URLSearchParams(path.split("?")[1]).get("path")!);
-    deepEqual([...new Set(asked)].sort(), ["README.md", "docs.rs", "helper.py", "total.py", "utils.py"]);
-    deepEqual(asked.filter((name) => name === "README.md" || name === "total.py").sort(), ["README.md", "total.py"]);
+    // and one turn may be over before anybody has heard of it
+    pc.files.set("/home/me/shop/helper.py", "");
+    pc.change("pay", { since: Date.now() });
+    await until(async () => (await links()).join() === ["utils.py", "helper.py", ...found].join());
+    // what is there is asked for once, what is not once more after each turn, and nothing that stands in a folder or that its text makes a link of
+    deepEqual(asks().sort(), ["README.md", ...Array<string>(3).fill("docs.rs"), ...Array<string>(3).fill("helper.py"), "total.py", "utils.py", "utils.py"]);
     await says.getByRole("link", { name: "utils.py" }).tap();
     await see(page.getByText("def add(): ..."));
   } },

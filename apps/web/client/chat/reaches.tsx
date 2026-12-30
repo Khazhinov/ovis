@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useMemo } from "react";
+import { type ReactNode, useCallback, useMemo, useState } from "react";
 import type { Pane } from "../../../../packages/wire/v1.ts";
 import { addressOf, linkToFile, pictureOf, refusalOf, urlOf } from "../box/files.ts";
 import { isLocalPage } from "../box/pages.ts";
@@ -26,6 +26,8 @@ export function Reaches({ pc, pane: { id, folder, status, background, since }, c
   const box = useCallback((named: string, whole?: boolean): string | null => watch && (whole || !isLocalPage(named)) ? null : (whole ? linkToFile : addressOf)(pc, id, named), [address, id, watch]);
   const picture = useCallback((named: string): string | null => watch ? null : pictureOf(address, id, named), [address, id, watch]);
   // what no file was called is asked again once a turn is over, or somebody comes back to the chat
-  const names = useMemo(() => watch ? null : { names: namesOf(address, id, folder), turn: live ? turns += 1 : null }, [address, id, folder, watch, live, works, works || since]);
+  const [was, setWas] = useState({ works, since, ended: 0 });
+  if (was.works !== works || was.since !== since) setWas({ works, since, ended: works ? was.ended : was.ended + 1 });
+  const names = useMemo(() => watch ? null : { names: namesOf(address, id, folder), turn: live ? turns += 1 : null }, [address, id, folder, watch, live, was.ended]);
   return <BoxAddress.Provider value={box}><PictureAddress.Provider value={picture}><ChatNames.Provider value={names}><Live.Provider value={live}>{children}</Live.Provider></ChatNames.Provider></PictureAddress.Provider></BoxAddress.Provider>;
 }
