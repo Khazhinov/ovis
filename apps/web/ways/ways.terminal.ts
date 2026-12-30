@@ -2429,6 +2429,17 @@ export const TERMINAL_WAYS: Ways = {
     const columns = (): number => Number(terminal.sizes.at(-1)!.split("x")[0]), before = columns();
     await page.setViewportSize({ width: 1000, height: 800 });
     await until(() => columns() < before);
+    // another device has given it its own size: a press here gives it that of this window again, also where the program asks for no mouse
+    for (const grid of [{ columns: 46, rows: 20 }, { columns: 190, rows: 60 }]) {
+      const { length } = terminal.sizes, own = terminal.sizes.at(-1);
+      terminal.turns(grid, "$ ");
+      await see(page.getByRole("button", { name: "Make the terminal as large as this window" }));
+      equal(terminal.sizes.length, length);
+      await canvas(page).click({ position: { x: 60, y: 40 } });
+      await until(() => terminal.sizes.length > length);
+      equal(terminal.sizes.at(-1), own);
+      equal(terminal.typed, "");
+    }
     // behind another window it says so when its connection comes back, as it takes the size from nobody then, and once somebody is there
     const comes = async (here: boolean): Promise<void> => {
       await page.evaluate(`document.hasFocus = () => ${here}`);

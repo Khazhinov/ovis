@@ -319,6 +319,8 @@ export class TerminalConnection {
     this.#wish++;
     this.#sized();
   }
+  /** Somebody pressed the mouse there: a terminal that somebody else gave another size has that of this window again, as with a key. A program that asks for no mouse is not told of it, and so nor is the PC. */
+  pressed(): void { if (this.#fit === "always" && !same(this.#has?.grid ?? null, this.grid)) this.size(this.grid); }
   /** What this viewer has room for. The terminal gets it where it has its size from here. */
   room(grid: Grid): void {
     this.grid = grid;
