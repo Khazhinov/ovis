@@ -18,14 +18,3 @@ export function addressIn(text: string): string {
   while (`${STOPS}！？：…“”‘’${shuts}`.includes(own.at(-1) ?? "x")) own = own.slice(0, -1);
   return own.replace(HOST, "$1").replace(ROOT, "$1").replace(WORD, "$1");
 }
-
-const CLOSES: Readonly<Record<string, string>> = { "(": ")", "[": "]" };
-/** So far the address goes that `text` begins with: a bracket that closes what stands around it ends it, where no more of an address follows, as in `(…/대한민국)에서`. */
-export function unwrapped(text: string): string {
-  const open: (string | undefined)[] = [];
-  for (let i = 0; i < text.length; i += 1) {
-    const sign = text[i]!;
-    if (sign in CLOSES) open.push(CLOSES[sign]); else if (/[)\]]/.test(sign) && open.pop() !== sign && !/^[\w/?#&=%~+@-]/.test(text.slice(i + 1, i + 2))) return text.slice(0, i);
-  }
-  return text;
-}

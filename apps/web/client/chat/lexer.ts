@@ -1,10 +1,10 @@
 import { type Lexer, Marked, type Token, Tokenizer, type TokenizerExtension, type Tokens, type TokensList } from "marked";
-import { addressIn, unwrapped } from "../address.ts";
+import { addressIn } from "../address.ts";
 import { cited } from "./cited.ts";
 import { footnotes, hasNoted, mayBeNote, nextNote } from "./footnotes.ts";
 import { formulas } from "./formula.ts";
 import { pairsOf } from "./pairs.ts";
-import { isLined } from "./paths.ts";
+import { isLined, pageIn } from "./paths.ts";
 import { allOf, nextIn, quote, Reader, within } from "./rules.ts";
 
 /** Whether the text that is read now has a footnote of that name. */
@@ -67,8 +67,21 @@ function spanned(lexer: Lexer, rest: string, line: string): Tokens.Generic | und
   try { return { type: raw.startsWith("~") ? "del" : pair.size > 1 ? "strong" : "em", raw, text, tokens: lexer.inlineTokens(text) }; } finally { inside -= 1; }
 }
 
+const CLOSES: Readonly<Record<string, string>> = { "(": ")", "[": "]", "{": "}", "“": "”", "‘": "’" };
+/** So far the address goes that `text` begins with: a bracket that closes what stands around it ends it, where no more of an address follows, as in `(…/대한민국)에서` and `{…/three}`. */
+function unwrapped(text: string): string {
+  const open: (string | undefined)[] = [];
+  for (let i = 0; i < text.length; i += 1) {
+    const sign = text[i]!;
+    if (sign in CLOSES) open.push(CLOSES[sign]); else if (/[)\]}”’]/.test(sign) && open.pop() !== sign && !/^[\w/?#&=%~+@-]/.test(text.slice(i + 1, i + 2))) return text.slice(0, i);
+  }
+  return text;
+}
 /** An address, without what goes on right behind it: a footnote, the sentence or the bracket that it stands in, or another address that is not in its path, its query or behind its `#`. */
-const NONE_OF_IT = /[\s<]/g, ANOTHER = /[^/=?#&](?=https?:\/\/)/gi, address: TokenizerExtension = { name: "link", level: "inline", tokenizer(text) {
+const NONE_OF_IT = /[\s<>"`]/g, ANOTHER = /[^/=?#&](?=https?:\/\/)/gi, WWW = /www\.(?=[\w-]+\.[a-z])/gi, address: TokenizerExtension = { name: "link", level: "inline", start(text) {
+  // also behind a quotation mark or another bracket than `(`, where the reader's own rule sees none
+  return nextIn(this.lexer, text, WWW, ({ index, input }) => /[\w/.@-]/.test(input[index - 1] ?? "") ? undefined : index);
+}, tokenizer(text) {
   const { state, tokenizer } = this.lexer, [raw] = /^(?:https?:\/\/|www\.)/i.exec(text) ?? [];
   if (!raw || state.inLink) return undefined;
   let own = text.slice(0, Math.min(nextNote(this.lexer, text, isNote), nextIn(this.lexer, text, NONE_OF_IT), nextIn(this.lexer, text.slice(1), ANOTHER) + 2));
@@ -78,7 +91,7 @@ const NONE_OF_IT = /[\s<]/g, ANOTHER = /[^/=?#&](?=https?:\/\/)/gi, address: Tok
     if (!token) return { type: "text", raw, text: raw };
     own = addressIn(unwrapped(token.raw));
     // what is left of it may end in a sign of its sentence again
-    if (own === token.raw) return token;
+    if (own === token.raw) return { ...token, href: own.replace(/^www\./i, "https://$&") };
   }
 } };
 /** Blanks that no line ends with. The reader asks at each of them whether one does. */
@@ -97,8 +110,8 @@ export const reader = Object.assign(new Marked({ breaks: true, extensions: [...f
   codespan(rest) { const run = /^`+/.exec(rest)?.[0]; return run && nextIn(this.lexer, rest.slice(run.length), codeEnd(run.length)) < Infinity ? false : undefined; },
   // not behind the last words
   br(rest) { const raw = /^(?: *|\\)\n[ \t]*/.exec(rest)?.[0]; return raw && nextIn(this.lexer, rest.slice(raw.length), WORD) < Infinity ? { type: "br", raw } : undefined; },
-  def: (from) => isLabel(from) ? undefined : false,
-  link: (from) => isLabel(from) ? undefined : false,
+  def(from) { const token = isLabel(from) ? undefined : Tokenizer.prototype.def.call(this, from); return token && { ...token, href: pageIn(token.href) }; },
+  link(from) { const token = isLabel(from) ? undefined : Tokenizer.prototype.link.call(this, from); return token && { ...token, href: pageIn(token.href) }; },
   fences(src) { return holding(this.lexer, src) ?? false; },
   blockquote(src) { return within(this.rules.block.blockquote, src, () => quote(this, src)); },
   list(src) { return within(this.rules.block.list, src, () => Tokenizer.prototype.list.call(this, src)); },

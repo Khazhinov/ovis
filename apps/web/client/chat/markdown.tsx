@@ -14,7 +14,7 @@ import { type FootnoteNumber, numbersOf } from "./footnotes.ts";
 import { Grows } from "./left-open.ts";
 import { addressesIn, BoxAddress, Linked } from "./linked.tsx";
 import { t } from "./words.ts";
-import { isFolder, isPath, pathsIn, sharedEnds } from "./paths.ts";
+import { isFolder, isPath, pageIn, pathsIn, sharedEnds } from "./paths.ts";
 import { isHtml, partsOf, reader, takenOf, tokensOf, wordsOf } from "./lexer.ts";
 import "../written.css";
 
@@ -99,7 +99,7 @@ const Block = memo(function Block({ token }: { token: Token; links: string }) {
 type Show = (token: Token, before?: Token) => ReactNode;
 const apart = (tokens: readonly Token[], show: Show): ReactNode => tokens.map((token, i) => <Fragment key={i}>{show(token, tokens[i - 1])}</Fragment>);
 const each = (tokens: readonly Token[] | undefined, show: Show): ReactNode => tokens?.some(isHtml) ? <Tagged tokens={tokens} show={show} /> : tokens && apart(tokens, show);
-function Tagged({ tokens, show }: { tokens: readonly Token[]; show: Show }) { const shown = useContext(Html)(tokens, show, { linked, pictured }); return shown === undefined ? apart(tokens, show) : shown; }
+function Tagged({ tokens, show }: { tokens: readonly Token[]; show: Show }) { const shown = useContext(Html)(tokens, show, { linked: (href, words) => linked(pageIn(href), words), pictured }); return shown === undefined ? apart(tokens, show) : shown; }
 const blocks = (tokens: readonly Token[]): ReactNode => each(tokens, block);
 const inline = (tokens: readonly Token[] | undefined, text = "", before?: Token): ReactNode => tokens ? each(tokens, words) : plain(text).split(/(\[Image #\d+\])/).map((part, at) => at % 2 > 0 ? <Label key={at} written={part} /> : <Fragment key={at}>{pathsIn(part, at > 0 || goesOn(before)).map((part, i) => typeof part === "string" ? part : <OfThePc key={i} path={part.path} />)}</Fragment>);
 
@@ -262,11 +262,9 @@ function Image({ href, label, children }: { href: string; label: string; childre
   return part && url ? <part.Shot url={url} label={plain(label)} look="h-auto max-w-full" whole>{children}</part.Shot> : <>{children}</>;
 }
 
-/** A page of the PC as an agent names it in the target of a link, where a file would stand by itself. */
-const PAGE = /^(?:localhost|127(?:\.\d+){3}|0\.0\.0\.0):\d+(?:[/?#]|$)/i;
 /** `code`: it stands there in code marks, and is no chip. `written`: its words, where they are nothing but words. Where they do not tell where it leads, `data-to` does (link-tip.tsx). An address of mail has no sign: it is no site. */
-function Link({ href: named, written, code = false, children }: { href: string; written?: string | undefined; code?: boolean; children: ReactNode }) {
-  const address = useContext(BoxAddress), href = PAGE.test(named) ? `http://${named}` : named;
+function Link({ href, written, code = false, children }: { href: string; written?: string | undefined; code?: boolean; children: ReactNode }) {
+  const address = useContext(BoxAddress);
   if (useContext(Within)) return children;
   if (!isFar(href)) { const path = pathIn(href), name = nameIn(written, path); return path === null ? <span title={href} data-to={href}>{children}</span> : <OfThePc path={name ?? path}>{name === null && children}</OfThePc>; }
   const box = isLocalPage(href) ? address(href) : sessionAt(href);

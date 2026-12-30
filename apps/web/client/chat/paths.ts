@@ -35,8 +35,14 @@ const NONE = /^(?:(?:Node|Next|Nuxt|Vue|Three|Express)\.js|process\.(?:env|argv|
 const CALLED = /^(?:(?:self|this|cls)\.[\w.]+|(?:\w+\.)*(?:res|resp|response|req|request|r|self|this|cls|ctx|np|numpy|pd|df|torch|tf|math|mock|threading|asyncio|itertools|axios|router|logger|moment|std|stream|obj|mutex|iterator|effect|x|_))\.(?:json|log|diff|patch|lock|zip|sql|db|html|fig|conf|c|h|ex|exe|iso|dat|ods|doc|csv|pdf)$/i;
 /** A command that has the path of its program: with an option, out of a folder of programs, or `./run a.ts`. */
 const COMMAND = / --?[a-z]|(?:^|\/)\.?s?bin\/[^/ ]+ |^\.{1,2}\/[^ ]+ /i;
+/** The ends of the names of sites that a file is not taken for one by. */
+const SITES = "(?:com|org|net|io|dev|ai|co|sh|rs|app(?!\\/Contents\\/)|page|site|cloud|xyz|gg|me|so|edu|gov|eu|uk|de|fr|kr|jp|cn)";
+/** What a program at home serves, by its port or its number, and a site that is named with `www.` or has more behind its name. */
+const HOME = /^(?:localhost|\d{1,3}(?:\.\d{1,3}){3}(?=[:/]))(?::\d+)?(?:[/?#]|$)/i, SITE = new RegExp(`^(?:www\\.[^\\s/:?#]+\\.[^\\s/:?#.]+(?::\\d+)?(?:[/?#]|$)|(?:[a-z\\d-]+\\.)+${SITES}(?::\\d+)?\\/)`, "i");
+/** Where a link leads whose target is a page without `https://`, as people and agents write one: `www.a.dev`, `a.dev/guide`, `localhost:3000`. All else stays as it is: `a.dev` may as well be a file. */
+export const pageIn = (target: string): string => HOME.test(target) ? `http://${target}` : SITE.test(target) ? `https://${target}` : target;
 /** `example.com/a.html` is a page, and `/api/users.json` one that a program asks for. On a Mac a program is a folder, `Ovis.app`. */
-const PAGE = /^(?:localhost|\d+(?:\.\d+){3}|(?:[a-z\d-]+\.)+(?:com|org|net|io|dev|ai|co|sh|rs|app(?!\/Contents\/)|page|site|cloud|xyz|gg|me|so|edu|gov|eu|uk|de|fr|kr|jp|cn)|\/(?:api|v\d+))\//i;
+const PAGE = new RegExp(`^(?:localhost|\\d+(?:\\.\\d+){3}|(?:[a-z\\d-]+\\.)+${SITES}|\\/(?:api|v\\d+))\\/`, "i");
 /** `vercel/next.js` is a project, and in `TypeScript/Node.js` stand two. */
 const PROJECT = /^(?!(?:src|libs?|js|dist|build|public|static|assets|scripts|vendor)\/)[^/]+\/(?:node|next|nuxt|vue|react|three|express|ember|backbone|alpine|d3|p5)\.js$|^([a-z]+)js\/\1\.js$/i;
 

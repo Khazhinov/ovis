@@ -84,3 +84,37 @@ it("keeps a text with code of its own in one block, wherever its writer closed a
     expect(tokensOf(whole).map(({ raw }) => raw).join("")).toBe(whole);
   }), { examples: [["text", "Do this\n\n```bash\nmake\n```\n\nThen report.", [], false]] });
 });
+
+/** Where the links of a text lead, one after the other. */
+const leads = (text: string): string[] => { const all: string[] = []; void reader.walkTokens(tokensOf(text), (token: Token) => { if (token.type === "link") all.push(String(token["href"])); }); return all; };
+const label = fc.string({ unit: fc.constantFrom("a", "b", "x", "7"), minLength: 1, maxLength: 5 }), site = fc.tuple(label, fc.constantFrom("dev", "com", "co.kr", "org", "io", "ai")).map((parts) => parts.join("."));
+
+it("links an address and nothing that stands around it or right behind it, whatever is in it (#6934, #7946, #8152)", () => {
+  const part = fc.array(fc.oneof({ weight: 4, arbitrary: label }, { weight: 1, arbitrary: fc.constantFrom("한국어", "日本", "🎉", "_", "-", ".", "%20", "~", "@", "+", "(x)", "[y]", "{id}", "(가_나)", "=", "!") }), { maxLength: 3 }).map((parts) => parts.join(""));
+  const address = fc.record({
+    begins: fc.oneof(fc.tuple(fc.constantFrom("https://", "http://", "HTTPS://"), fc.oneof(site, fc.constantFrom("localhost:3000", "127.0.0.1:8080", "192.168.0.7"))).map((parts) => parts.join("")), site.map((name) => `www.${name}`)),
+    path: fc.array(part, { maxLength: 3 }), asks: fc.option(fc.tuple(label, part), { nil: null }), at: fc.option(part, { nil: null }), last: fc.oneof({ weight: 3, arbitrary: label }, { weight: 1, arbitrary: fc.constantFrom("a_(b)", "{id}", "[y]") }),
+  }).map(({ begins, path, asks, at, last }) => `${begins}/${[...path, last].join("/")}${asks ? `?${asks[0]}=${asks[1]}${last}` : ""}${at === null ? "" : `#${at}${last}`}`);
+  const around: fc.Arbitrary<readonly [string, string]> = fc.constantFrom(["", ""], ["", ""], ["(", ")"], ["[", "]"], ["{", "}"], ["([", "])"], ["{\"", "\"}"], ["\"", "\""], ["'", "'"], ["“", "”"], ["「", "」"], ["（", "）"], ["《", "》"], ["<", ">"], ["**", "**"], ["*", "*"], ["~~", "~~"], ["_", "_"]);
+  const behind: fc.Arbitrary<string> = fc.constantFrom("", " and more", " 문서", ".", ",", ": so", ";", "!", "?", "...", "에서 봤어요", "를", "입니다.", "。", "、", "，然后");
+  fc.assert(fc.property(address, around, behind, fc.boolean(), (address, [open, shut], behind, twice) => {
+    // where Korean is in the last name of an address, nobody can tell a word right behind it from more of that name; and a line between two slashes may end what one began
+    fc.pre((!/^[가-힣]/.test(behind) || /[/=][!-~]*$/.test(address)) && !(open === "_" && address.includes("_")));
+    const far = address.replace(/^www\./, "https://$&"), all = `See ${open}${address}${shut}${open.endsWith("_") && !/^(?: |[.,;!?]|$)/.test(behind) ? " " : ""}${behind}`;
+    expect(leads(twice ? `${all} ${all}` : all)).toEqual(twice ? [far, far] : [far]);
+  }), { examples: [["https://a.dev/three", ["{", "}"], "", false], ["https://ko.wikipedia.org/wiki/한국어/a", ["", ""], " 문서", false], ["HTTPS://A.DEV/two", ["[", "]"], "", false]] });
+});
+
+it("leads to the web from a page that is named without https://, and to a file from the name of one (commit e0217f06ca)", () => {
+  const more = fc.array(fc.oneof(label, fc.constantFrom("guide.html", "a_b", "한글", "v1.2")), { maxLength: 3 }).map((parts) => parts.map((part) => `/${part}`).join(""));
+  const page = fc.oneof(fc.tuple(site, fc.constantFrom("", ":8443"), more, fc.constantFrom("", "?a=1", "#so")).map((parts) => [`https://www.${parts.join("")}`, "https://"] as const),
+    fc.tuple(site, more.filter(Boolean), fc.constantFrom("", ":8443")).map(([name, path, port]) => [`https://${name}${port}${path}`, "https://"] as const),
+    fc.tuple(fc.constantFrom("localhost:3000", "localhost", "127.0.0.1:5173", "10.0.0.2:80", "192.168.0.7/x"), more).map(([name, path]) => [`http://${name}${path}`, "http://"] as const));
+  const file = fc.oneof(fc.tuple(fc.constantFrom("", "./", "../", "/home/me/", "~/", "C:/"), fc.array(label, { maxLength: 2 }), label, fc.constantFrom(".ts", ".md", ".py", ".rs:12", ".html#so", "")).map(([root, folders, name, end]) => `${root}${folders.map((one) => `${one}/`).join("")}${name}${end}`), fc.constantFrom("README.md", "main.rs", "a.dev", "www.conf", "/srv/a.dev/x.html", "./a.com/x", "Ovis.app/Contents/Info.plist", "file:///home/me/a.md", "sandbox:/mnt/data/a.pdf", "#part", "mailto:me@a.dev"));
+  const said = (target: string, how: string): string => how === "in it" ? `Read [the docs](${target}) and go.` : `Read [the docs][1] and go.\n\n[1]: ${target}`;
+  fc.assert(fc.property(page, file, fc.constantFrom("in it", "below"), ([href, scheme], file, how) => {
+    expect(leads(said(href.slice(scheme.length), how))).toEqual([href]);
+    expect(leads(said(href, how))).toEqual([href]);
+    expect(leads(said(file, how))).toEqual([file]);
+  }), { examples: [[["https://www.example.com/guide", "https://"], "docs/a.md", "in it"]] });
+});
