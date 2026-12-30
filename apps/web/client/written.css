@@ -44,11 +44,12 @@
 .says > .some > * + :is(h3, h4, h5, h6), .says > .some + .some > :is(h3, h4, h5, h6):first-child { margin-top: 1.25rem; }
 .says h3 { font-size: calc(1.5rem * var(--chat)); }
 .says h4 { font-size: calc(1.1875rem * var(--chat)); }
-.says :is(ul, ol) { padding-left: 1.25rem; }
+/* room for a point, which grows with the letters; one of numbers has it for the widest of them (markdown.tsx) */
+.says :is(ul, ol) { padding-left: max(1.25rem, 2ch); }
 .says ol { list-style: decimal; }
 .says ul { list-style: disc; }
 .says ul > li::marker { color: var(--accent); }
-.says .task { margin-left: -1.25rem; list-style: none; }
+.says .task { margin-left: min(-1.25rem, -2ch); list-style: none; }
 /* the browser's own is grey and as good as none in the dark */
 .says .task > input { appearance: none; -webkit-appearance: none; width: 1em; height: 1em; margin: 0 .5em 0 0; border: 1.5px solid var(--dim); border-radius: .25em; vertical-align: -.125em; }
 .says .task > input:checked { border-color: var(--accent); background: var(--accent); -webkit-mask: linear-gradient(#000 0 0), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12 5 5L20 7'/%3E%3C/svg%3E") center / 80% no-repeat; -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12 5 5L20 7'/%3E%3C/svg%3E") center / 80% no-repeat; mask-composite: exclude; }

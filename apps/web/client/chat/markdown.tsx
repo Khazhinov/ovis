@@ -7,6 +7,7 @@ import { isLocalPage } from "../box/pages.ts";
 import { sessionAt } from "../box/session.ts";
 import { type Site, siteOf } from "../site-hosts.ts";
 import { Code } from "./code.tsx";
+import { countedIn } from "./counted.ts";
 import { isDrawing } from "./drawing.tsx";
 import { fence } from "./fence.ts";
 import { FileName } from "./file-name.tsx";
@@ -201,15 +202,14 @@ function quote({ tokens }: Tokens.Blockquote): ReactNode {
   return <div role="note" className={`rounded-r-md border-l-3 px-3 py-2 ${box}`}><p className={`mb-1 flex items-center gap-1.5 text-xs font-semibold ${tint}`}><Icon size={14} className="flex-none" />{t.told[kind.toLowerCase() as "note"]}</p>{words.length > 0 && <p>{inline(words)}</p>}{blocks(rest)}</div>;
 }
 
-function list({ ordered, start, items }: Tokens.List): ReactNode {
-  // a person who answers `1.` and `3.` means these; `1. 1. 1.` leaves the counting to who shows it
-  const numbers = items.map(({ raw }) => parseInt(raw.trimStart(), 10)), counts = numbers[1] !== numbers[0];
-  const rows = items.map((item, i) => <li key={i} value={ordered && counts ? numbers[i] || undefined : undefined} className={item.task ? "task" : undefined}>
+function list(all: Tokens.List): ReactNode {
+  const counted = all.ordered ? countedIn(all) : null;
+  const rows = all.items.map((item, i) => <li key={i} value={counted?.own ? counted.numbers[i] : undefined} className={item.task ? "task" : undefined}>
     {item.task && <input type="checkbox" aria-label={plain(item.text).trim().slice(0, 200)} checked={item.checked ?? false} readOnly disabled />}
     {blocks(item.tokens)}
   </li>);
-  // room for its widest number
-  return ordered ? <ol start={start === "" ? 1 : start} style={{ paddingLeft: `max(1.25rem, ${String((start || 1) + items.length - 1).length + 2}ch)` }}>{rows}</ol> : <ul>{rows}</ul>;
+  // the point behind a number and its blank take no more than two letters, of whatever font
+  return counted ? <ol start={counted.numbers[0]} style={{ paddingLeft: `max(1.25rem, ${counted.digits + 2}ch)` }}>{rows}</ol> : <ul>{rows}</ul>;
 }
 
 /** Only in the cell of a table, which has no other way to begin a line. */
