@@ -94,7 +94,7 @@ it("follows whoever comes and goes in a pane, at once where herdr says something
         if (after > (said.told ? 10_000 : 2_000) || now !== last || bare) expect(seen).toEqual(all(agent ? agent.id : said.title === TITLE && ["pi", "claude"].includes(said.told!) ? "omo" : said.told));
         [last, bare] = [now, !agent && said.told !== null];
       }
-    }), { numRuns: 25, examples: [[[null, { id: "omo", argv: ["omo"] }].map((agent) => ({ told: "claude", agent, front: [], beside: [], title: "", change: 0, after: 300 }))]] });
+    }), { numRuns: 25, examples: [[[null, { id: "omo", argv: ["omo"] }].map((agent) => ({ told: "claude" as const, agent, front: [], beside: [], title: "" as const, change: 0, after: 300 as const }))]] });
   } finally { setSystemTime(); }
 }, 20_000);
 
