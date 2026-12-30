@@ -13,7 +13,7 @@ const KEPT_MS = 3_600_000, SOON_MS = 60_000;
 let audio: AudioContext | undefined;
 /** Until when it sounds, and whether that asks something. */
 let ends = 0, asks = false;
-/** By what is told, the numbers that the windows named for it: the least has the first turn to sound. Below them all is one where it sounded or somebody looks at it. */
+/** By what is told, the numbers that the windows named for it: they go in that order where their store does not answer. Below them all is one where it sounded or somebody looks at it. */
 const named = new Map<string, number[]>(), DONE = -1;
 const windows = "BroadcastChannel" in window ? new BroadcastChannel("ovis-next-sound") : null;
 const hear = ([key, number]: readonly [string, number]): void => {
@@ -21,9 +21,9 @@ const hear = ([key, number]: readonly [string, number]): void => {
   named.set(key, [...named.get(key) ?? [], number]);
 };
 if (windows) windows.onmessage = ({ data }: MessageEvent<[string, number]>) => { hear(data); };
-/** Whether another window took this before, as the store they share knows: what one says to the other comes too late where a PC has much to do, and the browser's locks are only for a page with https. */
-async function isTaken(key: string, forMs: number): Promise<boolean> {
-  let taken = false;
+/** Whether another window took this before, as the store they share knows, and undefined where that does not answer: what one says to the other comes too late where a PC has much to do, and the browser's locks are only for a page with https. */
+async function isTaken(key: string, forMs: number): Promise<boolean | undefined> {
+  let taken: boolean | undefined;
   const asked = run("readwrite", (all) => {
     const before: IDBRequest<[key: string, until: number][] | undefined> = all.get("sounded");
     before.onsuccess = () => {
@@ -58,23 +58,21 @@ export function previewSound(): void {
 export function sound(kind: Kind, key: string, looks: boolean, dated: boolean): void {
   if (!settings.sound || (!looks && audio?.state !== "running")) return;
   const say = (number: number): void => { hear([key, number]); windows?.postMessage([key, number]); };
-  const mine = looks ? DONE : Math.random(), take = (): Promise<boolean> => isTaken(key, dated ? KEPT_MS : SOON_MS);
+  const mine = looks ? DONE : Math.random(), take = (): Promise<boolean | undefined> => isTaken(key, dated ? KEPT_MS : SOON_MS);
   say(mine);
   if (looks) { void take(); return; }
-  const isDone = (): boolean => named.get(key)?.includes(DONE) === true, turn = (): void => {
-    if (isDone() || audio?.state !== "running") return;
-    void take().then((taken) => {
-      // another one may have said so meanwhile
-      if (taken || isDone() || audio?.state !== "running") return;
-      say(DONE);
-      play(audio, kind);
-    });
+  const isOver = (): boolean => named.get(key)?.includes(DONE) === true || audio?.state !== "running", turn = async (): Promise<void> => {
+    if (isOver()) return;
+    // whichever takes it sounds: one with a lesser number may be closed by now, or its sound be taken from it
+    const taken = await take(), before = named.get(key)?.filter((number) => number < mine).length ?? 0;
+    // then only their own word can say that one of those has sounded, and it may be long on its way
+    if (taken === undefined && before > 0) await new Promise((go) => { setTimeout(go, before * STORE_MS); });
+    // another one may have said so meanwhile
+    if (taken || isOver()) return;
+    say(DONE);
+    play(audio!, kind);
   };
-  // each that comes before this one has its turn first: it may be closed by then, or its sound taken from it
-  setTimeout(() => {
-    const before = named.get(key)?.filter((number) => number < mine).length ?? 0;
-    if (before > 0) setTimeout(turn, before * TURN_MS); else turn();
-  }, windows ? TURN_MS : 0);
+  setTimeout(() => void turn(), windows ? TURN_MS : 0);
 }
 
 /** Of several at once one is heard, but a question also after work that ended. */

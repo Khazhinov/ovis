@@ -3,10 +3,10 @@ import { fc } from "../../../packages/protocol/property.test-helpers.ts";
 import { settingsPage } from "./settings.fixture.ts";
 
 /** What a window of the browser has for itself: a closed one hears nothing, says nothing and is not heard. */
-interface Pane { sound: typeof import("./sound.ts").sound; state: string; closed: boolean; heard: number; hears?: (event: { data: unknown }) => void }
+interface Pane { sound: typeof import("./sound.ts").sound; state: string; closed: boolean; heard: number; /** When it began to sound. */ at?: number; hears?: (event: { data: unknown }) => void }
 const page = settingsPage(), panes: Pane[] = [], kept = new Map<string, unknown>();
-/** How long it takes until one window has what another one says, how the store that they share answers, and what number a window names. */
-let late = 0, store: "at once" | "never" | "refuses" = "at once", number = 0;
+/** How long it takes until one window has the number of another one, and its word that it has sounded or that somebody looks at it; how the store that they share answers, and what number a window names. */
+let late = 0, word = 0, store: "at once" | "never" | "refuses" = "at once", number = 0;
 const spies = [spyOn(console, "warn").mockImplementation(() => {}), spyOn(Math, "random").mockImplementation(() => number)], had = (["AudioContext", "BroadcastChannel", "indexedDB"] as const).map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const);
 
 /** As much of an IndexedDB as is asked of it here: whoever reads and then writes in one go does it before the next one. */
@@ -29,8 +29,8 @@ beforeAll(async () => {
   for (let i = 0; i < 4; i++) {
     const own: Pane = { sound: () => {}, state: "running", closed: false, heard: 0 }, window = new EventTarget();
     const parts = {
-      AudioContext: class { get state() { return own.closed ? "closed" : own.state; } get currentTime() { return Date.now() / 1_000; } destination = node; createGain = () => node; createOscillator = () => ({ ...node, frequency: {}, start() { own.heard += 1; }, stop() {} }); },
-      BroadcastChannel: class { set onmessage(hears: NonNullable<Pane["hears"]>) { own.hears = hears; } postMessage(data: unknown) { if (!own.closed) for (const other of panes) if (other !== own) setTimeout(() => { if (!other.closed) other.hears?.({ data }); }, late); } },
+      AudioContext: class { get state() { return own.closed ? "closed" : own.state; } get currentTime() { return Date.now() / 1_000; } destination = node; createGain = () => node; createOscillator = () => ({ ...node, frequency: {}, start() { own.heard += 1; own.at = Date.now(); }, stop() {} }); },
+      BroadcastChannel: class { set onmessage(hears: NonNullable<Pane["hears"]>) { own.hears = hears; } postMessage(data: [string, number]) { if (!own.closed) for (const other of panes) if (other !== own) setTimeout(() => { if (!other.closed) other.hears?.({ data }); }, data[1] < 0 ? word : late); } },
     };
     Object.assign(globalThis, parts, { window: Object.assign(window, parts) });
     ({ sound: own.sound } = i === 0 ? await import("./sound.ts") : await import(`./sound.ts?${i}`) as typeof import("./sound.ts"));
@@ -50,26 +50,27 @@ afterAll(() => {
 interface Window { hears: number; over?: { at: number; by: "closed" | "asleep" } | undefined; looks?: true | undefined }
 const maybe = <T>(arbitrary: fc.Arbitrary<T>, none: number): fc.Arbitrary<T | undefined> => fc.oneof({ weight: none, arbitrary: fc.constant(undefined) }, { weight: 1, arbitrary });
 const windows = (most: number): fc.Arbitrary<Window[]> => fc.array(fc.record({ hears: fc.integer({ min: 0, max: most }), over: maybe(fc.record({ at: fc.integer({ min: 0, max: 6_000 }), by: fc.constantFrom("closed" as const, "asleep" as const) }), 1), looks: maybe(fc.constant(true as const), 12) }), { minLength: 1, maxLength: 4 });
-/** The windows stand in the order in which they would sound. Where the store does not answer, only what they say to each other in time can tell them. */
+/** The windows stand in the order in which they would sound. Where the store does not answer, only what they say to each other can tell them: their numbers in time, and that one has sounded some seconds late as well. */
 const all = fc.oneof(
-  fc.record({ store: fc.constant("at once" as const), late: fc.constantFrom(0, 200, 1_000, 4_000), windows: windows(3_000) }),
-  fc.record({ store: fc.constantFrom("never" as const, "refuses" as const), late: fc.constantFrom(0, 200), windows: windows(300) }),
+  fc.record({ store: fc.constant("at once" as const), late: fc.constantFrom(0, 200, 1_000, 4_000), word: fc.constantFrom(0, 200, 1_000, 4_000), windows: windows(3_000) }),
+  fc.record({ store: fc.constantFrom("never" as const, "refuses" as const), late: fc.constantFrom(0, 200), word: fc.constantFrom(0, 200, 1_500, 4_000), windows: windows(300) }),
 );
 const settle = async (): Promise<void> => { for (let turn = 0; turn < 12; turn++) await Promise.resolve(); };
 
 let things = 0;
-test("of the windows that are open one sounds, whichever of them is closed or put to sleep meanwhile, however late one hears of the other, and none where somebody looks at it (#632)", async () => {
-  await fc.assert(fc.asyncProperty(all, async ({ store: how, late: takes, windows }) => {
-    [store, late] = [how, takes];
+test("of the windows that are open one sounds, whichever of them is closed or put to sleep meanwhile, however late one hears of the other and whether they share a store or not, and none where somebody looks at it (#632)", async () => {
+  await fc.assert(fc.asyncProperty(all, async ({ store: how, windows, ...takes }) => {
+    [store, late, word] = [how, takes.late, takes.word];
     const key = `|a done ${things += 1}`;
-    windows.forEach((_, i) => Object.assign(panes[i]!, { state: "running", closed: false, heard: 0 }));
-    for (let now = 0; now < 20_000; now += 50) {
+    windows.forEach((_, i) => Object.assign(panes[i]!, { state: "running", closed: false, heard: 0, at: undefined }));
+    const begins = Date.now();
+    for (let now = 0; now < 30_000; now += 50) {
       windows.forEach(({ hears, over, looks }, i) => {
-        const own = panes[i]!, isDue = (at: number): boolean => at >= now && at < now + 50;
-        if (over && isDue(over.at)) if (over.by === "closed") own.closed = true; else own.state = "suspended";
-        if (!isDue(hears) || own.closed) return;
+        const own = panes[i]!, isDue = (at: number): boolean => at >= now && at < now + 50, ends = (): void => { if (over && isDue(over.at)) if (over.by === "closed") own.closed = true; else own.state = "suspended"; };
+        if (over && over.at <= hears) ends();
         number = i / 10;
-        own.sound("done", key, looks === true, true);
+        if (isDue(hears) && !own.closed) own.sound("done", key, looks === true, true);
+        ends();
       });
       await settle();
       jest.advanceTimersByTime(50);
@@ -78,9 +79,15 @@ test("of the windows that are open one sounds, whichever of them is closed or pu
     // two notes are one sound
     const heard = windows.reduce((sum, _, i) => sum + panes[i]!.heard / 2, 0);
     const seen = windows.filter(({ hears, over, looks }) => looks && !(over && over.by === "closed" && over.at <= hears)), stays = windows.some(({ over, looks }) => !over && !looks);
-    if (seen.some(({ hears }) => hears < 900)) expect(heard).toBe(0);
+    if (seen.some(({ hears }) => hears + (store === "at once" ? 0 : word) < 900)) expect(heard).toBe(0);
     else if (stays && seen.length === 0) expect(heard).toBe(1);
     else expect(heard).toBeLessThan(2);
+    // nobody waits for one that is closed or heard of it late
+    if (store === "at once" && stays && seen.length === 0) expect(Math.min(...panes.map(({ at = Infinity }) => at)) - begins).toBeLessThan(Math.min(...windows.filter(({ over }) => !over).map(({ hears }) => hears)) + 1_200);
     jest.advanceTimersByTime(60_000);
-  }), { numRuns: 500, examples: [[{ store: "at once", late: 0, windows: [{ hears: 0, over: { at: 500, by: "closed" } }, { hears: 0 }] }]] });
+  }), { numRuns: 400, examples: [
+    [{ store: "at once", late: 0, word: 0, windows: [{ hears: 0, over: { at: 500, by: "closed" } }, { hears: 0 }] }],
+    // nothing but its word says that one has sounded, and that is long on its way
+    [{ store: "refuses", late: 0, word: 1_500, windows: [{ hears: 0 }, { hears: 0 }] }], [{ store: "refuses", late: 0, word: 4_000, windows: [{ hears: 0, over: { at: 500, by: "closed" } }, { hears: 0 }, { hears: 0 }] }],
+  ] });
 });
