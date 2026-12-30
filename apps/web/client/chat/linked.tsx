@@ -30,12 +30,14 @@ function endOf(run: string): number {
 /** The addresses in code or in what a command printed, and where each begins. One that is filled in later or was cut short leads nowhere, and is none. `cut`: the text itself was. */
 export function addressesIn(text: string, cut = false): { at: number; address: string }[] {
   const all: { at: number; address: string }[] = [];
+  let end = 0;
   BEGINS.lastIndex = 0;
   for (let found = BEGINS.exec(text); found; found = BEGINS.exec(text)) {
     const at = found.index;
     if (!mayBegin(text, at)) continue;
-    GOES_ON.lastIndex = at;
-    const run = GOES_ON.exec(text)![0], end = at + run.length;
+    // those that stand right behind each other end at one place, which thousands of them would each look for
+    if (at >= end) { GOES_ON.lastIndex = at; end = at + GOES_ON.exec(text)![0].length; }
+    const run = text.slice(at, end);
     BEGINS.lastIndex = end;
     if (run.length > MOST && endOf(run.slice(0, MOST + 1)) > MOST) continue;
     const whole = run.slice(0, endOf(run.slice(0, MOST + 1)));

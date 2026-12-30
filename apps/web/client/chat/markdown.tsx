@@ -1,7 +1,6 @@
 import { ChartColumn, CircleDot, CornerLeftUp, GitBranch, GitCommitHorizontal, GitPullRequest, Globe, Info, Lightbulb, type LucideIcon, MessageSquareWarning, OctagonAlert, TriangleAlert } from "lucide-react";
 import type { Token, Tokens, TokensList } from "marked";
 import { createContext, Fragment, type KeyboardEvent, memo, type ReactNode, type RefObject, useContext, useId, useLayoutEffect, useRef } from "react";
-import { addressIn } from "../address.ts";
 import { later } from "../later.ts";
 import { placed, withoutPart } from "../box/files.ts";
 import { isLocalPage } from "../box/pages.ts";
@@ -16,23 +15,13 @@ import { Grows } from "./left-open.ts";
 import { addressesIn, BoxAddress, Linked } from "./linked.tsx";
 import { t } from "./words.ts";
 import { isFolder, isPath, pathsIn, sharedEnds } from "./paths.ts";
-import { isHtml, partsOf, reader, tokensOf } from "./lexer.ts";
+import { isHtml, partsOf, reader, takenOf, tokensOf, wordsOf } from "./lexer.ts";
 import "../written.css";
 
-/** So far an address in a reply goes. A bracket that closes what stands around it ends it where no more of an address follows, as in `(…/대한민국)에서`; and so does another address that is not in its path, its query or behind its `#`. */
-function endIn(raw: string): number {
-  const next = /[^/=?#&](?=https?:\/\/)/i.exec(raw.slice(1)), end = next ? next.index + 2 : raw.length, open: string[] = [];
-  for (let i = 0; i < end; i += 1) {
-    const sign = raw[i]!;
-    if (sign === "(" || sign === "[") open.push(sign === "(" ? ")" : "]"); else if ((sign === ")" || sign === "]") && open.pop() !== sign) { if (!/^[\w/?#&=%~+@-]/.test(raw.slice(i + 1, i + 2))) return i; }
-  }
-  return end;
-}
-const read = (text: string): ReactNode => inline(reader.Lexer.lexInline(text, reader.defaults));
 /** A few words on something that is pressed itself: no link is in them. */
-export const Words = ({ text }: { text: string }) => <Within.Provider value>{read(text)}</Within.Provider>;
+export const Words = ({ text }: { text: string }) => <Within.Provider value>{inline(wordsOf(text))}</Within.Provider>;
 /** What `Words` shows of it, as one reads it. */
-export const textOf = (text: string): string => shownOf(reader.Lexer.lexInline(text, reader.defaults));
+export const textOf = (text: string): string => shownOf(wordsOf(text));
 const shownOf = (tokens: readonly Token[]): string => tokens.map((token): string => token.type === "image" ? token["text"] || token["href"] : "tokens" in token && token.tokens ? shownOf(token.tokens)
   : token.type === "text" ? plain(token["text"]) : token.type === "codespan" || token.type === "escape" ? token["text"] : token.type === "br" ? " " : token.raw).join("");
 
@@ -57,9 +46,9 @@ export type AsHtml = (tokens: readonly Token[], show: (token: Token) => ReactNod
 /** What stands for a text that was read: its `parts`, and what they are drawn in, which knows its footnotes and what the files it names have in common. `base`: what the names of its places in the page begin with. */
 interface Made { drawn: (base: string, parts: ReactNode) => ReactNode; parts: (() => ReactNode)[] }
 function drawingOf(tokens: TokensList, html: AsHtml, own: boolean, grows = false, size = Infinity): Made {
-  const numbers = numbersOf((each) => { void reader.walkTokens(tokens, each); }, grows), links = JSON.stringify([tokens.links, [...numbers.keys()]]), shared = sharedEnds(filesIn(tokens, own)), all = tokens.map(({ raw }) => raw).join("").toLowerCase();
+  const numbers = numbersOf((each) => { void reader.walkTokens(tokens, each); }, grows), links = JSON.stringify([tokens.links, [...numbers.keys()]]), shared = sharedEnds(filesIn(tokens, own)), names = takenOf(tokens);
   // what only says where a link leads is not shown, but for one that no link takes: some write their sources so
-  const taken = (token: Token): boolean => token.type === "def" && all.split(`[${token["tag"]}]`).length > 2;
+  const taken = (token: Token): boolean => token.type === "def" && names.has(token["tag"]);
   const show = (token: Token): ReactNode => <Block token={token} links={links} />;
   return { drawn: (base, parts) => <Notes.Provider value={{ base, numbers }}><Shared.Provider value={shared}>{parts}</Shared.Provider></Notes.Provider>, parts: partsOf(tokens, size).map(({ from, to, html: tagged }) => () => {
     const some = tokens.slice(from, to), shown = tagged ? html(some.filter((token) => !taken(token)), show, { linked, pictured }) : undefined;
@@ -259,12 +248,7 @@ function words(token: Token, before?: Token): ReactNode {
     // the list draws its own
     case "checkbox": return null;
     case "image": return pictured(token["href"], token["text"]);
-    case "link": {
-      // an address that stands there as it is takes along what a sentence goes on with right behind it
-      const own = token.raw === token["text"] ? addressIn(token.raw.slice(0, endIn(token.raw))) : token.raw;
-      if (own !== token.raw) return <>{read(own)}{read(token.raw.slice(own.length))}</>;
-      return linked(token["href"], inline(token.tokens), token["text"]);
-    }
+    case "link": return linked(token["href"], inline(token.tokens), token["text"]);
     default: return isBreak(token) ? <Break raw={token.raw} /> : token.raw;
   }
 }

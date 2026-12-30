@@ -77,7 +77,7 @@ function* runs(text: string): Generator<string> {
 /** Whether something goes on with these words, that the text before it began: `<name>/src/a.ts`, `"src"/a.ts`. What is asked of a server is no file either: `GET /users/all.json`. */
 const isRest = (text: string, at: number): boolean => text[at] === "/" && /(?:[\p{L})\]}_-][>"'`”’]|\b(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) )$/u.test(text.slice(Math.max(0, at - 9), at));
 /** `a/b.length` is none, and a sentence goes on without a blank in `him/her.Then`; what lies so deep is one of a kind that nobody knows here. */
-const DEEP = /\/.*\/[^/]*\.[a-z][a-z\d]+$/;
+const DEEP = /^[^/]*\/.*\/[^/]*\.[a-z][a-z\d]+$/;
 
 /**
  * The files that a text names, with a folder and an end or as a person names one to an agent, `@a.ts`, and the words
