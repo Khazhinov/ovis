@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Pane } from "../wire/v1.ts";
 import { Chats } from "./chats.ts";
-import { cutsOf, LOCKED, mayClose, mayEnd, UNREAD } from "./closing.ts";
+import { cutsOf, LOCKED, mayClose, mayEnd, mayGoAlong, UNREAD } from "./closing.ts";
 import type { Runtime } from "./runtime.ts";
 import { Turns } from "./turns.ts";
 
@@ -27,6 +27,15 @@ it("ends no locked agent, by its pane, its tab, its workspace or its worktree", 
   // one that came into the tab since the list was read
   const late = [pane("a", "idle")];
   expect(await why(mayEnd({ do: "close_tab", tab: "t" }, { ...list, ...listOf(late), panesOf: () => [...late], news: async () => { late.push(panes[1]!); } }))).toBe(LOCKED);
+});
+
+it("closes along with a repository only what is known to work there now", async () => {
+  const all = () => ({ type: "all" as const, entities: [{ kind: "workspace" as const, id: "w", name: "fix-pay", panes: ["a"], tabs: [], repo: { id: "/shop/.git", linked: true } }] }), close = { do: "close_workspace", workspace: "w" } as const;
+  const along = (repo: string | undefined, isStale = false) => why(mayGoAlong({ ...close, repo }, { news: async () => {}, all, isStale }));
+  // by itself it is closed wherever it works
+  expect([await along("/shop/.git"), await along("/forge/.git"), await along(undefined), await along(undefined, true)]).toEqual([undefined, "fix-pay works in another repository by now, and stays open", undefined, undefined]);
+  // what was read before says nothing of now
+  expect(await along("/shop/.git", true)).toBe("The terminals did not answer");
 });
 
 it("looks at every agent in a tab as it is now, and names what weighs most", async () => {

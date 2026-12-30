@@ -33,9 +33,10 @@ export async function mayClose(wanted: Change, runtime: Pick<Runtime, "elsewhere
 }
 
 /** Refuses to close along with a repository what works in another one: a runtime that was started anew gives an id to another workspace, and the device that asks for it may not have heard of that yet. */
-export async function mayGoAlong(wanted: Change, list: Pick<List, "news" | "all">): Promise<void> {
+export async function mayGoAlong(wanted: Change, list: Pick<List, "news" | "all" | "isStale">): Promise<void> {
   if (wanted.do !== "close_workspace" || wanted.repo === undefined) return;
   await list.news();
+  if (list.isStale) throw new Refusal("The terminals did not answer");
   for (const one of list.all().entities) if (one.kind === "workspace" && one.id === wanted.workspace && one.repo?.id !== wanted.repo) throw new Refusal(`${one.name} works in another repository by now, and stays open`);
 }
 
