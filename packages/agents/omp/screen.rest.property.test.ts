@@ -51,6 +51,9 @@ const SHAPES: Readonly<Record<string, (line: Line) => string[]>> = {
   rail: (line) => [...(line.rows.length > 0 ? line.rows : [""]).map((row) => `▎ ${row}`), "", status({ ...line, docked: false })],
 };
 const shape = fc.constantFrom(...Object.keys(SHAPES));
+/** The same with plain signs, by the setting `symbolPreset`: the frame of a box, the rules and all in the status. The signs before a line are ever the same. */
+const PLAIN: Readonly<Record<string, string>> = { "─": "-", "│": "|", "╭": "+", "╮": "+", "╰": "+", "╯": "+", "╎": ":", "┃": "|", "▶": ">", "◀": "<", "◫": "ctx:", "⟲": "[A]", "π": "pi", "⬢": "[M]", "📁": "[D]", "👻": "@" };
+const plain = (shape: string, rows: readonly string[]): string[] => rows.map((row, at) => shape === "band" && at > 0 ? row : row.replace(/./gu, (sign) => PLAIN[sign] ?? sign));
 
 /** What an omp says under its head as it starts, and its line. */
 interface Fresh { columns: number; version: string; tip: string | null; scope: string | null; news: string | null; newer: string | null; began: string | null; shape: string; draft: string[]; docked: boolean }
@@ -69,7 +72,9 @@ function screen({ columns, version, tip, scope, news, newer, began, shape, draft
 
 const word = fc.constantFrom("say", "drive", "the", "cart", "`/login`", "again", "—", "부엌", "10%", "v2.0.1"), words = fc.array(word, { minLength: 1, maxLength: 24 }).map((all) => all.join(" ")), or = <Value>(value: fc.Arbitrary<Value>): fc.Arbitrary<Value | null> => fc.option(value);
 const number = fc.tuple(fc.integer({ min: 17, max: 20 }), fc.nat(20), fc.nat(9)).map((parts) => parts.join("."));
-const draft = fc.array(fc.oneof({ arbitrary: words.map((all) => all.slice(0, 30).trim()), weight: 4 }, fc.constantFrom("", "❯ npm test", "50%/day")), { maxLength: 4 });
+const draft = fc.array(fc.oneof({ arbitrary: words.map((all) => all.slice(0, 30).trim()), weight: 4 }, fc.constantFrom("", "❯ npm test", "50%/day")), { maxLength: 4 })
+  // whether nothing but empty rows is a draft nobody has to say
+  .filter((rows) => rows.length < 2 || rows.some((row) => row.trim()));
 const fresh: fc.Arbitrary<Fresh> = fc.record({ columns: fc.integer({ min: 46, max: 180 }), version: number, tip: or(words), scope: or(words), news: or(words), newer: or(number), began: or(fc.constantFrom("✔", "[ok]", "\uf00c")), shape, draft, docked: fc.boolean() });
 /** What comes on the screen with the first thing that somebody does there: their words, what it runs, that it works, the name it gives the conversation at the right, and what a later omp may say between two rules. */
 const done = fc.oneof(words.map((all) => [` ${all}`]), words.map((all) => ["╭─── step 1 ───╮", `│   ${all}`, "╰─── read · ⏱ 6ms/5m ───╯"]), words.map((all) => ["─".repeat(46), ` ${all}`, "─".repeat(46)]), fc.constant([" ⡿ Working… (⎋ to interrupt)"]), fc.constant([" Error: No API key found"]), fc.constant([`${" ".repeat(40)}Shop work`]));
@@ -87,7 +92,7 @@ test("an omp is new for as long as nothing stands between its own words and its 
     // another omp may have run there before
     const above = before ? `${screen(...before)}\n$ omp` : "$ omp", own = screen(now, does ?? [], isClose);
     expect(agentOf("omp")!.input!(`${above}\n${own}`)).toBe(now.draft.some((row) => row.trim()) ? "draft" : "empty");
-    expect(unsaid(`${above}\n${own}`)).toBe(does ? null : own.slice(own.indexOf(`       ██       v`) - Math.max(0, Math.floor((now.columns - 31) / 2))));
+    expect(unsaid(`${above}\n${own}`)).toBe(does ? null : own.slice(own.indexOf(`       ██       v`) - Math.max(0, Math.floor((now.columns - 31) / 2))).trimEnd());
   }), { examples: [
     [DRAWN, null, null, false], [DRAWN, [" please do 60 steps"], null, false], [{ ...DRAWN, began: "✔" }, null, [DRAWN, [" please do 60 steps"]], false], [{ ...DRAWN, shape: "pi", draft: ["fix the cart"] }, null, null, false],
     ...Object.keys(SHAPES).flatMap((shape): [Fresh, string[] | null, null, boolean][] => [[{ ...DRAWN, shape, draft: ["fix the cart", "", "then the shop"], docked: true }, null, null, false], [{ ...DRAWN, shape, draft: ["fix the cart"] }, [" please do 60 steps"], null, true]]),
@@ -127,19 +132,32 @@ test("how full an omp is, its chat says as its status does, in each shape of its
   // the gauge is drawn here as omp draws it
   for (const [name, percent, window, width] of [["18.14.0-draft.ansi", 5.6, 128_000, 10], ["19.4.5-approval-long.ansi", 0.02, 128_000, 12], ["19.1.0-form-note.txt", 5.6, 131_072, 29], ["19.4.5-queued.ansi", 20.6, 200_000, 152]] as const) expect([name, recorded(name).split("▶").at(-1)!.split("\n")[0]]).toEqual([name, gauge({ percent, window }, width)]);
   const model = { id: "stub/stub-large", name: "stub-large" }, runs = (screen: string, known: Runs | null): Runs => agentOf("omp")!.runs?.(screen, known) ?? known ?? {};
-  fc.assert(fc.property(shape, full, fc.integer({ min: 46, max: 180 }), fc.boolean(), fc.option(name, { nil: undefined }), fc.array(other, { maxLength: 18 }), other, fc.constantFrom(undefined, undefined, undefined, "Kim"), fc.boolean(), (shape, full, columns, docked, name, draft, above, whose, isWhole) => {
+  fc.assert(fc.property(shape, full, fc.integer({ min: 46, max: 180 }), fc.boolean(), fc.option(name, { nil: undefined }), fc.array(other, { maxLength: 18 }), other, fc.constantFrom(undefined, undefined, undefined, "Kim"), fc.boolean(), fc.boolean(), (shape, full, columns, docked, name, draft, above, whose, isWhole, isPlain) => {
     const line = { rows: draft, columns, docked, full, ...name !== undefined && { name }, ...whose !== undefined && { whose } }, known = isWhole ? { model, effort: "high" } : null;
-    const { context = null, ...rest } = runs([` ${above}`, "", ...SHAPES[shape]!(line).map((row) => row.trimEnd())].join("\n"), known);
+    const drawn = SHAPES[shape]!(line).map((row) => row.trimEnd()), { context = null, ...rest } = runs([` ${above}`, "", ...isPlain ? plain(shape, drawn) : drawn].join("\n"), known);
     expect<unknown>(rest).toEqual(known ?? {});
     // in a narrow pane, or beside a long name, the gauge has no room for its numbers
     const isTold = whose === undefined && full.percent !== null && full.window > 0 && /\d%/.test(SHAPES[shape]!({ ...line, rows: [], ...name !== undefined && { name: "x".repeat(Bun.stringWidth(name)) } }).join("\n"));
     const isSame = context !== null && Math.abs(leftOf(context) - Math.max(0, 100 - (full.percent ?? 0))) <= 1 && Math.abs(context.window / full.window - 1) < 0.05;
     expect([context, isSame]).toEqual([isTold ? context : null, isTold]);
-  }), { examples: [["band", FULL, 119, false, undefined, [], "done", undefined, true], ["claude", FULL, 119, true, undefined, [], "done", undefined, true], ["box", { percent: 120, window: 200_000, compacted: 2 }, 119, false, "Shop work", [], "done", undefined, false]] });
+  }), { examples: [["band", FULL, 119, false, undefined, [], "done", undefined, true, false], ["claude", FULL, 119, true, undefined, [], "done", undefined, true, true], ["box", { percent: 120, window: 200_000, compacted: 2 }, 119, false, "Shop work", [], "done", undefined, false, false]] });
   // what it does not say any more is not what it was
   expect(runs(SHAPES["band"]!({ rows: [], columns: 119, full: { ...FULL, percent: null } }).join("\n"), null)).toEqual({ context: null });
   // the real ones, in every shape
   const real = (name: string): unknown => runs(readFileSync(new URL(name, import.meta.url), "utf8"), null).context, of = (percent: number, window: number): object => ({ used: Math.round(percent * window / 100), window });
-  for (const [name, percent] of [...["claude", "pi", "borderless", "rule", "field", "rail"].map((shape) => [shape, 5.8] as const), ...["box", "box-narrow", "box-minimal", "band-minimal"].map((shape) => [shape, 6] as const)]) expect([name, real(`../../../apps/host/fixtures/omp-approval-18.13.2-shape-${name}.txt`)]).toEqual([name, of(percent, 131_000)]);
+  for (const [name, percent] of [...["claude", "pi", "borderless", "rule", "field", "rail"].map((shape) => [shape, 5.8] as const), ...["box", "box-ascii", "box-narrow", "box-minimal", "band-minimal"].map((shape) => [shape, 6] as const), ["claude-ascii", 5.8] as const]) expect([name, real(`../../../apps/host/fixtures/omp-approval-18.13.2-shape-${name}.txt`)]).toEqual([name, of(percent, 131_000)]);
   expect(["18.14.0-start.ansi", "18.8.7-context.ansi", "19.4.5-queued.ansi", "19.4.5-commands-drawn.txt"].map((name) => real(`recordings/${name}`))).toEqual([of(8, 100_000), of(1, 1_000_000), of(21, 200_000), of(1, 100_000)]);
+});
+
+test("a message goes to an omp in each shape of its line, drawn with lines or with plain signs, and none over what somebody has typed there (#NEW)", () => {
+  // the plain ones are drawn as the real ones are, from under a dialog
+  const under = (name: string): string[] => { const rows = readFileSync(new URL(`../../../apps/host/fixtures/omp-approval-18.13.2-shape-${name}.txt`, import.meta.url), "utf8").trimEnd().split("\n").map((row) => row.trimEnd()); return rows.slice(rows.findLastIndex((row, at) => at < rows.length - 1 && /^\+-{8,}\+$/.test(row)) + 1); };
+  const bones = (rows: readonly string[]): string[] => rows.map((row) => row.replace(/\[[A-Z]\].*?(?= (?:>|ctx:)|$)/, "…").replace(/^( ?)pi [>·] /, "$1").replace(/-+/g, "-").replace(/ {2,}/g, " ").trimEnd());
+  for (const [shape, line] of [["box", {}], ["claude", { docked: true }]] as const) expect([shape, bones(plain(shape, SHAPES[shape]!({ rows: [""], columns: 119, full: { percent: 6, window: 131_072 }, ...line }).map((row) => row.trimEnd()))).at(-1)]).toEqual([shape, bones(under(`${shape}-ascii`)).at(-1)]);
+  const input = (rows: readonly string[]): unknown => agentOf("omp")!.input!([" Done: the tests pass.", "", ...rows].join("\n"));
+  for (const name of ["box-ascii", "claude-ascii"]) expect([name, input(under(name))]).toEqual([name, "empty"]);
+  fc.assert(fc.property(shape, fc.integer({ min: 46, max: 160 }), draft, fc.boolean(), fc.boolean(), (shape, columns, draft, docked, isPlain) => {
+    const drawn = SHAPES[shape]!({ rows: draft, columns, docked }).map((row) => row.trimEnd());
+    expect(input(isPlain ? plain(shape, drawn) : drawn)).toBe(draft.some((row) => row.trim()) ? "draft" : "empty");
+  }), { examples: [["box", 119, [], false, true], ["claude", 119, [], true, true], ["pi", 119, ["fix the cart"], false, true], ["field", 119, ["", "fix the cart"], false, false], ["rail", 119, ["", `${" ".repeat(10)}fix the cart`], false, false]] });
 });
