@@ -104,8 +104,8 @@ function heightOf(row: AnyRow, width: number): number {
   return Math.round((row.entry.type === "user" ? Math.min(lines, 12) + 1 : lines) * line);
 }
 /** All that a chat has to know of its PC. That one tells of every pane it has, and a chat is not drawn anew for the news of another one: this stays the same until something of it is another. */
-type OfPc = Pick<PcView, "connection" | "brief" | "cut" | "name" | "update">;
-export const useOfPc = ({ connection, brief, cut, name, update }: PcView): OfPc => useMemo(() => ({ connection, brief, cut, name, update }), [connection, brief, cut, name, update]);
+type OfPc = Pick<PcView, "connection" | "brief" | "cut" | "name" | "update" | "line">;
+export const useOfPc = ({ connection, brief, cut, name, update, line }: PcView): OfPc => useMemo(() => ({ connection, brief, cut, name, update, line }), [connection, brief, cut, name, update, line]);
 
 /** Says that the PC has something which is not here, once that has lasted, and for how long: else an agent would seem to stand still. It counts only while somebody can see it. */
 function Late({ reader }: { reader: ChatReader }) {
@@ -126,7 +126,7 @@ export const ChatBox = memo(function ChatBox({ ref, reader, pc, pane, sent, card
   const connected = pc.connection === "live", known = isOn(pc);
   // while the PC is gone the line below says so, and what it could not answer meanwhile is asked again once it is back
   const failed = useSyncExternalStore(reader.subscribe, reader.troubled) && connected, reads = useSyncExternalStore(reader.subscribe, reader.told), heard = useSyncExternalStore(reader.subscribe, reader.heard);
-  useLayoutEffect(() => { if (connected) reader.back(); }, [reader, connected]);
+  useLayoutEffect(() => { if (connected) reader.back(); }, [reader, connected, pc.line]);
   const [reading, setReading] = useState<"older" | "between" | null>(null);
   const scroller = useRef<HTMLDivElement>(null), content = useRef<HTMLDivElement>(null);
   // what the browser did to the place is only to be told from a finger before other rows come in

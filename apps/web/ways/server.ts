@@ -301,6 +301,8 @@ export class ScriptedPc {
   onAgentUpdate: ((agent: string) => void | Promise<void>) | null = null;
   /** Hung: nothing is answered or said, and nothing closes either. */
   hung = false;
+  /** One more each time that the line falls silent: what stands by then says nothing more and does not close, and what is opened after it is served. */
+  silences = 0;
   /** Its news does not begin yet, as over a slow line, and all else is answered. */
   silent = false;
   /** Its news comes over a request alone, as through a proxy that knows no WebSockets. */
@@ -1108,11 +1110,11 @@ export class ScriptedPc {
   /** What it tells, and what each PC `behind` it does. */
   events(query: URLSearchParams, all: ReadonlyMap<string, ScriptedPc>): Response {
     const behind = query.has("others") ? all : new Map<string, ScriptedPc>(), page = query.get("reader") ?? "";
-    const encoder = new TextEncoder(), ends: (() => void)[] = [], since = performance.now();
+    const encoder = new TextEncoder(), ends: (() => void)[] = [], since = performance.now(), { silences } = this;
     let end = (): void => {};
     return new Response(new ReadableStream<Uint8Array>({
       start: (stream) => {
-        const tell = (event: Event | Writing): void => stream.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+        const tell = (event: Event | Writing): void => { if (silences === this.silences) stream.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`)); };
         let leaves: (() => void)[] = [];
         const look = (panes: Look["panes"]): void => {
           for (const leave of leaves) leave();
@@ -1120,7 +1122,7 @@ export class ScriptedPc {
         };
         this.#pages.set(page, look);
         ends.push(() => { look([]); if (this.#pages.get(page) === look) this.#pages.delete(page); });
-        const pulse = setInterval(() => { if (!this.hung) stream.enqueue(encoder.encode(":\n\n")); }, 1_000);
+        const pulse = setInterval(() => { if (!this.hung && silences === this.silences) stream.enqueue(encoder.encode(":\n\n")); }, 1_000);
         end = () => { clearInterval(pulse); for (const leave of ends) leave(); };
         ends.push(this.#listen({ tell, end: () => { end(); stream.close(); } }));
         for (const [id, pc] of behind) if (pc !== this) {
