@@ -97,21 +97,21 @@ const PAIRS = 100, LOOKED_UP_MS = 1_000, PAINTED_MS = 50, HOLDS_MS = 10_000;
 const least = ({ columns, rows }: Grid): Grid => ({ columns: Math.max(4, columns), rows: Math.max(2, rows) });
 
 const PLACE = new RegExp(`${"\x1b"}\\[(\\d+);(\\d+)H`);
-/** Letters not every terminal gives the same cells: pictures, flags, and those that are newer than this program. */
-const MAYBE_TWO = /[\p{Extended_Pictographic}\p{RI}\p{Cn}]/gu;
+/** Letters not every terminal gives the same cells: pictures, flags, those that are newer than this program or have none here, and one with its marks, as in Hindi. */
+const MAYBE = /[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{RI}\p{Cn}\u0980\u0c80\u0d3a]|\P{M}\p{M}+/gu;
 /** How many cells they have; those for private use, as in the prompts of shells, one each. */
 const cells = (text: string): number => Bun.stringWidth(text.replace(/\p{Co}/gu, " "));
 /**
  * Whether an update paints every cell of a screen of this size, and none beside it: it may have been painted before the
- * size it has now. herdr says the place of what stands after a letter that may have two cells.
+ * size it has now. herdr says the place of what stands after a letter that may have other cells there than here.
  */
 function isWhole(update: string, { columns, rows }: Grid): boolean {
   /** For each row the first cell after those that are painted. */
   const next = new Map<number, number>(), parts = Buffer.from(update, "latin1").toString().split(PLACE);
   for (let at = 1; at < parts.length; at += 3) {
-    const row = Number(parts[at]), column = Number(parts[at + 1]), text = Bun.stripANSI(parts[at + 2]!), most = cells(text.replace(MAYBE_TWO, "  "));
+    const row = Number(parts[at]), column = Number(parts[at + 1]), text = Bun.stripANSI(parts[at + 2]!), most = cells(text.replace(MAYBE, (letters) => " ".repeat(Math.max(2, letters.length))));
     if (most === 0) continue;
-    if (row > rows || column + cells(text.replace(MAYBE_TWO, "")) > columns + 1) return false;
+    if (row > rows || column + cells(text.replace(MAYBE, "")) > columns + 1) return false;
     if (column <= (next.get(row) ?? 1)) next.set(row, column + most);
   }
   return Array.from({ length: rows }, (_, row) => next.get(row + 1) ?? 0).every((end) => end > columns);
