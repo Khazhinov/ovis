@@ -37,6 +37,21 @@ async function put(path: string, body: ReadableStream<Uint8Array> | null, access
   return size <= MOST_BYTES;
 }
 
+/** All of a file, for another machine; null for one that is too large. */
+export async function allOf(body: ReadableStream<Uint8Array> | null): Promise<Uint8Array | null> {
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for await (const part of body ?? []) {
+    size += part.byteLength;
+    if (size > MOST_BYTES) return null;
+    parts.push(part);
+  }
+  return Buffer.concat(parts);
+}
+
+/** What no shell reads anything into, and with its end, by which an agent knows a picture. */
+export const cleaned = (name: string): string => name.normalize("NFC").replace(/[^\p{L}\p{N}._-]+/gu, "_").replace(/^[._]+/, "").slice(-80) || "file";
+
 /**
  * Keeps a file that somebody attached and answers its path; null for one that is too large. It lies beside the work of
  * its pane, as agents ask before they read anywhere else, in a folder that Git passes over. OVIS_PASTE_DIR names
@@ -49,8 +64,7 @@ export async function keep(folder: string, name: string, body: ReadableStream<Ui
   await mkdir(into, { recursive: true });
   // not through a link: that is somebody's own folder
   if (!own && !(await lstat(into)).isSymbolicLink()) await writeFile(join(into, ".gitignore"), "*\n", { flag: "wx", mode: 0o600 }).catch(() => { /* there is one */ });
-  const clean = name.normalize("NFC").replace(/[^\p{L}\p{N}._-]+/gu, "_").replace(/^[._]+/, "").slice(-80) || "file";
-  const path = join(into, `${crypto.randomUUID().slice(0, 8)}-${clean}`);
+  const path = join(into, `${crypto.randomUUID().slice(0, 8)}-${cleaned(name)}`);
   return await put(path, body, access) ? path : null;
 }
 

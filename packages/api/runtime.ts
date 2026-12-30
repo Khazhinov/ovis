@@ -74,6 +74,8 @@ export interface Runtime {
   readonly elsewhere?: string;
   /** Runs a program on that machine, as its person, and answers how it ended and what it said, `cut` where that was too much. */
   readonly exec?: (argv: readonly string[]) => Promise<{ code: number | null; out: Buffer; cut: boolean }>;
+  /** Puts a file beside a pane on that machine, and answers its path there. */
+  readonly put?: (pane: string, name: string, file: Uint8Array, access?: AbortSignal) => Promise<string>;
   read(): Promise<Reading>;
   /** null for a pane without an agent. */
   state(pane: string): Promise<State | null>;

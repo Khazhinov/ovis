@@ -40,7 +40,7 @@ import { Terminals, type Wired } from "./terminals.ts";
 import { Turns } from "./turns.ts";
 import { Passed } from "./passed.ts";
 import { AgentUpdatesService, type DetectedAgent } from "./updates.ts";
-import { keep, Lent, Pieces } from "./upload.ts";
+import { allOf, cleaned, keep, Lent, Pieces } from "./upload.ts";
 import { baseOf, PULLED, standsAt } from "./worktrees.ts";
 import { asking, change as begin, conversations, installed, sweepFirsts, type Tells } from "./work.ts";
 import { FarWriting, type Source as Writes, telling, Writing } from "./writing.ts";
@@ -179,6 +179,8 @@ const isForeign = (request: Request): boolean => !["same-origin", "none", null].
 const BY_GIT = [["no_commits", /invalid reference: HEAD$/m], ["bad_branch", /is not a valid branch name/], ["dirty", /contains modified or untracked files|^dirty_worktree/]] as const;
 /** Of the document that an HTML file is drawn in. */
 const HOSTS = { "content-type": "text/html; charset=utf-8", "content-security-policy": PAGE_POLICY, [NO_CONNECTION[0]]: NO_CONNECTION[1], "cache-control": "no-cache", "x-content-type-options": "nosniff", "cross-origin-resource-policy": "same-origin" };
+/** A file for a pane, whole or in pieces. */
+const GIVEN = /^\/v1\/panes\/[^/]+\/(?:files|pieces)$/;
 /** What is read or written on this PC's own disk. */
 const DISK = /^\/v1\/(?:worktrees|files|load|limits|updates|panes\/[^/]+\/(?:files|pieces|changes|commands|model))$/;
 const COLLIES = /^\/v1\/collies(?:\/([^/]+)(\/gone)?)?$/;
@@ -207,6 +209,12 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
   collie?.follow(() => void list.news());
   const pieces = new Pieces(join(folder ?? join(tmpdir(), "ovis"), "next-pieces"));
   const asides = new Asides(chats), named = new Named(files.closed);
+  /** Keeps a file for `pane` on the machine it is on, and answers its path there; null for one that is too large. */
+  const keeps = async (pane: string, name: string, body: ReadableStream<Uint8Array> | null, access: AbortSignal): Promise<string | null> => {
+    if (!runtime.put) return await keep((await runtime.running(pane)).folder, name, body, access);
+    const file = await allOf(body);
+    return file && await runtime.put(pane, cleaned(name), file, access);
+  };
   const turns = new Turns(), terminals = new Terminals(runtime, turns, (pane) => host?.typed(pane), folder && join(folder, "next-sizes.json"));
   const firstsIn = folder && join(folder, "next-first");
   if (firstsIn) sweepFirsts(firstsIn);
@@ -681,7 +689,8 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
           return answer ?? refusal(revoked());
         } finally { done?.(); }
       }
-      if (runtime.elsewhere && DISK.test(pathname) && !(there && pathname === "/v1/files" && request.method === "GET")) return failure(404, "elsewhere", "The files of that machine are not on this PC");
+      const reachesThere = request.method === "GET" ? there && pathname === "/v1/files" : runtime.put && GIVEN.test(pathname);
+      if (runtime.elsewhere && DISK.test(pathname) && !reachesThere) return failure(404, "elsewhere", "The files of that machine are not on this PC");
       if (pathname === "/v1/layout") return use("POST") ?? whileMay(until, (access) => change(request, access, until));
       if (pathname === "/v1/stopped") return use("POST") ?? whileMay(until, (access) => again(request, access));
       if (pathname === "/v1/limits") return use("GET") ?? list.readLimits().then(() => new Response(null, { status: 204 }));
@@ -755,7 +764,7 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
       if (refused) return refused;
       if (what === "files") {
         return whileMay(until, async (access) => {
-          const path = await runtime.running(pane).then(({ folder }) => keep(folder, searchParams.get("name") ?? "", request.body, access)).catch(() => undefined);
+          const path = await keeps(pane, searchParams.get("name") ?? "", request.body, access).catch(() => undefined);
           return path ? Response.json({ path } satisfies Uploaded)
             : path === null ? failure(413, "too_large", "A file may have 32 MB") : access.aborted ? refusal(revoked()) : failure(500, "failed", "The file could not be kept");
         });
@@ -770,7 +779,7 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
           const piece = typeof turn === "number" || !searchParams.has("at") ? null : new Uint8Array(await request.arrayBuffer());
           if (at + (piece?.byteLength ?? 0) > size) return wrong();
           if (piece && access.aborted) return refusal(revoked());
-          const there = await (piece ? pieces.add(of, sum, size, at, piece, async (whole) => what === "pieces" ? keep((await runtime.running(pane)).folder, name, whole, access) : lent!.keep(name, whole, of, access), access) : pieces.there(of, sum, size));
+          const there = await (piece ? pieces.add(of, sum, size, at, piece, async (whole) => what === "pieces" ? keeps(pane, name, whole, access) : lent!.keep(name, whole, of, access), access) : pieces.there(of, sum, size));
           if (there !== null) return Response.json((typeof there === "number" ? { there, ...waits } : { there: size, path: there }) satisfies Piece);
         } catch { /* as where it is not kept */ } finally { if (typeof turn === "function") turn(); }
         return access.aborted ? refusal(revoked()) : failure(500, "failed", "The file could not be kept"); });

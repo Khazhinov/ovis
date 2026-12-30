@@ -187,6 +187,8 @@ async function hiddenIn(shell: number | null | undefined): Promise<{ folder?: st
 }
 
 const Ran = z.object({ code: z.nullish(z.number()), stdout: z.string(), timed_out: z.boolean(), truncated: z.boolean() });
+/** So much of a file herdr-core takes at once. */
+const PUT_BYTES = 8 * 1024 * 1024;
 
 /** herdr-core, over its socket. `env`: what a shell started here gets over the core's own environment, which is that of whoever started it. `machine`: another one, which this core reaches, is shown in place of this PC. `heard`: when a holder died last, by whoever listens all the while: a terminal that is kept has a shell again soon after, and says nothing of it. `sizes`: the file that keeps the size of those nobody looks at. */
 export function core(socket: string, env: () => Promise<Record<string, string>> = async () => ({}), machine: Machine | null = null, heard = (): number => 0, sizes: string | null = null): Runtime {
@@ -219,15 +221,23 @@ export function core(socket: string, env: () => Promise<Record<string, string>> 
   };
   const single = async (terminal: string) => Single.parse(await ask("terminal.get", { terminal }));
   const attached = async (pane: string, write?: Parameters<typeof attach>[2]) => attach(socket, { ...await single(pane), address: placeOf(pane) }, write);
+  const exec: NonNullable<Runtime["exec"]> = async (argv) => {
+    const { code = null, stdout, timed_out, truncated } = Ran.parse(await ask("machine.exec", { argv, env: { LC_ALL: "C" }, timeout: EXEC_SECONDS }));
+    if (timed_out) throw new Refusal("machine.exec: that machine took too long", "timeout");
+    return { code, out: Buffer.from(stdout, "base64"), cut: truncated };
+  };
+  const put: NonNullable<Runtime["put"]> = async (terminal, name, file, access) => {
+    const parts: string[] = [];
+    for (let at = 0; at === 0 || at < file.length; at += PUT_BYTES) {
+      const data = Buffer.from(file.subarray(at, at + PUT_BYTES)).toString("base64");
+      parts.push(z.object({ path: z.string() }).parse(await ask("terminal.put", { terminal, name, data }, access)).path);
+    }
+    const [path = "", ...more] = parts;
+    if (more.length > 0 && (await exec(["/bin/sh", "-c", 'cat "$@" >> "$0" && rm "$@"', path, ...more])).code !== 0) throw new Error(`${path} could not be put together there`);
+    return path;
+  };
   return {
-    kind: "herdr-core", tellsBackground: true, ...machine && {
-      elsewhere: machine.name,
-      exec: async (argv: readonly string[]) => {
-        const { code = null, stdout, timed_out, truncated } = Ran.parse(await ask("machine.exec", { argv, env: { LC_ALL: "C" }, timeout: EXEC_SECONDS }));
-        if (timed_out) throw new Refusal("machine.exec: that machine took too long", "timeout");
-        return { code, out: Buffer.from(stdout, "base64"), cut: truncated };
-      },
-    },
+    kind: "herdr-core", tellsBackground: true, ...machine && { elsewhere: machine.name, exec, put },
     async read() {
       const [{ workspaces, tabs, panes, marks }, said] = await Promise.all([look(), ask("server.status")]);
       const status = Server.parse(said), lost = machine ? 0 : await lostAt(status.holders.map(({ instance }) => instance).join());
