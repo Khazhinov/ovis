@@ -172,13 +172,14 @@ function lineOn(lines: readonly string[]): { top: number; from: number; to: numb
 const EDGES = /^(?:│(.*)│|▐(.*?)▌?|(?:╰─|[❯▎])(.*?)(?:─╯)?)$/;
 /**
  * The rows of its line without what is omp's own there: a hint at the right, and what it proposes to say next, or how a word may
- * go on, in the faint colour of the `π` the status starts with. null where the line is not on the screen.
+ * go on, in the faint colour of the `π` the status starts with, and a cursor that it draws itself, in the terminal's own colour. null
+ * where the line is not on the screen.
  */
 function rowsOn(screen: Screen): string[] | null {
   // a box that closes with a key has the keys
   const box = boxOn(linesOf(screen));
   if (box && (/^(?:Ask|Allow tool|Custom answer)\b/.test(box.title) || /⎋|\bEsc\b|\u{f12b7}/iu.test(box.parts.at(-1)!.at(-1) ?? ""))) return null;
-  const rows = screen.trimEnd().split(/\r?\n/).map((row) => cells(row).filter(({ dim }) => !dim));
+  const rows = screen.trimEnd().split(/\r?\n/).map((row) => cells(row).filter(({ char, dim, color }) => !dim && (char !== "▏" || color)));
   const words = (row: readonly Cell[]) => row.map(({ char }) => char).join("").trimEnd(), at = lineOn(rows.map(words));
   if (!at) return null;
   const isUnder = at.to === rows.length, from = isUnder ? at.top + 1 : at.from, faint = rows.at(isUnder ? at.top : -1)?.find(({ char }) => !/[╭─ ]/.test(char));
