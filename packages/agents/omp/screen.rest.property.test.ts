@@ -1,21 +1,48 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { fc } from "../../protocol/property.test-helpers.ts";
+import { leftOf } from "../../wire/context.ts";
+import type { Runs } from "../../wire/v1.ts";
 import { agentOf } from "../index.ts";
 
 const unsaid = (terminal: string): string | null => agentOf("omp")!.unsaid?.(terminal) ?? null, recorded = (name: string): string => Bun.stripANSI(readFileSync(new URL(`recordings/${name}`, import.meta.url), "utf8")).split("\n").map((row) => row.trimEnd()).join("\n").trimEnd();
 /** Words in rows of so many columns. */
 const rows = (words: string, columns: number): string[] => words.split(" ").reduce<string[]>((all, word) => all.length > 0 && Bun.stringWidth(`${all.at(-1)} ${word}`) <= columns ? all.with(-1, `${all.at(-1)} ${word}`) : [...all, word], []);
 
-/** What stands in its line, a row each. `hint`: how its colour for hints is told a terminal. `docked`: the right end of the status stands on the rule over the line. */
-interface Line { rows: readonly string[]; columns: number; hint?: string; docked?: boolean }
-const status = ({ hint, docked }: Line): string => ` ${hint === undefined ? "π" : `${hint}π\x1b[0m`} · ⬢ stub · 📁 ~/proj${docked ? "" : " · ◫ 5.8%/131K"}`, rule = ({ columns }: Line): string => "─".repeat(columns);
-const top = (line: Line): string => line.docked ? `${"─".repeat(line.columns - 18)} ◫ 5.8%/131K ⟲ ─` : rule(line), gutter = ({ rows: [first = "", ...more] }: Line, sign: string): string[] => [`${sign} ${first}`, ...more.map((row) => `${" ".repeat(sign.length + 1)}${row}`)];
-const band = ({ columns, hint }: Line, before: string, after: string): string => `${before}${hint === undefined ? "π" : `${hint}π\x1b[0m`} > ⬢ stub > 📁 ~/proj ▶──10%`.padEnd(columns - 1, "─") + after;
+/**
+ * What stands in its line, a row each. `hint`: how its colour for hints is told a terminal. `docked`: the right end of the status stands on the rule over the line.
+ * `full`: how full the conversation is, by what the status draws at its place. `whose`: a helper that somebody looks at. `name`: that of the conversation.
+ */
+interface Line { rows: readonly string[]; columns: number; hint?: string; docked?: boolean; full?: Full; whose?: string; name?: string }
+/** Of a window of so many tokens; no percent is known of a conversation yet that omp has just opened. */
+interface Full { percent: number | null; window: number; compacted?: number }
+const FULL: Full = { percent: 5.8, window: 131_072 };
+const trimmed = (number: number): string => number.toFixed(1).replace(/\.0$/, ""), short = (tokens: number): string => tokens < 1_000 ? `${tokens}` : tokens < 10_000 ? `${trimmed(tokens / 1_000)}K` : tokens < 1_000_000 ? `${Math.round(tokens / 1_000)}K` : `${tokens < 10_000_000 ? trimmed(tokens / 1_000_000) : Math.round(tokens / 1_000_000)}M`;
+const chip = ({ full: { percent, window } = FULL }: Line): string => `◫ ${window === 0 ? "1.5K/?" : percent === null ? short(window) : `${percent.toFixed(1)}%/${short(window)}`} ⟲`;
+/** Its gauge in so many cells, as `gauge` in omp's `ui/styles/status/top.ts` draws it, with the marks of where it will be shortened. Without the room it has no numbers. */
+function gauge({ percent, window, compacted }: Full, width: number): string {
+  const over = percent !== null && percent > 100, used = percent === null ? "" : `${percent > 0 && percent < 1 ? percent.toFixed(1) : Math.round(percent)}%`, size = `${short(window)}${compacted ? ` ×${compacted}` : ""}`;
+  if (window === 0 || width < (used ? used.length + 2 : 0) + size.length + 2) return "─".repeat(width);
+  const end = width - size.length - (over ? used.length + 1 : 1), cell = (percent: number): number => Math.min(end - 1, Math.max(0, Math.round(percent / 100 * end))), cells = Array.from({ length: width }, () => "─");
+  const marks = width < 8 ? [] : [[cell(74), "╎"], [cell(85), "┃"]] as const, last = end - used.length - 1, first = Math.min(last, Math.max(1, Math.min(end, Math.round(Math.min(100, percent ?? 0) / 100 * end))));
+  for (const [at, sign] of marks) cells[at] = sign;
+  cells.splice(end, size.length, ...size.split(""));
+  const free = (at: number): boolean => at >= 1 && at <= last && !marks.some(([mark]) => mark >= at && mark < at + used.length);
+  const at = over ? width - used.length : Array.from({ length: Math.max(0, last) + 1 }, (_, far) => [first - far, first + far]).flat().find(free);
+  if (used && at !== undefined) cells.splice(at, used.length, ...used.split(""));
+  return cells.join("");
+}
+const own = ({ hint, whose }: Line): string => whose !== undefined ? `👻 ${whose}` : hint === undefined ? "π" : `${hint}π\x1b[0m`;
+const status = (line: Line): string => ` ${own(line)} · ⬢ stub · 📁 ~/proj${line.docked ? "" : ` · ${chip(line)}`}`, rule = ({ columns }: Line): string => "─".repeat(columns);
+const top = (line: Line): string => line.docked ? `${"─".repeat(line.columns - Bun.stringWidth(chip(line)) - 4)} ${chip(line)} ─` : rule(line), gutter = ({ rows: [first = "", ...more] }: Line, sign: string): string[] => [`${sign} ${first}`, ...more.map((row) => `${" ".repeat(sign.length + 1)}${row}`)];
+const band = (line: Line, before: string, after: string): string => {
+  const left = `${before}${own(line)} > ⬢ stub > 📁 ~/proj ▶`, right = `${line.name === undefined ? "" : `◀ 📁 ${line.name} `}${after}`;
+  return left + gauge(line.full ?? FULL, Math.max(1, line.columns - Bun.stringWidth(left + right))) + right;
+};
 /** The shapes of its line, by its setting `composer.shape`, as omp 18.13.2 and 19.4.5 draw them. */
 const SHAPES: Readonly<Record<string, (line: Line) => string[]>> = {
-  band: (line) => [band(line, " ", "─"), ...gutter(line, "╰─")],
-  box: (line) => [band(line, "╭── ", "╮"), ...line.rows.slice(0, -1).map((row) => `│  ${row}${" ".repeat(line.columns)}│`), `╰─ ${line.rows.at(-1) ?? ""}${" ".repeat(line.columns)}─╯`],
+  band: (line) => [band(line, " ", ""), ...gutter(line, "╰─")],
+  box: (line) => [band(line, "╭── ", "──╮"), ...line.rows.slice(0, -1).map((row) => `│  ${row}${" ".repeat(line.columns)}│`), `╰─ ${line.rows.at(-1) ?? ""}${" ".repeat(line.columns)}─╯`],
   claude: (line) => [top(line), ...gutter(line, "❯"), rule(line), status(line)],
   pi: (line) => [rule(line), ...(line.rows.length > 0 ? line.rows : [""]).map((row) => ` ${row}`), rule(line), status({ ...line, docked: false })],
   borderless: (line) => [...gutter(line, "❯"), status({ ...line, docked: false })],
@@ -87,4 +114,32 @@ test("what omp proposes to say next is told whole, and nothing that somebody typ
     }[how];
     expect(suggestion([" Done: the tests pass.", "", ...SHAPES[shape]!({ rows: line, columns, hint, docked })].join("\n"))).toBe(how === "proposed" ? text : null);
   }), { examples: [["band", "open the PR", "38;2;141;148;163", "38;2;229;229;231", 119, "proposed", "", false], ["claude", "open the PR", "38;5;242", "38;5;254", 119, "typed", "", false], ["pi", "| continue", "38;2;95;102;115", "38;2;229;229;231", 119, "proposed", "", false]] });
+});
+
+const full: fc.Arbitrary<Full> = fc.record({
+  percent: fc.option(fc.oneof(fc.double({ min: 0, max: 100, noNaN: true }), fc.constantFrom(0, 0.02, 0.96, 99.6, 100.4, 120)), { freq: 8 }),
+  window: fc.constantFrom(0, 8_192, 128_000, 131_072, 200_000, 272_000, 1_000_000, 1_048_576, 2_000_000), compacted: fc.constantFrom(0, 0, 2, 12),
+}, { requiredKeys: ["percent", "window"] });
+/** What says the same of another conversation, or of nothing: in an answer, and in what somebody writes. */
+const other = fc.constantFrom("The bar says ◫ 48.1%/1M ⟲", "π > ◒ stub ▶────48%──╎──┃──1M─", "is 10%-5 of 200K right?", "done"), name = fc.constantFrom("Shop work", "Is 10%-5 of 200K right?", "장바구니 50%/1M");
+
+test("how full an omp is, its chat says as its status does, in each shape of its line and every width, and nothing where that says nothing or is a helper's (#4794)", () => {
+  // the gauge is drawn here as omp draws it
+  for (const [name, percent, window, width] of [["18.14.0-draft.ansi", 5.6, 128_000, 10], ["19.4.5-approval-long.ansi", 0.02, 128_000, 12], ["19.1.0-form-note.txt", 5.6, 131_072, 29], ["19.4.5-queued.ansi", 20.6, 200_000, 152]] as const) expect([name, recorded(name).split("▶").at(-1)!.split("\n")[0]]).toEqual([name, gauge({ percent, window }, width)]);
+  const model = { id: "stub/stub-large", name: "stub-large" }, runs = (screen: string, known: Runs | null): Runs => agentOf("omp")!.runs?.(screen, known) ?? known ?? {};
+  fc.assert(fc.property(shape, full, fc.integer({ min: 46, max: 180 }), fc.boolean(), fc.option(name, { nil: undefined }), fc.array(other, { maxLength: 18 }), other, fc.constantFrom(undefined, undefined, undefined, "Kim"), fc.boolean(), (shape, full, columns, docked, name, draft, above, whose, isWhole) => {
+    const line = { rows: draft, columns, docked, full, ...name !== undefined && { name }, ...whose !== undefined && { whose } }, known = isWhole ? { model, effort: "high" } : null;
+    const { context = null, ...rest } = runs([` ${above}`, "", ...SHAPES[shape]!(line).map((row) => row.trimEnd())].join("\n"), known);
+    expect<unknown>(rest).toEqual(known ?? {});
+    // in a narrow pane, or beside a long name, the gauge has no room for its numbers
+    const isTold = whose === undefined && full.percent !== null && full.window > 0 && /\d%/.test(SHAPES[shape]!({ ...line, rows: [], ...name !== undefined && { name: "x".repeat(Bun.stringWidth(name)) } }).join("\n"));
+    const isSame = context !== null && Math.abs(leftOf(context) - Math.max(0, 100 - (full.percent ?? 0))) <= 1 && Math.abs(context.window / full.window - 1) < 0.05;
+    expect([context, isSame]).toEqual([isTold ? context : null, isTold]);
+  }), { examples: [["band", FULL, 119, false, undefined, [], "done", undefined, true], ["claude", FULL, 119, true, undefined, [], "done", undefined, true], ["box", { percent: 120, window: 200_000, compacted: 2 }, 119, false, "Shop work", [], "done", undefined, false]] });
+  // what it does not say any more is not what it was
+  expect(runs(SHAPES["band"]!({ rows: [], columns: 119, full: { ...FULL, percent: null } }).join("\n"), null)).toEqual({ context: null });
+  // the real ones, in every shape
+  const real = (name: string): unknown => runs(readFileSync(new URL(name, import.meta.url), "utf8"), null).context, of = (percent: number, window: number): object => ({ used: Math.round(percent * window / 100), window });
+  for (const [name, percent] of [...["claude", "pi", "borderless", "rule", "field", "rail"].map((shape) => [shape, 5.8] as const), ...["box", "box-narrow", "box-minimal", "band-minimal"].map((shape) => [shape, 6] as const)]) expect([name, real(`../../../apps/host/fixtures/omp-approval-18.13.2-shape-${name}.txt`)]).toEqual([name, of(percent, 131_000)]);
+  expect(["18.14.0-start.ansi", "18.8.7-context.ansi", "19.4.5-queued.ansi", "19.4.5-commands-drawn.txt"].map((name) => real(`recordings/${name}`))).toEqual([of(8, 100_000), of(1, 1_000_000), of(21, 200_000), of(1, 100_000)]);
 });

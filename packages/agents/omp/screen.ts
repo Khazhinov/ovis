@@ -1,4 +1,6 @@
+import type { Runs } from "../../wire/v1.ts";
 import type { Asked, Choice, Press, Screen } from "../agent.ts";
+import { fullOf } from "../pi/models.ts";
 import { asProse, type Cell, cells, joined, linesOf, paragraphs, SENDS, showsText, unwrapped } from "../screen.ts";
 import { answersIn, type Box, boxOn, POINTER, type Row } from "./box.ts";
 
@@ -176,6 +178,19 @@ export function input(screen: Screen): "empty" | "draft" | null {
   const faint = tail.at(isUnder ? at.from - 1 : -1)!.find(({ char }) => !/[╭─ ]/.test(char));
   const own = tail.slice(at.from, at.to).map((row) => words(faint?.char === "π" && faint.color ? row.filter(({ color }) => color !== faint.color) : row).replace(/^(?:╰─|[❯▎▐])|─╯$/g, ""));
   return own.join("").replace(/^ {10,}\S.*$/, "").trim() ? "draft" : "empty";
+}
+
+/** How full the conversation is, says its status in a word of its own: `▶──6%───╎──┃──131K─` with the marks of where it will be shortened, `▶──131K─120%` once it is more than that, or `5.8%/131K`. */
+const FULL = [/(?:^| )[^ \p{L}\p{N}/~]+(?<used>[\d.]+)%[^ \p{L}\p{N}/]+(?<window>[\d.]+[KMB]?)[^ \p{L}\p{N}/]*(?: |$)/u, /(?:^| )[^ \p{L}\p{N}/~]+(?<window>[\d.]+[KMB]?)[^ \p{L}\p{N}/]+(?<used>\d+)%[^ \p{L}\p{N}/]*(?: |$)/u, /(?:^| )(?<used>\d+\.\d)%\/(?<window>[\d.]+[KMB]?)(?: |$)/];
+/** While somebody looks at a helper its own stands there, and a ghost in the place of the `π`. */
+const HELPER = /^[^\p{L}\p{N}]*(?:👻|\u{f02a0}|@) /u;
+export function runs(screen: Screen, recorded: Runs | null): Runs {
+  // a long draft or a list to choose from may stand under the status
+  const lines = linesOf(screen.trimEnd()).slice(-40), at = lineOn(lines);
+  const status = !at ? [] : [...at.to === lines.length || at.top < at.from ? [lines[at.top]] : [], ...at.to < lines.length ? [lines.at(-1)] : []];
+  // how often it was shortened already stands behind the window
+  const words = status.map((line = "") => line.replace(/ ×\d+/, "")), found = words.some((line) => HELPER.test(line)) ? undefined : FULL.flatMap((full) => words.map((line) => full.exec(line)?.groups)).find(Boolean);
+  return { ...recorded, context: fullOf(found?.["used"], found?.["window"]) };
 }
 
 /** Its head ends with its number. */
