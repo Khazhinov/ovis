@@ -21,6 +21,8 @@ export const codex: Agent = {
   signIn: ["codex", "login"],
   question, press, input, asides, unsaid, since, said, isUp, isBeside, leaves, written, typed, compacts: says(/^[•◦] Compacting context \(.* • esc to interrupt\)/), turn: turnOn(WORKS, /^(?:■ Conversation|• Model) interrupted /, covers), steady: steadyOn(WORKS),
   runs: (screen, recorded) => ({ ...runs(screen, recorded), recap: recap(screen) }), models, shell: " ", commands, limits, aside, records, tells, staysAtWork: true,
+  // measured with 0.179.0: a key takes 3.4 ms, and an Enter within 120 ms of the last is a line break
+  asKeys: { each: 10, after: 150 },
   queueKey: "tab", waiting, clears: (words) => /^\/(?:new|clear)(?:\s|$)/.test(words),
   // "<name> | <folder>", or the folder alone; and in turns "[ ! ] Action Required" and "[ . ] Action Required"
   topic(title) {

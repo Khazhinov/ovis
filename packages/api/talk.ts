@@ -520,7 +520,7 @@ export class Talk {
         const typed = typedIn(now);
         return holds(typed, words, paths) || proposes(now.screen, typed, words);
       };
-      const wait = held === undefined ? PASTE_MS : agent?.entersAfter;
+      const wait = held === undefined ? PASTE_MS : agent?.entersAfter, keys = process.platform === "win32" && !this.runtime.elsewhere ? agent?.asKeys : undefined;
       if (wait) await Bun.sleep(wait);
       const ready = (now: Look | null): boolean => now !== null && now.agent === agent && !now.question && !now.early && stands(now);
       // A retry would paste twice where the program cannot tell us that its line still holds the first paste.
@@ -529,7 +529,13 @@ export class Talk {
           (!into || !await hasLeft(words)) && (now !== null && (stands(now) || (now.state.mark === state.mark && !more(shown(now.screen, words), old))));
         return { result: "unclear", place, ...restore && { noEnter: true } };
       };
-      const pasted = await this.#see(pane, ready, 1);
+      // words that come one by one are all there once nothing was added to them for a while
+      let last = "", since = 0;
+      const pasted = await this.#see(pane, (now, from) => {
+        const text = keys && now ? typedIn(now) : "";
+        if (text !== last) [last, since] = [text, from];
+        return ready(now) && (!keys || from - since >= keys.after);
+      }, 1, TAKEN_MS + (keys?.each ?? 0) * words.length);
       if (!pasted.seen) return await stopped(pasted.look);
       // Its record has the words as they were written, without what made words of a "!".
       // An identical paste may push the first one off screen and a quick turn may leave the mark unchanged.
