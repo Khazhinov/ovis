@@ -54,7 +54,7 @@ function activity(line: Json): Told[] {
     // what a graph runs are helpers too, and counted as these: it counts itself only between two of them
     const children = number(waitingOn?.children), graphs = number((waitingOn?.childSources as Json[] | undefined)?.find(({ source }) => source === "omo-dag")?.["activeCount"]);
     const count = jobs.reduce((sum, job) => sum + (/^(?:terminal-monitors|terminal-background-sessions|senpi-codemode)$/.test(job?.["source"]) ? number(job["activeCount"]) : 0), Math.max(children - graphs, Math.min(graphs, 1)));
-    return [{ type: "activity", source: state === "waiting_human" ? "waiting" : "lifecycle", working: data.runActive === true || state === "running", failed: state === "failed", at: Date.parse(since) || at, count }];
+    return [{ type: "activity", by: data.sessionId, source: state === "waiting_human" ? "waiting" : "lifecycle", working: data.runActive === true || state === "running", failed: state === "failed", at: Date.parse(since) || at, count }];
   }
   if (type === "custom_message" && WAKES.has(customType)) return [{ type: "activity", working: true, at, wake: true }];
   if (type !== "message") return [];

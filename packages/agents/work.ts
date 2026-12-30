@@ -44,6 +44,9 @@ export class Work {
   readonly titles = new Map<string, string>();
   /** What it runs, as each kind of that was told last. */
   runs: Runs | undefined;
+  /** The conversation it is of, where the record says that, and whether that has told all that goes on. */
+  #own: string | undefined;
+  #hasList = false;
   /** Who else works for it, as they stood when it was last asked for. Each says itself when it goes on, so none stands in what this record tells. */
   workers: readonly Worker[] = [];
   /** Not all that they wrote could be read just now, so that nobody can say that none is at work. */
@@ -85,6 +88,7 @@ export class Work {
     this.#clock(item);
     if (item.type === "user" && !item.during) { this.#prompt = item.at; this.#promptText = item.text; this.#replyFailed = false; }
     if (item.type === "activity") {
+      if (this.#isOthers(item.by)) return;
       if (item.source === "checkpoint") { if (this.#promptText !== "/compact") return; this.#promptText = ""; }
       // A reply can precede an automatic retry by minutes. Once the program reports its own
       // lifecycle, only that report can end the run, with the outcome of the last attempt.
@@ -115,6 +119,7 @@ export class Work {
     else if (item.type === "began") { if (!item.by || this.#calls.get(item.by.call)?.name === item.by.name) for (const { id, title, ...kind } of item.tasks) this.#began(id, title, item.at, kind); }
     else if (item.type === "tasks") this.#stand(item.tasks);
     else if (item.type === "ended") for (const id of item.background === null ? [...this.#tasks.keys()] : [item.background]) this.#ended(id, item);
+    else if (item.type === "own") this.#own = item.id;
     else if (item.type === "listed") this.#listed(item);
     else if (item.type === "goal") this.goal = typeof item.goal !== "string" ? item.goal ?? undefined : this.goal && { ...this.goal, state: item.goal };
     else if (item.type === "runs") this.runs = { ...this.runs, ...item.runs };
@@ -215,8 +220,14 @@ export class Work {
     if (over.length > ENDED) this.#tasks.delete(over.reduce((first, other) => (other.ended ?? 0) < (first.ended ?? 0) ? other : first).id);
   }
 
-  #listed({ at, whole, tasks }: Extract<Told, { type: "listed" }>): void {
-    for (const [id, { list }] of [...this.#tasks]) if (list && whole.includes(list.of) && !tasks.some((one) => one.id === id && one.began === list.began)) this.#ended(id, { type: "ended", background: id, at, how: "unknown" });
+  /** What goes on in the conversation that this was copied from, and behind it, is none of this one's. */
+  #isOthers(by: string | undefined): boolean { return by !== undefined && this.#own !== undefined && by !== this.#own; }
+
+  #listed({ by, at, whole, tasks }: Extract<Told, { type: "listed" }>): void {
+    if (this.#isOthers(by)) return;
+    // what was only said to have begun before its first list, and is not in that, is of another one, or of a program before this
+    for (const [id, { list }] of [...this.#tasks]) if ((list ? whole.includes(list.of) : !this.#hasList) && !tasks.some((one) => one.id === id && one.began === (list ?? one).began)) this.#ended(id, { type: "ended", background: id, at, how: "unknown" });
+    this.#hasList = true;
     for (const { of, id, title, began, kind } of tasks.toSorted((a, b) => (a.began ?? 0) - (b.began ?? 0))) {
       const known = this.#tasks.get(id), last = known?.list && known.list.began !== began ? `${id} ${known.list.began}` : null;
       // the next program may call something else by the same name
@@ -226,7 +237,8 @@ export class Work {
         for (const task of all) this.#tasks.set(task === known ? last : task.id, task === known ? { ...task, id: last } : task);
       }
       if (!known || last) this.titles.delete(id);
-      if (last || known?.state !== "runs") this.#began(id, title, began ?? at, { kind });
+      // a helper that had ended goes on anew, and its list has when it was made
+      if (last || known?.state !== "runs") this.#began(id, title, known && !last && kind === "helper" ? at : began ?? at, { kind });
       Object.assign(this.#tasks.get(id)!, { title: this.#about(id, title), list: { of, began } });
       if (at !== null) this.lives(id, at);
     }
