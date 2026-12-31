@@ -11,19 +11,23 @@ export function useHostMods(enabled: boolean) {
   const [data, setData] = useState(empty);
   useEffect(() => {
     if (!enabled) { setData(empty); return; }
-    let busy = false;
+    const busy = new Set<string>();
     const controller = new AbortController();
-    const refresh = async () => {
-      if (document.hidden || busy) return;
-      busy = true;
+    const refresh = async (part: "groups" | "limits") => {
+      if (document.hidden || busy.has(part)) return;
+      busy.add(part);
+      let next = empty;
       try {
-        const response = await apiFetch("/api/herdr-ui?mods=1", { cache: "no-store", signal: controller.signal });
-        const next = response.ok ? await response.json() : null;
-        if (!controller.signal.aborted) setData(Array.isArray(next?.groups) && Array.isArray(next?.limits) ? next : empty);
-      } catch { if (!controller.signal.aborted) setData(empty); }
-      finally { busy = false; }
+        const response = await apiFetch("/api/herdr-ui?mods=" + part, { cache: "no-store", signal: controller.signal });
+        const data = response.ok ? await response.json() : null;
+        if (Array.isArray(data?.groups) && Array.isArray(data?.limits)) next = data;
+      } catch { /* A missing mod only affects its own section. */ }
+      busy.delete(part);
+      if (!controller.signal.aborted) setData((previous) => part === "groups"
+        ? { ...previous, groups: next.groups }
+        : { ...previous, limits: next.limits, left: next.left });
     };
-    const update = () => { void refresh(); };
+    const update = () => { void refresh("groups"); void refresh("limits"); };
     update();
     const timer = setInterval(update, 10000);
     document.addEventListener("visibilitychange", update);

@@ -146,3 +146,24 @@ test("refuses ticks with typed text for a card whose own steps cannot take both"
     { responder: "pi-ask-question", menuLabels: ["A", "B", "Other"], selectedIndex: 0, checkedOptionIndices: [], customMenuIndex: 2, rejectWithEscapeIndex: null });
   expect(() => answerKeys(publicPrompt(parsed), { option_indices: [0], custom_text: "C" })).toThrow("This prompt does not take ticks and typed text together.");
 });
+
+test("Russian questions with a wrapped hint and current Neon and Opus status rows", () => {
+  const multiple = readFileSync(new URL("../fixtures/agy-1.5.6-ask-multi.txt", import.meta.url), "utf8");
+  for (const multi of [false, true]) {
+    const question = (multi ? multiple : screen).trimEnd().split("\n").slice(0, -1).join("\n")
+      .replace(/Question 1\/1: .*/, "Question 1/1: Что обновляем?")
+      .replace(/\(Recommended\) .*/, "(Recommended) Сервер")
+      .replace(/  2\. .*/, multi ? "  2. [ ] Клиент" : "  2. Клиент");
+    for (const model of ["auto · Gemini Neon · high", "auto · Gemini Neon · high · 1 task(s) · /tasks", "Claude Opus 5.5 · high", "auto · Claude Opus 5.5 · high"]) {
+      for (const wrap of [false, true]) {
+        const text = (wrap ? question.replace(" · enter", " ·\n  enter") : question) + "\nesc to cancel    " + model + "\n";
+        const card = parseInteractivePrompt("agy", text)!;
+        expect(card.question).toBe("Что обновляем?");
+        expect(card.options[1]?.label).toBe("Клиент");
+        const keys = answerKeys(card, multi ? { option_indices: [0, 1] } : { option_index: 1 });
+        expect(keys).toEqual((multi ? ["space", "down", "space", "enter"] : ["down", "enter"]).map((key) => ({ keys: [key] })));
+        expect(parseInteractivePrompt("agy", text + "user@host:~$ echo pending\n")).toBeNull();
+      }
+    }
+  }
+});

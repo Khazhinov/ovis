@@ -22,8 +22,9 @@ export function localRoutes(route: RouteRequest): RouteAnswer | Promise<RouteAns
   const { clientSnapshot, passiveSnapshot } = ctx.services.core;
   if (pathname === "/api/herdr-ui") {
     if (request.method !== "GET") return badRequest("method_not_allowed", "use GET");
-    if (route.url.searchParams.get("mods") === "1" && !route.readOnly && !bridgeAuthorized && options.profile !== "machine") {
-      return herdrMods().then((data) => jsonResponse(data, 200, { "cache-control": "no-store" }));
+    const mods = route.url.searchParams.get("mods");
+    if ((mods === "1" || mods === "groups" || mods === "limits") && !route.readOnly && !bridgeAuthorized && options.profile !== "machine") {
+      return herdrMods(mods).then((data) => jsonResponse(data, 200, { "cache-control": "no-store" }));
     }
     return jsonResponse(readHerdrUi(options.herdrConfigPath), 200, { "cache-control": "no-store" });
   }

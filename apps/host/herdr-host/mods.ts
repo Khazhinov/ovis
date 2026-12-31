@@ -43,7 +43,7 @@ async function readLimits(home: string): Promise<Pick<HerdrMods, "limits" | "lef
   const source = await config(join(home, "mods/agent-limits/source.json"));
   // Never execute commands from a mod file or a request. Only run the operator's configured collector.
   if ((source?.on ?? "") !== (process.env["OVIS_HERDR_MACHINE"] ?? "") || !Array.isArray(source.argv) || !source.argv.includes(script)) return { limits: [], left: false };
-  const { stdout } = await promisify(execFile)("python3", ["-B", script], { timeout: 6000, maxBuffer: 262144 });
+  const { stdout } = await promisify(execFile)("python3", ["-B", script], { timeout: 30000, maxBuffer: 262144 });
   const data = JSON.parse(stdout);
   const limits: LimitRow[] = [];
   for (const a of records(data?.agents)) {
@@ -64,14 +64,19 @@ async function readLimits(home: string): Promise<Pick<HerdrMods, "limits" | "lef
   return { limits, left: data?.show === "left" };
 }
 
-let cached: { until: number; result: Promise<HerdrMods> } | undefined;
-export async function herdrMods(): Promise<HerdrMods> {
+const empty: HerdrMods = { groups: [], limits: [], left: false };
+let cached: { until: number; result: ReturnType<typeof readLimits> } | undefined;
+
+export async function herdrMods(part: "groups" | "limits" | "1"): Promise<HerdrMods> {
   const home = process.env["OVIS_HERDR_APP_HOME"];
-  if (!home || !isAbsolute(home)) return { groups: [], limits: [], left: false };
+  if (!home || !isAbsolute(home)) return empty;
+  if (part === "groups") return { ...empty, groups: await readGroups(home).catch(() => []) };
   if (!cached || Date.now() >= cached.until) {
-    const result = Promise.all([readGroups(home).catch(() => []), readLimits(home).catch(() => ({ limits: [], left: false }))])
-      .then(([groups, meters]) => ({ groups, ...meters }));
-    cached = { until: Date.now() + 8000, result };
+    const result = readLimits(home).catch(() => ({ limits: [], left: false }));
+    const entry = { until: Infinity, result };
+    cached = entry;
+    void result.then(() => { entry.until = Date.now() + 8000; });
   }
-  return cached.result;
+  const groups = part === "1" ? await readGroups(home).catch(() => []) : [];
+  return { groups, ...await cached.result };
 }
