@@ -4,14 +4,11 @@ import type { PendingMessageView } from "../lib/pendingMessages.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { grokQueueNote, openCodeRefusalNote, submitNote } from "../lib/compose.ts";
 import { useT, type Vars } from "../lib/i18n.ts";
-import { CHAT_BUBBLE_BASE_CLS } from "./chatClasses.ts";
+import { CHAT_BUBBLE_BASE_CLS, PENDING_SEND_CLASS } from "./chatClasses.ts";
 
 const PENDING_NOTE_CLASS = "pending-message-note m-0 text-text-dim text-meta [overflow-wrap:anywhere]";
 const PENDING_ACTION_CLASS =
   "icon-button pending-message-action text-text-dim [@media(max-width:480px)]:min-w-[var(--touch-target)] [@media(max-width:480px)]:min-h-[var(--touch-target)]";
-const PENDING_SEND_CLASS =
-  "icon-button pending-message-action pending-message-send inline-flex items-center justify-center gap-[var(--space-1)] w-auto px-[var(--space-2)] py-0 text-text text-xs [@media(max-width:480px)]:min-w-[var(--touch-target)] [@media(max-width:480px)]:min-h-[var(--touch-target)] [@media(pointer:coarse)]:min-w-[var(--touch-target)] [@media(pointer:coarse)]:min-h-[var(--touch-target)]";
-
 interface Props {
   messages: PendingMessageView[];
   active?: boolean;

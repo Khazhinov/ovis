@@ -1,3 +1,4 @@
+import { currentWaitingSends, waitingKey } from "../lib/sentWaiting.ts";
 import { CodexFollowUp } from "./CodexFollowUp.tsx";
 import { codexFollowUp } from "../lib/codexFollowUp.ts";
 import { isAgentAtRest } from "../../../../packages/protocol/agent-status.ts";
@@ -947,8 +948,11 @@ export function PaneTerminal({
     const gate = frameGateRef.current;
     if (!term || agentRef.current !== "codex" || !gate.current || gate.reflowing || composingRef.current ||
         compositionCommitPendingRef.current || lineComposingRef.current || heldRef.current || secretRef.current) return null;
-    return codexFollowUp(frameRows(term), term.rows);
-  }, []);
+    if (paneId === null) return null;
+    const sent = currentWaitingSends(waitingKey(machineId, paneId)).map((m) => m.text);
+    for (const message of pending) if (message.state === "uncertain") sent.push(message.text);
+    return codexFollowUp(frameRows(term), term.rows, sent);
+  }, [machineId, paneId, pending]);
   const followUp = canPaste && outputReady && paneId !== null && agent === "codex" && agentStatus === "working" &&
     !heldByOpenQueue && !answering && !peek && (chatView || !directTyping) &&
     <CodexFollowUp key={paneId} read={readFollowUp} press={pressKey} />;

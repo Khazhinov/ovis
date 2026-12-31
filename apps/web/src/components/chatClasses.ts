@@ -133,3 +133,6 @@ const WORK_CARET_COMMON_CLS =
 
 export const WORK_BLOCK_CARET_CLS = `${WORK_CARET_COMMON_CLS} opacity-50`;
 export const WORK_ROW_CARET_CLS = `${WORK_CARET_COMMON_CLS} ml-auto opacity-35`;
+
+export const PENDING_SEND_CLASS =
+  "icon-button pending-message-action pending-message-send inline-flex items-center justify-center gap-[var(--space-1)] w-auto px-[var(--space-2)] py-0 text-text text-xs [@media(max-width:480px)]:min-w-[var(--touch-target)] [@media(max-width:480px)]:min-h-[var(--touch-target)] [@media(pointer:coarse)]:min-w-[var(--touch-target)] [@media(pointer:coarse)]:min-h-[var(--touch-target)]";
