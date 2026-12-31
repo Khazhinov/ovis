@@ -25,7 +25,7 @@ import { PI_NPM_ENTRY, piTranscriptPath, unwrittenSession } from "../agents/pi/p
 import type { PiBranchSelection } from "../../../packages/protocol/pi-ask-bridge.ts";
 import { resolveGrokSession } from "../agents/grok/grok-store.ts";
 import { AgyUnavailable, agyCatalogOffThread } from "../agents/agy/agy.ts";
-import { sameAgyStore, type AgyStore } from "../agents/agy/agy-store.ts";
+import { isAgyProcessName, sameAgyStore, type AgyStore } from "../agents/agy/agy-store.ts";
 import { agyShownStore, type AgyReading } from "../agents/agy/agy-windows-reading.ts";
 import { programName } from "../../../packages/hc/agent-identity.ts";
 import { ConversationNotStarted, ConversationReadPending, ConversationUnavailable, openBound, readBound, type StreamSource } from "../agents/common/conversation-shared.ts";
@@ -78,7 +78,12 @@ const OWN_CHECKS = new Map<string, (entry: { argv?: readonly string[] | null; ar
 ]);
 
 export function agentProcesses<T extends { argv?: readonly string[] | null; argv0?: string | null; name?: string | null }>(processes: readonly T[], agent: string): T[] {
-  const native = processes.filter((entry) => programName(entry.argv?.[0] ?? entry.argv0 ?? entry.name ?? "") === agent);
+  const native = processes.filter((entry) => {
+    const word = entry.argv?.[0] ?? entry.argv0;
+    if (programName(word ?? entry.name ?? "") === agent) return true;
+    // An alias must also be the executable, never a shell argument or just a process title.
+    return agent === "agy" && process.platform !== "win32" && isAgyProcessName(entry.name) && word != null && basename(word) === entry.name;
+  });
   const ownCheck = OWN_CHECKS.get(agent);
   const interpreted = processes.filter((entry) => {
     if (ownCheck) return ownCheck(entry);
