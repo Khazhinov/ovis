@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, jest } from "bun:test";
 import { Cdp } from "./chrome-cdp.ts";
-import { nothingScript, turnScript } from "../../../../packages/browser/page-scripts.ts";
+import { drawsScript, nothingScript, turnScript } from "../../../../packages/browser/page-scripts.ts";
 import { type Browser, comes, openTab } from "./controlled-page.ts";
 import { DialogOpen } from "./page-dialogs.ts";
 
@@ -252,4 +252,39 @@ describe("what an action leads to", () => {
     const there = { is: "there", url: "https://example.com/next", loading: true };
     expect([await goes(2), await goes(25), await goes()]).toMatchObject([{ ...there, by: 12 }, { ...there, by: 30 }, { by: 30, is: new Error("the page did not finish loading") }]);
   });
+});
+
+it("gives a picture in another scale than the page's own only once the page has drawn itself anew: a press in a frame would be lost before", async () => {
+  const { browser, tells } = browserOf({ "Page.getLayoutMetrics": { cssVisualViewport: { pageX: 0, pageY: 0 } } }), makes = browser.makes.bind(browser);
+  // on a screen that can be as sharp as it is asked
+  browser.makes = async (...given) => { const made = await makes(...given); return { ...made, screen: { ...made.screen, sharp: true } }; };
+  const page = await openTab(browser, { onFrame: () => undefined, onExit: () => undefined }, false, () => undefined);
+  tells("Page.frameNavigated", { frame: { id: "page", loaderId: "first" } }, "on page");
+  const drawn = Promise.withResolvers<void>(), call = browser.cdp.call.bind(browser.cdp), draws: string[] = [];
+  browser.cdp.call = async (method, params, ...more) => {
+    if (method === "Page.captureScreenshot") return { data: "" };
+    if (method === "Runtime.evaluate" && params?.["expression"] === drawsScript) { draws.push("draws"); await drawn.promise; return {}; }
+    return call(method, params, ...more);
+  };
+  await page.view({ width: 800, height: 600, sharpness: 1 });
+  await page.screenshot().catch(() => undefined);
+  expect(draws).toEqual([]);
+  await page.view({ width: 800, height: 600, sharpness: 2 });
+  let given = false;
+  const picture = page.screenshot().then(() => { given = true; }, () => { given = true; });
+  for (let turn = 0; turn < 200 && draws.length === 0; turn += 1) await new Promise((next) => { setImmediate(next); });
+  expect([draws, given]).toEqual([["draws"], false]);
+  drawn.resolve();
+  await picture;
+  expect(given).toBe(true);
+  page.close();
+});
+
+it("has heard from the frames of another site, too, once it says where it is", async () => {
+  const { browser, asked, tells } = browserOf(), page = await openTab(browser, { onFrame: () => undefined, onExit: () => undefined }, false, () => undefined);
+  tells("Target.attachedToTarget", { sessionId: "on frame", targetInfo: { targetId: "frame", type: "iframe" } }, "on page");
+  asked.length = 0;
+  await page.look().catch(() => undefined);
+  expect(asked.filter((one) => one.startsWith("Runtime.evaluate")).sort()).toEqual(["Runtime.evaluate on frame", "Runtime.evaluate on page"]);
+  page.close();
 });
