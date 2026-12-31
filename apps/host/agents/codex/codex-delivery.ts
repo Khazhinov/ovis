@@ -57,7 +57,7 @@ export async function captureCodexDelivery(path: string): Promise<CodexDeliveryA
   finally { await fd?.close().catch(() => {}); }
 }
 
-type Attempt<T> = { pane: string; text: string; anchor: CodexDeliveryAnchor; at: number; value: T; clientId: string };
+type Attempt<T> = { pane: string; text: string; anchor: CodexDeliveryAnchor; at: number; value: T; clientId: string | null };
 type NativeMessage = { clientId: string; start: number; at: number; text: string };
 type UserEvent = {
   type?: unknown; thread_id?: unknown;
@@ -75,7 +75,8 @@ function nativeUserMessage(payload: UserEvent | null | undefined, session: strin
 /**
  * Sends whose answer never came, each kept until the thread's own record shows its user message by the
  * clientUserMessageId Ovis gave it: turn/steer (a Send now) and turn/start (a message to a Codex at rest) carry one.
- * A TUI Enter has no such receipt.
+ * An opt-in terminal send lacks that ID. Match only a unique, newly completed user item in
+ * this process and thread, with the exact text and no competing send. Never match scrollback.
  */
 export class CodexDeliveries<T> {
   private attempts = new Set<Attempt<T>>();
@@ -83,8 +84,8 @@ export class CodexDeliveries<T> {
     for (const item of this.attempts) if (item.pane === pane) this.attempts.delete(item);
   }
 
-  add(pane: string, text: string, anchor: CodexDeliveryAnchor | null, at: number, value: T, clientId: string): void {
-    if (!anchor || !clientId || this.attempts.size >= MAX_ATTEMPTS) return;
+  add(pane: string, text: string, anchor: CodexDeliveryAnchor | null, at: number, value: T, clientId: string | null): void {
+    if (!anchor || clientId === "" || this.attempts.size >= MAX_ATTEMPTS) return;
     this.attempts.add({ pane, text: textOf(text), anchor, at, value, clientId });
   }
 
@@ -125,6 +126,14 @@ export class CodexDeliveries<T> {
       if (fileId(before) !== fileId(named) || before.size !== after.size || before.mtimeMs !== after.mtimeMs || before.ctimeMs !== after.ctimeMs) return [];
       for (const anchor of anchors) if (anchor.tail !== await tailOf(fd, anchor.size)) { this.invalidate(pane); return []; }
       const matching = attempts.filter((item) => {
+        if (item.clientId === null) {
+          const end = item.at + 120_000;
+          const candidates = records.filter((record) => record.start >= item.anchor.size && record.at >= item.at
+            && record.at <= end && record.text === item.text);
+          if (Date.now() > end || candidates.length > 1) this.attempts.delete(item);
+          return candidates.length === 1 && !attempts.some((other) => other !== item &&
+            (other.text === item.text || other.clientId === candidates[0]!.clientId));
+        }
         const same = records.filter((record) => record.clientId === item.clientId && record.start >= item.anchor.size && record.at >= item.at);
         return same.length === 1 && same[0]!.text === item.text;
       });

@@ -1104,6 +1104,36 @@ describe("connection-owned pending input", () => {
     expect(result).toMatchObject({ ok: false, code: "submit_changed" });
   }, 30_000);
 
+  it("non-interrupting terminal Send now waits for a fresh completed Codex user item", async () => {
+    const key = "OVIS_CODEX_SEND_NOW_INTERRUPT";
+    const previous = process.env[key];
+    try {
+      process.env[key] = "0";
+      const transcript = join(root, "codex-terminal-receipt.jsonl");
+      const event = (text: string, id: string) => JSON.stringify({ type: "event_msg", timestamp: new Date().toISOString(),
+        payload: { type: "item_completed", thread_id: "terminal-session", turn_id: "active-turn",
+          item: { type: "UserMessage", id, client_id: id, content: [{ type: "text", text }] } } }) + "\n";
+      const text = "check a later receipt";
+      writeFileSync(transcript, JSON.stringify({ type: "session_meta", timestamp: new Date().toISOString(),
+        payload: { id: "terminal-session", cwd: root } }) + "\n" + event(text, "old"));
+      const f = await setup("codex-terminal-receipt", "codex", "• Working (2s • esc to interrupt)\n› Ask Codex to do anything\n");
+      fakeCodexTranscripts.set(f.pane, transcript);
+      f.socket.send({ type: "conversation-watch", pane_id: f.pane, enabled: true });
+      await f.socket.wait((frame) => frame.type === "conversation-changed" && frame.pane_id === f.pane && !frame.signature.startsWith("unavailable:"));
+      const row = await f.queue(1, text);
+      f.socket.send({ type: "pending-action", id: 10, pane_id: f.pane, pending_id: row.id, action: "steer" });
+      expect(await f.socket.action(10)).toMatchObject({ ok: false, code: "codex_transcript_pending" });
+      appendFileSync(transcript, event(text + "!", "other"));
+      f.socket.send({ type: "pending-action", id: 11, pane_id: f.pane, pending_id: row.id, action: "steer" });
+      expect(await f.socket.action(11)).toMatchObject({ ok: false, code: "pending_uncertain" });
+      appendFileSync(transcript, event(text, "new"));
+      await f.removed(row.id, "consumed");
+      expect(f.bytes()).toBe(paste(text) + "\r");
+    } finally {
+      if (previous === undefined) delete process.env[key]; else process.env[key] = previous;
+    }
+  }, 30_000);
+
   it("keeps terminal Codex Send now uncertain after a matching panel without a receipt (#4769)", async () => {
     const f = await setup("codex-send-now-panel", "codex"); const message = await f.queue(1, "send this now");
     f.socket.send({ type: "pending-action", id: 10, pane_id: f.pane, pending_id: message.id, action: "steer" });

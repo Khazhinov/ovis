@@ -41,6 +41,7 @@ export function pendingStatus(message: Pick<PendingMessageView, "state" | "error
   if (message.state === "held" && !message.error && message.serverOwned) return t("Waits for Send now");
   if (message.state === "uncertain") {
     if (message.error?.code === "pasted_not_sent") return submitNote(message.error.code, message.error.message);
+    if (message.error?.code === "codex_transcript_pending") return t("Sent · waiting for the agent's next turn");
     if (message.error?.code === "agy_send_now_queued") return t("Not confirmed as sent now · if Agy queued it, it sends when Agy is ready");
     return (message.error ? openCodeRefusalNote(message.error.code, message.error.message, t) ?? grokQueueNote(message.error.code, message.error.message, t) : null)
       ?? t("Not confirmed. Check the terminal before sending again.");

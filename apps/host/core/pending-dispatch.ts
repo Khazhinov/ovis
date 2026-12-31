@@ -29,7 +29,7 @@ import { AGENT_INPUT_DRAFT_MESSAGE, NO_AGENT_MESSAGE, PASTED_NOT_SENT_MESSAGE } 
 import type { PiReceiptCapacity, PiDeliveryAnchor, PiReceiptReservation } from "../agents/pi/pi-delivery.ts";
 import type { CodexDeliveries, CodexDeliveryAnchor } from "../agents/codex/codex-delivery.ts";
 import { WINDOWS_CTRL_ENTER } from "../../../packages/protocol/herdr-input.ts";
-import { agySteeringPending, interruptCodexSteering } from "../agents/codex/codex-steering.ts";
+import { agySteeringPending, codexSteeringPending, interruptCodexSteering } from "../agents/codex/codex-steering.ts";
 import { agyDeliveryAccepted, agyLogStillAtProbe, captureAgyDelivery, checkAgyDeliveryStart, type AgyDeliveryAnchor } from "../agents/agy/agy-delivery.ts";
 import { agyVisit } from "../agents/agy/agy-store.ts";
 import { withFinalConfirm } from "./target-guard.ts";
@@ -432,7 +432,10 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
       const piAnchor = piTracked ? await preparePiReceipt(paneId, identity).catch(() => null) : undefined;
       const agyTracked = interruptWorkingCodex && beforeEnter.identity.agent === "agy" && beforeEnter.working;
       const agyAnchor = agyTracked ? await captureAgyDelivery(beforeEnter.pane) : null;
-      if (piAnchor !== undefined || agyTracked) {
+      const trackCodex = interruptWorkingCodex && nativeItem && beforeEnter.identity.agent === "codex"
+        && beforeEnter.working && process.env["OVIS_CODEX_SEND_NOW_INTERRUPT"] === "0";
+      const codexAnchor = trackCodex ? await prepareCodexReceipt(paneId, beforeEnter.identity) : null;
+      if (piAnchor !== undefined || agyTracked || trackCodex) {
         enterMark = pending.mark(paneId);
         beforeEnter = await pendingContext(owner, paneId, lease, identity, true, agentOnly).catch(enterRefused);
         currentPane = beforeEnter.pane;
@@ -484,6 +487,11 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
           if (targetRefusal) enterRefused(targetRefusal);
           throw error;
         });
+      if (codexAnchor && nativeItem && working && !codexSteeringPending(beforeEnter.screen, closeMention(sent), true)) {
+        codexTyped.add(paneId, closeMention(sent), codexAnchor, sentAt, { identity: beforeEnter.identity, item: nativeItem }, null);
+        watch?.cancel();
+        return { ok: false, code: "codex_transcript_pending", message: "Waiting for Codex to record this message.", keepTurnGate: true };
+      }
       // the screen after its Enter says whether Grok queued the message, also from a Grok read at rest: another client
       // can start a turn before the Enter, and in minimal mode herdr does not tell a running turn. Compared with the
       // queue as read right before that Enter, with this delivery's paste in the prompt
