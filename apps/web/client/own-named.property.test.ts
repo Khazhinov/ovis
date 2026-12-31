@@ -6,7 +6,7 @@ import { named } from "./own-named.ts";
 const BUTTONS = ["Add to Chrome", "Chrome에 추가", "Chrome に追加", "添加至 Chrome"] as const;
 const words = fc.string({ maxLength: 20 }).filter((text) => !/Chrome|Aside|\uE000/.test(text));
 
-it("the button of Chrome's store is called by the browser it is seen in, whatever stands around it, and a name of theirs stays (#0000)", () => {
+it("the button of Chrome's store is called by the browser it is seen in, whatever stands around it, and a name of theirs stays (#8913)", () => {
   fc.assert(fc.property(words, fc.constantFrom(...BUTTONS), words, words, (before, button, after, name) => {
     const says = (keep: (name: string) => string): string => `${before} “${button}” ${after} ${keep(`${name}Chrome`)}`;
     expect(named("Aside", says)).toBe(`${before} “${button.replace("Chrome", "Aside")}” ${after} ${name}Chrome`);
