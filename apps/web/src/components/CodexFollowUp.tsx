@@ -1,3 +1,5 @@
+import { ArrowUp, X } from "lucide-react";
+import { PENDING_SEND_CLASS } from "./chatClasses.ts";
 import { useLayoutEffect, useRef, useState } from "react";
 import { followUpKey, type FollowUp } from "../lib/codexFollowUp.ts";
 import { useT } from "../lib/i18n.ts";
@@ -48,7 +50,7 @@ export function CodexFollowUp({ read, press }: { read: () => FollowUp | null; pr
   }, [read, press, waiting]);
 
   if (!offer) return null;
-  return <button type="button" className="codex-follow-up bg-panel text-text font-semibold text-sm px-2 py-1 rounded-md"
+  return <button type="button" className={`codex-follow-up ${PENDING_SEND_CLASS}`}
     onClick={() => {
       if (request.current) { cancel(); return; }
       const current = read();
@@ -56,6 +58,7 @@ export function CodexFollowUp({ read, press }: { read: () => FollowUp | null; pr
       request.current = { item: current, recalled: false, deadline: Date.now() + 120000 };
       setWaiting(true);
     }}>
-    {waiting ? t("Cancel") : t("Send now")} · {offer.state === "compact" ? "after compaction" : "Codex"}
+    {waiting ? <X aria-hidden="true" /> : <ArrowUp aria-hidden="true" />}
+    <span>{waiting ? t("Cancel") : t("Send now")}{offer.state === "compact" && " · after compaction"}</span>
   </button>;
 }
