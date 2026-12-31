@@ -1,3 +1,4 @@
+import { herdrMods } from "../herdr-host/mods.ts";
 import { badRequest, jsonResponse, setRequestRoute } from "../platform/http.ts";
 import { confirmedTargets, targetRefusals } from "../core/index.ts";
 import { errorResponse, wordedHeaders } from "../herdr/worded-errors.ts";
@@ -21,6 +22,10 @@ export function localRoutes(route: RouteRequest): RouteAnswer | Promise<RouteAns
   const { clientSnapshot, passiveSnapshot } = ctx.services.core;
   if (pathname === "/api/herdr-ui") {
     if (request.method !== "GET") return badRequest("method_not_allowed", "use GET");
+    const mods = route.url.searchParams.get("mods");
+    if ((mods === "1" || mods === "groups" || mods === "limits") && !route.readOnly && !bridgeAuthorized && options.profile !== "machine") {
+      return herdrMods(mods).then((data) => jsonResponse(data, 200, { "cache-control": "no-store" }));
+    }
     return jsonResponse(readHerdrUi(options.herdrConfigPath), 200, { "cache-control": "no-store" });
   }
 

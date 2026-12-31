@@ -1,3 +1,5 @@
+import { useContext } from "react";
+import { Mods } from "./components/HerdrMods.tsx";
 import type { ReactNode, RefObject } from "react";
 import { ChevronDown, Ellipsis, Eye, FileDiff, FolderOpen, GitPullRequest, Menu, MessageCircle, PanelLeft, Plus, Search, SquareTerminal, Target, X } from "lucide-react";
 import { cn } from "./components/ui/cn.ts";
@@ -266,6 +268,7 @@ export function AppHeader({
   onOpenPullRequests
 }: AppHeaderProps) {
   const t = useT();
+  const grouped = useContext(Mods).groups.length > 0 && selectedMachineId === "local";
   const moreButton = <SessionSummaryContext.Consumer>{({ waiting }) => {
     const waitingDot = showWaiting && waiting > 0;
     const moreLabel = waitingDot ? `${moreBase} · ${t("{count} waiting for you", { count: waiting })}` : moreBase;
@@ -366,7 +369,7 @@ export function AppHeader({
           <div className={`${CONTEXT_BASE_CLS}${headerConnection === null ? "" : " has-connection"} ${hasTabs ? "has-tabs [--tabs-pad:max(0px,calc((var(--touch-target)-var(--context-line))/2))] relative [:root[data-fold-rail=top]_&]:absolute [:root[data-fold-cover][data-fold-rail]_&]:absolute max-h-[calc(var(--context-line)+2*var(--tabs-pad))] my-[calc(-1*var(--tabs-pad))] py-[var(--tabs-pad)]" : "max-h-[var(--context-line)]"} ${stacked ? CONTEXT_STACKED_CLS : "flex-wrap"}`} title={crumb.tooltip}>
             <div className={`${CONTEXT_TITLE_CLS}${stacked ? ` ${CONTEXT_TITLE_STACKED_CLS}` : ""}`}>
               {selectedAgent && <AgentMark agent={selectedAgent} size={18} />}
-              <span className="context-title-text min-w-0 overflow-hidden text-ellipsis whitespace-nowrap" role="group" aria-label={[selectedAgent ? agentName(selectedAgent) : null, crumb.fullContext].filter((part) => part !== null).join(" · ")}>{title}</span>
+              <span className="context-title-text min-w-0 overflow-hidden text-ellipsis whitespace-nowrap" role="group" aria-label={[selectedAgent ? agentName(selectedAgent) : null, crumb.fullContext].filter((part) => part !== null).join(" · ")}>{grouped ? selectedWorkspace?.label ?? title : title}</span>
               {position && <span className="context-position flex-none text-meta font-medium tabular-nums text-text-dim [@media(max-width:419px)]:hidden" title={position.words}>
                 <span aria-hidden="true">{position.index}/{position.count}</span>
                 <span className="visually-hidden">{position.words}</span>

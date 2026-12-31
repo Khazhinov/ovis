@@ -1,4 +1,5 @@
 import { OnScreenContext, tally, usageCounters, useShownCount } from "../lib/usageCounters.ts";
+import { AgentLimits } from "./HerdrMods.tsx";
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
 import { ArrowDownAZ, ChevronDown, ChevronRight, Download, EyeOff, Pencil, Plug, Plus, RefreshCw, Search, Settings, Trash2, Unplug, X } from "lucide-react";
 import { LOCAL_MACHINE, OWN_UPDATE_OFFER, pairedPc, type Machine, type MachineUpdate, type RemoteOvis } from "../../../../packages/protocol/machines.ts";
@@ -465,6 +466,7 @@ export function MachineSidebar(props: Props) {
     </section>
     {!hideAgentsList && !settings.agentGroups && !workspacesOnly && !agentsOnly && <SidebarSplit shell={shell} order={order} split={splits[order]} controls={listId} onSplit={changeSplit} onFold={foldSections} />}
     {!hideAgentsList && !settings.agentGroups && !workspacesOnly && !agentsOnly && agentList}
+    {props.selectedMachineId === "local" && !props.watching && <AgentLimits />}
     <footer className="sidebar-footer">
       {props.footerStart}
       {/* no Install app here: a page knows it is installed only in the app's own window, so a row kept
