@@ -474,14 +474,14 @@ function drive(cdp: Cdp, came: Came, { screen, dialogs, mac, far, isLooked }: Co
   };
   const way = () => ({ loading, back: beside(-1) !== undefined, forward: beside(1) !== undefined });
   const look = async (): Promise<void> => {
-    const answer = await said(async () => {
+    await said(async () => {
       const others = Promise.race([frames.answered(), Bun.sleep(SAYS_MS)]), said = await call("Runtime.evaluate", { expression: whereScript, returnByValue: true });
       // a file that it asks for since what was done there last is known then, too, also one of a frame of another site, unless that is busy
+      // the address as it was said: by the time that the others have answered the page may have told of another
+      [url, title] = (said["result"] as { value: [string, string] }).value;
       await others;
       await files.known();
-      return said;
     });
-    [url, title] = (answer["result"] as { value: [string, string] }).value;
   };
   const is = ({ targetInfo }: Record<string, unknown>): void => {
     const info = targetInfo as { targetId: string; url: string; title: string };
@@ -693,16 +693,19 @@ function drive(cdp: Cdp, came: Came, { screen, dialogs, mac, far, isLooked }: Co
   ]);
   /** A picture as an agent asks for it, of one pixel to each of the page's where a window has it sharper: what it sees there is where it clicks. */
   const seen = async (params: Record<string, unknown>, waits?: boolean) => {
-    let scaled = false;
+    let scaled = false, its = document;
     const picture = await taken(async () => {
-      const { width, height, sharpness } = view;
+      const { width, height, sharpness } = view, given = params["clip"] as Record<string, unknown> | undefined;
+      its = document;
+      scaled = sharpness !== 1 || (typeof given?.["scale"] === "number" && given["scale"] !== 1);
       if (sharpness === 1) return params;
-      const clip = params["clip"] as Record<string, unknown> | undefined ?? { ...await place(), width, height };
-      scaled = true;
+      const clip = given ?? { ...await place(), width, height };
       return { ...params, clip: { ...clip, scale: (typeof clip["scale"] === "number" ? clip["scale"] : 1) / sharpness } };
     }, waits);
     // whoever has it presses by it, and that is not to be lost
-    if (scaled) await Promise.race([call("Runtime.evaluate", { expression: drawsScript, awaitPromise: true }).catch(() => new Promise(() => undefined)), Bun.sleep(REDRAWS_MS)]);
+    const draws = (): Promise<unknown> => Promise.race([call("Runtime.evaluate", { expression: drawsScript, awaitPromise: true }).catch(() => new Promise(() => undefined)), Bun.sleep(REDRAWS_MS)]);
+    if (scaled) await (waits ? draws() : said(draws));
+    if (document !== its) throw new Error("another page came");
     return picture;
   };
   const wire: PageWire = {
