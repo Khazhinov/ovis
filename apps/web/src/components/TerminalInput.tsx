@@ -34,6 +34,7 @@ export interface TerminalInputProps {
   onFocus?: () => void;
   keyboardHeld?: boolean;
   keyControls?: ReactNode;
+  followUp?: ReactNode;
   ref?: Ref<TerminalInputHandle>;
 }
 
@@ -60,7 +61,7 @@ interface SendAttempt {
  * keyboard's own editing and goes to the pane whole, then Enter. Autocorrect and spell-check stay
  * off, as in the composer: they would swap a flag, path or branch name for a dictionary word.
  */
-export function TerminalInput({ owner, active = true, connected, onSend, onEnter, onInsert, pasteTarget, onPasting, onDictating, uploadFile, attach = false, onAttach, onComposing, secretUp, onFocus, keyboardHeld = false, keyControls, ref }: TerminalInputProps) {
+export function TerminalInput({ owner, active = true, connected, onSend, onEnter, onInsert, pasteTarget, onPasting, onDictating, uploadFile, attach = false, onAttach, onComposing, secretUp, onFocus, keyboardHeld = false, keyControls, followUp, ref }: TerminalInputProps) {
   const t = useT();
   const text = useSyncExternalStore(subscribeTerminalDraft, () => readTerminalDraft(owner));
   const setText = useCallback((value: string | ((previous: string) => string)) => {
@@ -446,6 +447,7 @@ export function TerminalInput({ owner, active = true, connected, onSend, onEnter
   const fieldId = useId();
   return (
     <div className={`terminal-input${dictation.shown ? " has-voice" : ""}${keyControls ? " has-key-controls" : ""}`}>
+      {!text && followUp}
       <label className="terminal-input-label" htmlFor={fieldId}>{t("Input line")}</label>
       <textarea
         ref={box}

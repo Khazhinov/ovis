@@ -1,3 +1,6 @@
+import { currentWaitingSends, waitingKey } from "../lib/sentWaiting.ts";
+import { CodexFollowUp } from "./CodexFollowUp.tsx";
+import { codexFollowUp } from "../lib/codexFollowUp.ts";
 import { isAgentAtRest } from "../../../../packages/protocol/agent-status.ts";
 import { Suspense, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { fontSettled, terminalFontStack } from "../lib/fontFamily.ts";
@@ -943,6 +946,19 @@ export function PaneTerminal({
     }}
     onCancel={() => { if (socketRef.current?.connected) { cancelTouchRef.current(); if (socketRef.current.sendInput(paneId, "\u0003")) { termRef.current?.scrollToBottom(); followCursorRef.current(); } } }}
   /> : null;
+  const readFollowUp = useCallback(() => {
+    const term = termRef.current;
+    const gate = frameGateRef.current;
+    if (!term || agentRef.current !== "codex" || !gate.current || gate.reflowing || composingRef.current ||
+        compositionCommitPendingRef.current || lineComposingRef.current || heldRef.current || secretRef.current) return null;
+    if (paneId === null) return null;
+    const sent = currentWaitingSends(waitingKey(machineId, paneId)).map((m) => m.text);
+    for (const message of pending) if (message.state === "uncertain") sent.push(message.text);
+    return codexFollowUp(frameRows(term), term.rows, sent);
+  }, [machineId, paneId, pending]);
+  const followUp = canPaste && outputReady && paneId !== null && agent === "codex" && agentStatus === "working" &&
+    !heldByOpenQueue && !answering && !peek && (chatView || !directTyping) &&
+    <CodexFollowUp key={paneId} read={readFollowUp} press={pressKey} />;
   const lineSlot = presented && paneId !== null && !viewOnly && !ended && !reading && inputLine;
   const [inputSlot, setInputSlot] = useState<HTMLDivElement | null>(null);
   const [keysOpen, setKeysOpen] = useState(false);
@@ -1097,6 +1113,7 @@ export function PaneTerminal({
           </RenderBoundary>
         )}
       </div>
+      {chatView && followUp}
       {/* the queue is the composer's, so it shows under the chat lens only: there alone is an open
           Codex question known (heldByOpenQueue), and Send now must not type into one */}
       {presented && paneId !== null && chatMounted && !viewOnly && !ended && queueOwner !== null && queued.length > 0 && <HeldQueue queueOwner={queueOwner} queued={queued} inert={peek !== null} readyForQueue={readyForQueue}
@@ -1169,7 +1186,7 @@ export function PaneTerminal({
           slot in the chat lens too (a box-less slot there, TerminalInput.css), so switching lenses
           keeps it mounted: a remount would drop what was typed and a send still on its way */}
       {((!chatView && lineSlot) || secretInput) && <div ref={setInputSlot} className={`terminal-input-slot${!chatView && lineSlot ? "" : " is-empty"}${lineLast && lineAtScreenBottom ? " is-at-screen-bottom" : ""}`}>
-        {secretInput ?? (!chatView && lineSlot && !secretActive && <TerminalInput key={paneId} ref={lineRef} active={active} owner={paneStorageId(machineId, paneId)} onComposing={setLineComposing} secretUp={secretUp} connected={connected && !held} onSend={sendLine} onEnter={pressEnter} onInsert={insertLine} pasteTarget={pasteTarget} onPasting={setLinePasting} onDictating={setDictating} uploadFile={uploadImage} attach={settings.terminalAttachButton} onAttach={countAttach} onFocus={reassertGrid} keyboardHeld={keyboardHeld}
+        {secretInput ?? (!chatView && lineSlot && !secretActive && <TerminalInput followUp={followUp} key={paneId} ref={lineRef} active={active} owner={paneStorageId(machineId, paneId)} onComposing={setLineComposing} secretUp={secretUp} connected={connected && !held} onSend={sendLine} onEnter={pressEnter} onInsert={insertLine} pasteTarget={pasteTarget} onPasting={setLinePasting} onDictating={setDictating} uploadFile={uploadImage} attach={settings.terminalAttachButton} onAttach={countAttach} onFocus={reassertGrid} keyboardHeld={keyboardHeld}
           {...(foldKeys ? { keyControls: <LineKeysButton open={keysOpen} onToggle={() => setKeysOpen((open) => !open)} /> } : {})} />)}
       </div>}
       {snapshotFor !== null && canReadSnapshot && paneId !== null &&

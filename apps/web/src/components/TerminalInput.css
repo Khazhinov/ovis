@@ -228,3 +228,19 @@
 .terminal-input-note.is-pending {
   color: var(--text-dim);
 }
+
+.terminal-input > .codex-follow-up {
+  grid-area: 1 / 1;
+  justify-self: start;
+  z-index: 1;
+  max-width: 100%;
+  background: var(--bg-panel);
+  cursor: pointer;
+}
+.terminal-input > .codex-follow-up + .terminal-input-label { opacity: 0; }
+
+.terminal-stack > .codex-follow-up {
+  align-self: flex-end;
+  flex: none;
+  margin-inline-end: var(--space-3);
+}
