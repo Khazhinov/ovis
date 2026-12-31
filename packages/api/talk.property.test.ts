@@ -115,7 +115,7 @@ const odd: { of: string; text: string }[] = [
   { of: "grok 1.0.116", text: `Fix the login\n${"─".repeat(400)}` }, { of: "pi 1.4.0", text: `Fix the login\n${"─".repeat(400)}` }, { of: "omp 18.14.0 as box", text: "?\n…" },
   { of: "claude 2.1.358", text: "\x1b[31mred\x1b[0m" },
 ];
-it("gives each agent there is its message, and a command as well while its list of those is open (#NEW)", async () => {
+it("gives each agent there is its message, and a command as well while its list of those is open (#8910)", async () => {
   const view: View = { columns: 100, rows: 40, over: ["Fix the login"], offers: [["compact", "Summarize what was said"], ["compare", "Look at two files"], ["model", "Switch model"]] };
   for (const { id, input } of AGENTS) {
     const drawings = DRAWINGS.filter(({ agent }) => agent === id);
@@ -127,7 +127,7 @@ it("gives each agent there is its message, and a command as well while its list 
 });
 
 type Sent = { of: string; text: string } & (View | { seen: readonly [idle: string | null, pasted: string] });
-it("sends whatever words stand in the line of an agent as it draws them: short or long, folded or cut, and also its own words for a dialog (#NEW, #7425, #7506)", async () => {
+it("sends whatever words stand in the line of an agent as it draws them: short or long, folded or cut, and also its own words for a dialog (#8910, #7425, #7506)", async () => {
   const sent: fc.Arbitrary<Sent> = fc.tuple(drawing, message, view).map(([of, text, view]) => ({ of, text, ...view }));
   await fc.assert(fc.asyncProperty(sent, async ({ of, text, ...how }) => {
     const drawing = drawingOf(of), { agent } = drawing, view = "seen" in how ? { columns: 100, rows: 40, over: [] } : how, [idle, pasted] = "seen" in how ? how.seen : [];
@@ -141,7 +141,7 @@ const PICTURE = "/home/me/shop/.ovis/0a1b2c3d-shot.png", pictured = {
   beside: (words: string, path: string) => ({ text: words, files: [path], path }), numbered: (words: string, path: string) => ({ text: `${words} [Image #1]`, files: [`Image 1: ${path}`], path }),
   below: (words: string, path: string) => ({ text: `${words}\n${path}`, files: [], path }), within: (words: string) => ({ text: `See ${PICTURE} ${words}`, files: [], path: PICTURE }),
 };
-it("sends a picture whose path the agent has taken for a sign, and nothing where that shows neither of them (#NEW)", async () => {
+it("sends a picture whose path the agent has taken for a sign, and nothing where that shows neither of them (#8910)", async () => {
   const how = fc.constantFrom(...Object.keys(pictured) as (keyof typeof pictured)[]), path = fc.constantFrom(PICTURE, "/home/me/My Shop/the shot.heic");
   await fc.assert(fc.asyncProperty(drawing, how, fc.constantFrom("", ...PLAIN), path, fc.boolean(), async (of, how, words, wanted, isShown) => {
     const drawing = drawingOf(of), { text, files, path } = pictured[how](words, wanted), named = agentOf(drawing.agent)!.names?.(path) ?? path;
@@ -158,7 +158,7 @@ const others = {
   before: (paste: string): Held => ({ paste, before: "half a thought " }), behind: (paste: string): Held => ({ paste, behind: " and one more" }), shell: (paste: string): Held => ({ paste, before: "!" }), another: (): Held => ({ paste: "Something else that nobody here sent" }),
   longer: (paste: string): Held => ({ paste: `${paste}\nand\nthree\nmore rows` }), "a part": (paste: string): Held => ({ paste: paste.slice(0, paste.length / 2) }), "its end": (paste: string): Held => ({ paste: paste.slice(paste.length / 2) }), nothing: (): undefined => undefined,
 };
-it("sends nothing where the line of an agent holds anything but those words, as far as that is in sight (#NEW)", async () => {
+it("sends nothing where the line of an agent holds anything but those words, as far as that is in sight (#8910)", async () => {
   await fc.assert(fc.asyncProperty(drawing, view, message, fc.constantFrom(...Object.keys(others) as (keyof typeof others)[]), async (of, view, text, other) => {
     const drawing = drawingOf(of);
     let isSeen = true;
@@ -175,7 +175,7 @@ it("sends nothing where the line of an agent holds anything but those words, as 
   }), { numRuns: 220, examples: [["claude 2.1.358", SMALL, much(30), "before"], ["claude 2.1.358", SMALL, asked, "behind"], ["opencode 2.2.2", SMALL, asked, "longer"], ...DRAWINGS.flatMap((one) => (["before", "behind", "shell", "its end"] as const).map((other): [string, View, string, typeof other] => [nameOf(one), SMALL, "Fix the login", other]))] });
 });
 
-it("types nothing where somebody's words stand in the line of an agent, and tells them only where all of them are in sight (#NEW)", async () => {
+it("types nothing where somebody's words stand in the line of an agent, and tells them only where all of them are in sight (#8910)", async () => {
   await fc.assert(fc.asyncProperty(drawing, message, view, async (of, text, view) => {
     const drawing = drawingOf(of), line = drawing.line({ paste: text }, view), { talk, typed } = pane(drawing.agent, () => drawn(drawing, view, { paste: text }));
     const { result, draft } = await inNoTime(() => talk.message("p", { request: crypto.randomUUID(), text: "Fix it", files: [], conversation: null })) as { result: string; draft?: string };
@@ -189,7 +189,7 @@ const covered = [
   ...recordings().filter(({ file }) => file.endsWith(".ansi") && !file.includes("draft-low")).map(({ file, agent }) => ({ of: `${agent.id}: ${basename(file)}`, agent, screen: readFileSync(file, "utf8") })),
   { of: "claude: one row", agent: agentOf("claude")!, screen: ["─".repeat(40), " Press Enter to go on", "─".repeat(40)].join("\n") },
 ].filter(({ agent, screen }) => agent.input?.(screen) === null);
-it("sends nothing into a dialog or a list that came up in the place of the line, also where the message quotes it (#NEW)", async () => {
+it("sends nothing into a dialog or a list that came up in the place of the line, also where the message quotes it (#8910)", async () => {
   // so many rows of it, over so many others
   const rows = fc.record({ quotes: fc.integer({ min: 1, max: 25 }), over: fc.nat(3) });
   await fc.assert(fc.asyncProperty(fc.constantFrom(...covered.map(({ of }) => of)), view, fc.oneof(message, rows), async (name, view, text) => {
