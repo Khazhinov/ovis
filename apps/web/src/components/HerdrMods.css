@@ -17,8 +17,9 @@
 .host-meter > span { flex: 1; min-width: 0; padding-block: 4px; text-align: center; overflow-wrap: anywhere; }
 .host-meter > .host-window { align-self: flex-end; }
 .host-meter-label { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; text-align: right; column-gap: 3px; font-size: 11px; line-height: 1.3; }
-.host-meter-label b { margin-inline-end: auto; }
-.host-meter-label > span { color: var(--text-dim); font-size: 10px; }
+.host-meter-usage { display: inline-flex; align-items: baseline; gap: 3px; margin-inline-end: auto; min-width: 0; text-align: left; }
+.host-meter-usage b { white-space: nowrap; }
+.host-meter-usage > span { color: var(--text-dim); font-size: 10px; }
 .host-meter-label time { color: var(--text-dim); font-size: 9px; }
 .host-meter i { display: block; border-radius: 2px; height: 3px; background: color-mix(in srgb, currentColor 12%, transparent); margin-block: 2px; }
 
