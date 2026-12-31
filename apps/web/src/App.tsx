@@ -1,3 +1,4 @@
+import { Mods, useHostMods } from "./components/HerdrMods.tsx";
 import { RosterContext, useRosterMachines, useRosterOptionalPane } from "./lib/rosterStore.ts";
 import { cn } from "./components/ui/cn.ts";
 import { PagePcs } from "./components/PagePcs.tsx";
@@ -165,6 +166,7 @@ function RosterActivity({ listed, shown, selectedMachineId, selectedPaneId, pres
   const activity = useSidebarActivityState(machines, selectedMachineId, presentedPaneId, panePresence, shareSeen);
   useAgentStateStamping(machines, activity);
 
+  const mods = useHostMods(machines.some((m) => m.id === "local" && m.state === "connected"));
   const machine = machines.find((m) => m.id === selectedMachineId);
   const selectedBase = machine?.snapshot?.panes.find((p) => p.pane_id === selectedPaneId) ?? null;
   const pane = useRosterOptionalPane(selectedMachineId, selectedBase);
@@ -194,10 +196,10 @@ function RosterActivity({ listed, shown, selectedMachineId, selectedPaneId, pres
     waiting: sessionTally.waiting,
     openNext: nextMachine !== undefined && nextPane !== undefined ? () => onOpen(nextMachine, nextPane) : null,
   }), [title, workspace, name, machines.length, pane?.cwd, sessionTally.waiting, nextMachine, nextPane, onOpen]);
-  return <SidebarActivityProvider value={activity}><SessionSummaryContext.Provider value={summary}>
+  return <Mods.Provider value={mods}><SidebarActivityProvider value={activity}><SessionSummaryContext.Provider value={summary}>
     <BackgroundAgentAnnouncer machines={sidebarMachines} openMachineId={selectedMachineId} openPaneId={presentedPaneId} />
     {children}
-  </SessionSummaryContext.Provider></SidebarActivityProvider>;
+  </SessionSummaryContext.Provider></SidebarActivityProvider></Mods.Provider>;
 }
 
 export function App() {

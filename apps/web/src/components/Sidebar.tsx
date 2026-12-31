@@ -1,3 +1,4 @@
+import { Mods, groupSpaces, folderButton } from "./HerdrMods.tsx";
 import { tally, usageCounters } from "../lib/usageCounters.ts";
 import { Fragment, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent } from "react";
 import { Bot, ChevronDown, ChevronRight, Ellipsis, Folder, FolderOpen, GitBranch, History, Pencil, Pin, PinOff, Plus, Terminal, Trash2, X } from "lucide-react";
@@ -305,7 +306,11 @@ export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, se
   };
   const visibleBackground = () => backgroundApart && backgroundFolded ? parts(visibleGroups.rest).shown.map((group) => group.workspace.workspace_id).join("\n") : "";
   useSyncExternalStore(store.subscribe, visibleBackground, visibleBackground);
-  const visibleParts = parts(visibleGroups.rest);
+  const mods = useContext(Mods);
+  const grouped = machineId === "local" && online && !watching && mods.groups.length > 0;
+  const [folds, setFolds] = useState(new Map<string, boolean>());
+  const entries = grouped ? groupSpaces(mods.groups, visibleGroups.rest.filter(drawnGroup), folds, filtering) : [];
+  const visibleParts = grouped ? { people: entries.filter((item) => "workspace" in item), background: [], shown: [] } : parts(visibleGroups.rest);
   const movableParts = parts(shownGroups.rest);
   const drawnRows = workspaceRows([...visibleGroups.pinned, ...visibleParts.people, ...visibleParts.shown], (group) => worktreesFolded(group.workspace.worktree?.repo_key ?? "", group.children), viewedWorkspaceId ?? null).join("\n");
   useEffect(() => publishWorkspaceRows(machineId, drawnRows === "" ? [] : drawnRows.split("\n")), [machineId, drawnRows]);
@@ -807,7 +812,7 @@ export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, se
     // hash, and a branch other than the default one dim at its end, unless it only repeats the name
     const compact = !twoLine;
     // only a worktree herdr opened has a name it made: a name the user chose is drawn whole
-    const shownTitle = compact && linked ? compactWorktreeName(rowTitle) : rowTitle;
+    const shownTitle = !grouped && compact && linked ? compactWorktreeName(rowTitle) : rowTitle;
     const tailBranch = compact ? compactBranch(branchTitle) : null;
     const branchTail = tailBranch !== null && branchTitle !== null && !sameName(branchTitle, rowTitle) && tailBranch !== worktreeLabel(shownTitle) ? tailBranch : null;
     const branchNote = branchTitle && branchTitle !== workspace.label ? branchTitle : null;
@@ -832,7 +837,7 @@ export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, se
     const editingWorkspace = editingWorkspaceId === workspace.workspace_id;
     // a row that cannot move still drags its pane into half of the pane area; on herdr-core only the move is off
     const placed = fixedIds.has(workspace.workspace_id) || stillIds.has(workspace.workspace_id) || filtered !== null;
-    const fixed = placed || !arrange;
+    const fixed = grouped || placed || !arrange;
     const filterNote = context && selected ? <span className={FILTER_NOTE_CLASS}>{t("Selected")}</span> : null;
     const menuOpen = menu?.workspace.workspace_id === workspace.workspace_id;
     const contentsId = `${rosterId}-worktrees-${encodeURIComponent(workspace.workspace_id)}`;
@@ -914,7 +919,7 @@ export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, se
           className="pane-select workspace-select flex flex-auto items-center self-stretch min-w-0 p-0 bg-transparent border-0 rounded-md text-text text-left cursor-pointer focus-visible:[outline:var(--ring)] focus-visible:outline-offset-[var(--ring-offset)] focus-visible:scroll-my-[calc(var(--ring-offset)+var(--space-1))] [@media(hover:none)_and_(pointer:coarse)]:active:opacity-100"
           role="button"
           tabIndex={0}
-          draggable={!coarsePointer && !editingWorkspace && !placed}
+          draggable={!grouped && !coarsePointer && !editingWorkspace && !placed}
           onDragStart={(event) => { if (!editingWorkspace) onDragStart(event, workspace.workspace_id, pane.pane_id); }}
           onDragEnd={() => setDragWorkspaceId(null)}
           aria-keyshortcuts={fixed ? undefined : "Alt+ArrowUp Alt+ArrowDown"}
@@ -1074,7 +1079,9 @@ export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, se
             <p className={PINNED_LABEL_CLASS} aria-hidden="true"><span className={PINNED_LABEL_SPAN_CLASS}><Pin />{t("Pinned")}</span></p>
             <ul className={cn(WORKSPACE_LIST_CLASS, "workspace-list-pinned", PINNED_LIST_CLASS)} aria-label={t("Pinned")}>{visibleGroups.pinned.map(renderGroup)}</ul>
           </>}
-          <ul className={WORKSPACE_LIST_CLASS}>{visibleParts.people.map(renderGroup)}</ul>
+          <ul className={WORKSPACE_LIST_CLASS}>{grouped ? entries.map((entry) => "folder" in entry
+            ? folderButton(entry, (id, open) => setFolds((previous) => new Map(previous).set(id, open)), filtering)
+            : renderGroup(entry)) : visibleParts.people.map(renderGroup)}</ul>
           {visibleParts.background.length > 0 && <>
             <button type="button" className="workspace-background-toggle flex items-center w-full min-h-[var(--side-row)] mt-[var(--space-2)] mx-0 mb-0 p-0 border-0 rounded-md bg-transparent text-text-dim text-meta font-[var(--fw-semibold)] leading-[var(--lh-tight)] cursor-pointer hover-fine:hover:text-text" aria-expanded={!backgroundFolded} aria-controls={`${rosterId}-background`} onClick={toggleBackground}>
               {backgroundFolded ? <ChevronRight className="workspace-background-caret flex-none w-[var(--space-4)] h-[var(--space-4)] mx-[calc((var(--side-box)-var(--space-4))/2)]" aria-hidden="true" /> : <ChevronDown className="workspace-background-caret flex-none w-[var(--space-4)] h-[var(--space-4)] mx-[calc((var(--side-box)-var(--space-4))/2)]" aria-hidden="true" />}
