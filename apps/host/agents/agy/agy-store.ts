@@ -45,7 +45,8 @@ export function agyStoreFromLocks(paths: readonly string[]): Pick<AgyStore, "roo
 export function isAgyProcessName(name: unknown, platform = process.platform): boolean {
   if (typeof name !== "string") return false;
   if (platform === "win32") return /(?:^|[\\/])agy(?:\.exe)?$/i.test(name);
-  return name === "agy" || name === "antigravity";
+  // A local launcher named agy can exec the original binary as agy.real.
+  return name === "agy" || name === "antigravity" || name === "agy.real";
 }
 
 /**

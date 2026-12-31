@@ -385,6 +385,29 @@ describe("the queue's turn gate (#4118)", () => {
     expect(d.typed).toEqual(["paste:X", "Enter", "paste:Y", "Enter"]);
   });
 
+  it("Send now with interrupts off preserves an earlier native follow-up and the next Ovis item", async () => {
+    const key = "OVIS_CODEX_SEND_NOW_INTERRUPT";
+    const previous = process.env[key];
+    try {
+      process.env[key] = "0";
+      const d = pane();
+      d.event("working");
+      d.now.screen = steeringPanel("first");
+      await d.queue("second");
+      await d.queue("third");
+      d.on.keys = (keys) => {
+        if (keys.includes("Enter")) d.now.screen = steeringPanel("first\n  ↳ second");
+      };
+      await d.sendNow("second");
+      await d.settled();
+      expect(d.typed).toEqual(["paste:second", "Enter"]);
+      expect(d.rows()).toEqual(["second uncertain", "third queued"]);
+    } finally {
+      if (previous === undefined) delete process.env[key];
+      else process.env[key] = previous;
+    }
+  });
+
   it("C: a second Send now during a Codex restart keeps waiting for the restarted turn to start", async () => {
     const d = pane();
     d.event("working");
