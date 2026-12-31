@@ -32,6 +32,7 @@
 .host-meter-mark[data-branch=end]::before { bottom: 50%; }
 .host-meter-mark[data-branch]::after { top: 50%; width: 8px; height: 1px; }
 .host-limits {
+  margin-inline: calc(var(--space-2) - var(--side-gutter));
   max-height: 35vh;
   max-height: 35dvh;
   overflow-y: auto;
@@ -41,6 +42,8 @@
 }
 .sidebar-footer-row .host-limits-toggle[aria-expanded=true] {
   background: var(--side-hover);
+}
+.sidebar-footer-row .host-limits-toggle[aria-expanded=true] svg {
   color: var(--accent);
 }
 .sidebar-footer-row > .sidebar-footer-action:is(.host-star, .host-limits-toggle, .sidebar-footer-settings) {
