@@ -11,3 +11,7 @@ The sidebar displays nested groups, status, counts and workspace labels. Guides 
 The limits panel follows the collector's used or remaining setting. It shows reset times in the browser time zone and dims stale data. The visible client refreshes every ten seconds. Groups and limits fall back independently if unavailable. Neither is shared with watch-only clients or bridged machines.
 
 On a phone, tap the gauge next to the menu for a separate panel. In the sidebar, quotas stay below the adjustable agent list. The provider icon groups related rows, including Antigravity model pools and Flow credits. Reset labels include the weekday, date and time. After authentication, both requests start before the workspace view finishes loading.
+
+With agent-favorites installed, use an agent's menu to add or remove a favorite. On phones, the star beside the gauge and the star at the bottom of the sidebar open the same list. Select a name to focus it. The path shows its folders and space. Favorites use the kit.favorite label on live local herdr-core terminals. They are independent of pins, follow a terminal between spaces and end with that terminal. Only a controlling local client can update them. No mod means no favorite control.
+
+While refreshing the collector, the host can reuse its previous sample for up to a minute after cache expiry.

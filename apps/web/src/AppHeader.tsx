@@ -1,5 +1,5 @@
 import { useContext } from "react";
-import { LimitsButton, Mods } from "./components/HerdrMods.tsx";
+import { FavoritesButton, LimitsButton, Mods } from "./components/HerdrMods.tsx";
 import type { ReactNode, RefObject } from "react";
 import { ChevronDown, Ellipsis, Eye, FileDiff, FolderOpen, GitPullRequest, Menu, MessageCircle, PanelLeft, Plus, Search, SquareTerminal, Target, X } from "lucide-react";
 import { cn } from "./components/ui/cn.ts";
@@ -310,7 +310,7 @@ export function AppHeader({
           >
             {drawerHead ? <OvisMark width="22" height="22" /> : drawerOpen ? <X /> : <Menu />}
           </button>
-          {!wideScreen && selectedMachineId === "local" && !viewOnly(selectedMachineId) && <LimitsButton className={HEADER_ICON_BASE_CLS} />}
+          {!wideScreen && selectedMachineId === "local" && !viewOnly(selectedMachineId) && <><LimitsButton className={HEADER_ICON_BASE_CLS} /><FavoritesButton className={HEADER_ICON_BASE_CLS} snapshot={snapshot} onSelect={selectPane} /></>}
           {wideScreen && !sidebarCollapsed && settings.sidebarRows !== "two" && <button type="button" className={`icon-button new-workspace-button ${HEADER_ICON_BASE_CLS}`} disabled={viewOnly(selectedMachineId) || selectedMachine?.state !== "connected"} aria-label={t("New workspace")} title={viewOnly(selectedMachineId) ? `${t("New workspace")} · ${t("View only")}` : t("New workspace")} onClick={() => { actions.counted?.("new_workspace", "button"); actions.openNewSession(); }}>
             <Plus aria-hidden="true" />
           </button>}

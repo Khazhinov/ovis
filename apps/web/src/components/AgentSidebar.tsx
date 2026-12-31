@@ -1,3 +1,4 @@
+import { folderPath, Mods } from "./HerdrMods.tsx";
 import { hasOngoingWork, isAgentBusy } from "../../../../packages/protocol/agent-status.ts";
 import { machineOnline, machineSessionEnded } from "../lib/relay/pcSession.ts";
 import { memo, type RefObject, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -412,12 +413,15 @@ const AgentItem = memo(function AgentItem({ base, agent, agentLabel, count, rowT
   const entry = { ...base.entry, pane, agent, agentLabel };
   const row = { machine, entry };
   const { online, title, ownTitle, name, mark, context, place, markKind, tokens } = describeAgent(row, oneLine, count, rowTokens, t, autoLabels);
+  const mods = useContext(Mods);
+  const path = machine.id === "local" ? folderPath(mods.groups, entry.workspace.workspace_id) : "";
+  const favorite = machine.id === "local" && mods.favorites?.includes(pane.pane_id);
   const spoken = [title, markKind, ...(depth > 0 ? [] : [name, ...context.split(" · ")])];
   const missingContext = [entry.canonicalAgent, entry.workspace.label, machine.name].filter((part) => part && !spoken.includes(part)).join(" · ");
   const blocked = online && status === "blocked" ? blockedNote(pane, t) : null;
   const blockedShort = online && status === "blocked" ? blockedLabel(pane, t) : null;
   const progress = online && pane.agent_progress !== undefined && isAgentBusy(status) ? t("Progress {percent}%", { percent: pane.agent_progress }) : null;
-  const tooltip = [...new Set([pane.pane_id, title, ownTitle, agent?.title?.trim(), place, count === 1 ? machine.name : null, startedBy, blocked, progress, ...tokens, markKind, name, agent?.display_agent, pane.cwd, offlineWord].filter(Boolean))].join("\n");
+  const tooltip = [...new Set([pane.pane_id, path, title, ownTitle, agent?.title?.trim(), place, count === 1 ? machine.name : null, startedBy, blocked, progress, ...tokens, markKind, name, agent?.display_agent, pane.cwd, offlineWord].filter(Boolean))].join("\n");
   const pinKey = sidebarPinKey(machine.id, pane.pane_id);
   const toggleMenu = (anchor: HTMLElement, point?: { x: number; y: number }, previousFocus?: HTMLElement | null): void =>
     setMenu(menuOpen ? null : { key: pinKey, anchor, point, previousFocus });
@@ -425,7 +429,7 @@ const AgentItem = memo(function AgentItem({ base, agent, agentLabel, count, rowT
   const stateSaid = group !== undefined && knownStatus(status) === group;
   const stateOwn = group !== undefined && !stateSaid;
   const hasTime = since !== null && !(oneLine && filterContext && selected);
-  return <li
+  return <li data-favorite={favorite || undefined}
     className={cn(
       "agent-item group/agent relative items-center rounded-md transition-[background-color] duration-[var(--dur-fast)] ease-out motion-reduce:transition-none",
       hidden ? "hidden" : "flex",
@@ -491,7 +495,7 @@ const AgentItem = memo(function AgentItem({ base, agent, agentLabel, count, rowT
       }}>
       {missingContext && <span className="visually-hidden">{missingContext} · </span>}
       {picked && <span className="visually-hidden">{t("In selection")} · </span>}
-      <AgentRowBody mark={mark} markKind={markKind} title={title} name={name} context={context} tokens={tokens} backgroundTasks={online ? pane.background_tasks : 0} plan={online ? pane.plan : undefined} paneContext={online && sidebarContext ? pane.context : undefined} status={status} note={filterContext && selected ? t("Selected") : null} muted={muted} locked={locked} blockedNote={blocked} blockedLabel={blockedShort} progress={online ? pane.agent_progress : undefined} helper={depth > 0} since={since} oneLine={oneLine} twoLineGrid={twoLineGrid} online={online} selected={selected} picked={picked} filterContext={filterContext} stateSaid={stateSaid} stateOwn={stateOwn} />
+      <AgentRowBody mark={mark} markKind={markKind} title={title} name={name} context={oneLine ? context : [path, context].filter(Boolean).join(" · ")} tokens={oneLine && path ? [path, ...tokens] : tokens} backgroundTasks={online ? pane.background_tasks : 0} plan={online ? pane.plan : undefined} paneContext={online && sidebarContext ? pane.context : undefined} status={status} note={filterContext && selected ? t("Selected") : null} muted={muted} locked={locked} blockedNote={blocked} blockedLabel={blockedShort} progress={online ? pane.agent_progress : undefined} helper={depth > 0} since={since} oneLine={oneLine} twoLineGrid={twoLineGrid} online={online} selected={selected} picked={picked} filterContext={filterContext} stateSaid={stateSaid} stateOwn={stateOwn} />
     </button>
     <div className={cn(
       "agent-actions flex items-center flex-none",

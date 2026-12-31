@@ -1,5 +1,6 @@
-import { useMemo, useSyncExternalStore } from "react";
-import { Bell, BellOff, FolderInput, FolderOutput, Lock, LockOpen, Pin, PinOff } from "lucide-react";
+import { Mods } from "./HerdrMods.tsx";
+import { useContext, useMemo, useSyncExternalStore } from "react";
+import { Bell, BellOff, FolderInput, FolderOutput, Lock, LockOpen, Star, Pin, PinOff } from "lucide-react";
 import type { Machine } from "../../../../packages/protocol/machines.ts";
 import { sidebarAgents } from "../../../../packages/protocol/agent-roster.ts";
 import { splitBackgroundRows, type AgentRow } from "../lib/agentRoster.ts";
@@ -95,13 +96,14 @@ export function useAgentOwnMenu(machines: readonly Machine[], watching: boolean)
    * Hide the Agents list) leaves out what only that list shows: the named groups, and a pin unless Agent locks makes it the
    * way to a lock
    */
+  const { favorites, toggleFavorite } = useContext(Mods);
   const items = (row: AgentRow, options: { pin?: () => void; grouped?: (name: string) => void; listed?: boolean } = {}): RowMenuItem[] => {
     const listed = options.listed ?? true;
     const { machine, entry } = row;
     const key = sidebarPinKey(machine.id, entry.pane.pane_id);
     const isPinned = pinned.includes(key);
     const background = groupNames.length > 0 && splitBackgroundRows([row], () => undefined, allRows).background.length > 0;
-    return agentOwnMenuItems({
+    const menu = agentOwnMenuItems({
       pinnable: listed || settings.agentLocks,
       pinned: isPinned,
       locked: locked.has(key),
@@ -117,6 +119,12 @@ export function useAgentOwnMenu(machines: readonly Machine[], watching: boolean)
       },
       t,
     });
+    if (!watching && machine.id === "local" && favorites && toggleFavorite) {
+      const id = entry.pane.pane_id;
+      const active = favorites.includes(id);
+      menu.unshift({ id: "favorite", icon: Star, label: active ? "Remove from favorites" : "Add to favorites", run: () => toggleFavorite(id, !active) });
+    }
+    return menu;
   };
   /** the row of a pane on a PC, as the host tree names it */
   const rowOf = (machineId: string, paneId: string): AgentRow | undefined => allRows.find(({ machine, entry }) => machine.id === machineId && entry.pane.pane_id === paneId);

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { groupSpaces, visibleWorkspaceRows } from "./HerdrMods.tsx";
+import { folderPath, groupSpaces, visibleWorkspaceRows } from "./HerdrMods.tsx";
 
 const rows = ["a", "b", "c"].map((workspace_id) => ({
   workspace: { workspace_id, agent_status: workspace_id === "b" ? "blocked" : "idle" }, children: [],
@@ -22,4 +22,10 @@ test("groups preserve unassigned workspaces, count descendants and expose matchi
 test("no host folders or broken references cannot hide workspaces", () => {
   expect(groupSpaces([], rows, new Map(), false)).toEqual(rows);
   expect(groupSpaces(groups.map((g) => ({ ...g, parent: "child" })), rows, new Map(), false)).toEqual(rows);
+});
+
+test("folder trails include every ancestor once and tolerate missing and cyclic parents", () => {
+  expect(folderPath(groups, "b")).toBe("Projects › Nested");
+  expect(folderPath(groups, "c")).toBe("");
+  expect(folderPath([{ ...groups[0]!, parent: "child" }, groups[1]!], "b")).toBe("Projects › Nested");
 });

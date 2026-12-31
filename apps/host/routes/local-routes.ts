@@ -1,4 +1,6 @@
-import { herdrMods } from "../herdr-host/mods.ts";
+import { sameOrigin } from "../services/access/machine-security.ts";
+import { sidebarAgents } from "../../../packages/protocol/agent-roster.ts";
+import { herdrMods, setFavorite } from "../herdr-host/mods.ts";
 import { badRequest, jsonResponse, setRequestRoute } from "../platform/http.ts";
 import { confirmedTargets, targetRefusals } from "../core/index.ts";
 import { errorResponse, wordedHeaders } from "../herdr/worded-errors.ts";
@@ -21,9 +23,21 @@ export function localRoutes(route: RouteRequest): RouteAnswer | Promise<RouteAns
   const { options, identityOf, browserSnapshot } = ctx.services;
   const { clientSnapshot, passiveSnapshot } = ctx.services.core;
   if (pathname === "/api/herdr-ui") {
+    const localDriver = !route.readOnly && !bridgeAuthorized && options.profile !== "machine";
+    if (request.method === "POST" && route.url.searchParams.has("favorite")) return (async () => {
+      const id = route.url.searchParams.get("favorite");
+      const on = route.url.searchParams.get("on");
+      const refused = () => jsonResponse({ error: "Favorite unavailable" }, 403);
+      if (!localDriver || !sameOrigin(request) || request.headers.get("x-herdr-machine") !== "1" || !id || (on !== "0" && on !== "1")) return refused();
+      try {
+        if (!sidebarAgents(await passiveSnapshot()).some(({ pane }) => pane.pane_id === id)) return refused();
+        if (await setFavorite(id, on === "1")) return jsonResponse({ ok: true }, 200, { "cache-control": "no-store" });
+      } catch { /* A removed terminal or missing mod is unavailable. */ }
+      return refused();
+    })();
     if (request.method !== "GET") return badRequest("method_not_allowed", "use GET");
     const mods = route.url.searchParams.get("mods");
-    if ((mods === "1" || mods === "groups" || mods === "limits") && !route.readOnly && !bridgeAuthorized && options.profile !== "machine") {
+    if ((mods === "1" || mods === "groups" || mods === "limits") && localDriver) {
       return herdrMods(mods).then((data) => jsonResponse(data, 200, { "cache-control": "no-store" }));
     }
     return jsonResponse(readHerdrUi(options.herdrConfigPath), 200, { "cache-control": "no-store" });

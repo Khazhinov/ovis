@@ -1,3 +1,4 @@
+import { coreConnection, hcMachine, runtime } from "../herdr-core/runtime.ts";
 import { execFile } from "node:child_process";
 import { readFile, stat } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
@@ -64,19 +65,42 @@ async function readLimits(home: string): Promise<Pick<HerdrMods, "limits" | "lef
   return { limits, left: data?.show === "left" };
 }
 
+const favorite = "kit.favorite";
+
+async function enabled(home: string) {
+  return isAbsolute(home) && runtime() === "herdr-core" && !hcMachine()
+    && (await stat(join(home, "mods/agent-favorites/main.js"))).isFile();
+}
+
+async function readFavorites(home: string) {
+  if (!await enabled(home)) return undefined;
+  const { terminals } = await coreConnection().call("terminal.list", { labels: { [favorite]: "1" } });
+  return terminals.filter((t) => t.state === "live" && t.labels[favorite] === "1").map((t) => t.address);
+}
+
+export async function setFavorite(id: string, on: boolean) {
+  if (!/^t[a-z0-9]+$/.test(id) || !await enabled(process.env["OVIS_HERDR_APP_HOME"] ?? "")) return false;
+  await coreConnection().call("terminal.label", { terminal: id, labels: { [favorite]: on ? "1" : "" } });
+  return true;
+}
+
 const empty: HerdrMods = { groups: [], limits: [], left: false };
 let cached: { until: number; result: ReturnType<typeof readLimits> } | undefined;
 
 export async function herdrMods(part: "groups" | "limits" | "1"): Promise<HerdrMods> {
   const home = process.env["OVIS_HERDR_APP_HOME"];
   if (!home || !isAbsolute(home)) return empty;
-  if (part === "groups") return { ...empty, groups: await readGroups(home).catch(() => []) };
+  const [groups, favorites] = part === "limits" ? [[], undefined] : await Promise.all([
+    readGroups(home).catch(() => []), readFavorites(home).catch(() => undefined),
+  ]);
+  if (part === "groups") return { ...empty, groups, favorites };
   if (!cached || Date.now() >= cached.until) {
     const result = readLimits(home).catch(() => ({ limits: [], left: false }));
-    const entry = { until: Infinity, result };
+    // While a collector refreshes, reuse a recent result for fast PWA reloads.
+    const previous = cached && Date.now() < cached.until + 60000 ? cached.result : null;
+    const entry = { until: Infinity, result: previous ?? result };
     cached = entry;
-    void result.then(() => { entry.until = Date.now() + 8000; });
+    void result.then(() => { entry.result = result; entry.until = Date.now() + 8000; });
   }
-  const groups = part === "1" ? await readGroups(home).catch(() => []) : [];
-  return { groups, ...await cached.result };
+  return { groups, favorites, ...await cached.result };
 }

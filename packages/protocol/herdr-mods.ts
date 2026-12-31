@@ -17,6 +17,7 @@ export interface LimitRow {
 
 export interface HerdrMods {
   groups: SpaceFolder[];
+  favorites?: string[] | undefined;
   limits: LimitRow[];
   left: boolean;
 }
