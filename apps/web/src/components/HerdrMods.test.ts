@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
-import { folderPath, groupSpaces, visibleWorkspaceRows } from "./HerdrMods.tsx";
+import { groupSpaces, visibleWorkspaceRows } from "./HerdrMods.tsx";
+
+import { filterWorkspaceGroups } from "../lib/sidebarFilter.ts";
 
 const rows = ["a", "b", "c"].map((workspace_id) => ({
   workspace: { workspace_id, agent_status: workspace_id === "b" ? "blocked" : "idle" }, children: [],
@@ -24,8 +26,10 @@ test("no host folders or broken references cannot hide workspaces", () => {
   expect(groupSpaces(groups.map((g) => ({ ...g, parent: "child" })), rows, new Map(), false)).toEqual(rows);
 });
 
-test("folder trails include every ancestor once and tolerate missing and cyclic parents", () => {
-  expect(folderPath(groups, "b")).toBe("Projects › Nested");
-  expect(folderPath(groups, "c")).toBe("");
-  expect(folderPath([{ ...groups[0]!, parent: "child" }, groups[1]!], "b")).toBe("Projects › Nested");
+test("a favorite keeps its folder trail, excludes siblings and leaves normal folds intact", () => {
+  const kept = filterWorkspaceGroups(rows, new Set(["b"]));
+  const tree = groupSpaces(groups, kept, new Map(), true);
+  expect(tree).toEqual([expect.objectContaining({ count: 1, entries: [expect.objectContaining({ entries: [rows[1]!] })] })]);
+  expect(visibleWorkspaceRows(tree)).toEqual([rows[1]!]);
+  expect(visibleWorkspaceRows(groupSpaces(groups, rows, new Map(), false))).toEqual([rows[2]!]);
 });

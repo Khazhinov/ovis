@@ -1,7 +1,7 @@
-import { Mods, groupSpaces, renderSpaceTree, visibleWorkspaceRows } from "./HerdrMods.tsx";
+import { Mods, SpaceStar, groupSpaces, renderSpaceTree, visibleWorkspaceRows } from "./HerdrMods.tsx";
 import { tally, usageCounters } from "../lib/usageCounters.ts";
 import { Fragment, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent } from "react";
-import { Bot, ChevronDown, ChevronRight, Ellipsis, Folder, FolderOpen, GitBranch, History, Pencil, Pin, PinOff, Plus, Terminal, Trash2, X } from "lucide-react";
+import { Bot, ChevronDown, ChevronRight, Ellipsis, Folder, FolderOpen, GitBranch, History, Pencil, Pin, PinOff, Plus, Star, Terminal, Trash2, X } from "lucide-react";
 
 import "./Sidebar.css";
 
@@ -212,12 +212,16 @@ export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, se
     if (selectedPaneId && viewedWorkspaceId) rememberViewedPane("workspace", machineId, viewedWorkspaceId, selectedPaneId);
   }, [machineId, selectedPaneId, viewedWorkspaceId]);
 
+  const mods = useContext(Mods);
+  const favorites = machineId === "local" && online && !watching ? mods.favorites : undefined;
+  const only = Boolean(favorites && mods.favoritesOnly);
   const worktreesFolded = (repoKey: string, children: readonly Pick<WorkspaceInfo, "workspace_id">[]): boolean => {
+    if (only) return filterFolds.get(repoKey) ?? false;
     if (filtered === null) return collapsedWorktrees.has(repoKey);
     return filterFolds.get(repoKey) ?? (collapsedWorktrees.has(repoKey) && !children.some((child) => filtered.revealedWorkspaces.has(child.workspace_id)));
   };
   const toggleWorktrees = (repoKey: string, folded: boolean): void => {
-    if (filtered === null) setWorktreeCollapsed(repoKey, !folded);
+    if (!only && filtered === null) setWorktreeCollapsed(repoKey, !folded);
     else setFilterFolds((current) => new Map(current).set(repoKey, !folded));
   };
 
@@ -292,7 +296,9 @@ export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, se
   const pins = useSyncExternalStore(subscribeSidebarPins, currentSidebarPins, currentSidebarPins);
   const pinnedIds = useMemo(() => pinnedWorkspaceIds(pins, machineId), [pins, machineId]);
   const shownGroups = useMemo(() => splitPinnedGroups(worktreeGroups, pinnedIds, (workspace) => workspace.workspace_id), [worktreeGroups, pinnedIds]);
-  const visibleGroups = useMemo(() => filtered === null ? shownGroups : { pinned: filterWorkspaceGroups(shownGroups.pinned, filtered.workspaces), rest: filterWorkspaceGroups(shownGroups.rest, filtered.workspaces) }, [shownGroups, filtered]);
+  const visibleGroups = useMemo(() => only && favorites
+    ? { pinned: [], rest: filterWorkspaceGroups(worktreeGroups, new Set(favorites.filter((id) => !filtered || filtered.workspaces.has(id)))) }
+    : filtered === null ? shownGroups : { pinned: filterWorkspaceGroups(shownGroups.pinned, filtered.workspaces), rest: filterWorkspaceGroups(shownGroups.rest, filtered.workspaces) }, [shownGroups, filtered, only, favorites, worktreeGroups]);
   const inSight = (group: WorkspaceGroup<WorkspaceInfo>): boolean => [group.workspace, ...group.children].some((member) => member.workspace_id === viewedWorkspaceId
     || (online && rollupStatus((panesByWorkspace.get(member.workspace_id) ?? EMPTY_PANES).map((pane) => sidebarStatus(machineId, store.pane(machineId, pane)))) === "blocked"));
   const drawnGroup = (group: WorkspaceGroup<WorkspaceInfo>): boolean => (panesByWorkspace.get(group.workspace.workspace_id)?.length ?? 0) > 0;
@@ -306,10 +312,12 @@ export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, se
   };
   const visibleBackground = () => backgroundApart && backgroundFolded ? parts(visibleGroups.rest).shown.map((group) => group.workspace.workspace_id).join("\n") : "";
   useSyncExternalStore(store.subscribe, visibleBackground, visibleBackground);
-  const mods = useContext(Mods);
-  const grouped = machineId === "local" && online && !watching && mods.groups.length > 0;
-  const [folds, setFolds] = useState(new Map<string, boolean>());
-  const entries = grouped ? groupSpaces(mods.groups, visibleGroups.rest.filter(drawnGroup), folds, filtering) : [];
+  const grouped = machineId === "local" && online && !watching && (only || mods.groups.length > 0);
+  const normalFolds = useState(new Map<string, boolean>());
+  const favoriteFolds = useState(new Map<string, boolean>());
+  const [folds, setFolds] = only ? favoriteFolds : normalFolds;
+  const groups = only ? mods.groups.map((g) => ({ ...g, folded: false })) : mods.groups;
+  const entries = grouped ? groupSpaces(groups, visibleGroups.rest.filter(drawnGroup), folds, filtering) : [];
   const visibleParts = grouped ? { people: visibleWorkspaceRows(entries), background: [], shown: [] } : parts(visibleGroups.rest);
   const movableParts = parts(shownGroups.rest);
   const drawnRows = workspaceRows([...visibleGroups.pinned, ...visibleParts.people, ...visibleParts.shown], (group) => worktreesFolded(group.workspace.worktree?.repo_key ?? "", group.children), viewedWorkspaceId ?? null).join("\n");
@@ -544,7 +552,11 @@ export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, se
     const ownWorkers = workspaceWorkers(workspace, panesByWorkspace.get(workspace.workspace_id) ?? EMPTY_PANES);
     const agentsAway = ownWorkers.length > 0 && agentsFolded(workspace.workspace_id, ownWorkers);
     const pinned = pinnedIds.includes(workspace.workspace_id);
+    const starred = favorites?.includes(workspace.workspace_id);
     return [
+      ...(favorites && mods.toggleFavorite ? [{ id: "favorite-space", icon: Star,
+        label: starred ? "Remove from favorites" : "Add to favorites",
+        run: () => mods.toggleFavorite?.(workspace.workspace_id, !starred) }] : []),
       pinned
         ? { id: "unpin-workspace", label: t("Unpin workspace"), icon: PinOff, run: () => togglePin(state) }
         : { id: "pin-workspace", label: t("Pin workspace"), icon: Pin, run: () => togglePin(state) },
@@ -619,7 +631,7 @@ export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, se
 
   const onDrop = (event: DragEvent<HTMLElement>, targetWorkspaceId: string): void => {
     // a move waits until the filter is cleared, also one dragged in from another window; the Herdr app's order is its own
-    if (filtered !== null || !arrange) return;
+    if (only || filtered !== null || !arrange) return;
     event.preventDefault();
     let payload: { machine_id?: string; workspace_id?: string };
     try { payload = JSON.parse(event.dataTransfer.getData("application/x-herdr-workspace")); } catch { return; }
@@ -688,7 +700,7 @@ export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, se
 
   const touchHandlers = useRef<Parameters<typeof watchTouchReorder>[1] | null>(null);
   touchHandlers.current = {
-    canLift: (id) => editingWorkspaceId !== id && !fixedIds.has(id) && !stillIds.has(id) && filtered === null && arrange,
+    canLift: (id) => editingWorkspaceId !== id && !fixedIds.has(id) && !stillIds.has(id) && !only && filtered === null && arrange,
     onLift: (id) => { setMenu(null); setTouchDrag({ source: id, over: id }); },
     onOver: (id) => setTouchDrag((current) => current && { ...current, over: id }),
     onDrop: (id, target) => {
@@ -728,7 +740,7 @@ export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, se
   })();
 
   const onRowKeyDown = (event: KeyboardEvent<HTMLDivElement>, workspaceId: string): void => {
-    if (filtered !== null || !arrange || !event.altKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
+    if (only || filtered !== null || !arrange || !event.altKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
     event.preventDefault();
     moveVisible(workspaceId, event.key === "ArrowUp" ? -1 : 1);
   };
@@ -757,7 +769,7 @@ export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, se
     const agentMenuOpen = agentMenu?.paneId === pane.pane_id;
     const toggleAgentMenu = (anchor: HTMLElement, point?: { x: number; y: number }, previousFocus?: HTMLElement | null): void =>
       setAgentMenu(agentMenuOpen ? null : { anchor, point, previousFocus, paneId: pane.pane_id, title, place });
-    return <li className={cn("workspace-agent group/wa relative flex items-center rounded-md transition-[background-color] duration-[var(--dur-fast)] ease-out motion-reduce:transition-none", selected ? "is-selected bg-[var(--side-selected)]" : online && "hover:bg-[var(--side-hover)]", context && "is-filter-context")} data-agent-pane={pane.pane_id} data-favorite={(machineId === "local" && mods.favorites?.includes(pane.pane_id)) || undefined}
+    return <li className={cn("workspace-agent group/wa relative flex items-center rounded-md transition-[background-color] duration-[var(--dur-fast)] ease-out motion-reduce:transition-none", selected ? "is-selected bg-[var(--side-selected)]" : online && "hover:bg-[var(--side-hover)]", context && "is-filter-context")} data-agent-pane={pane.pane_id}
       onMouseDownCapture={(event) => { if (online && (event.button === 2 || (event.button === 0 && event.ctrlKey))) event.preventDefault(); }}
       onContextMenu={online ? (event) => onRowContextMenu(event, toggleAgentMenu) : undefined}>
       <button type="button" className="workspace-agent-select relative flex flex-auto items-center gap-[var(--space-2)] w-full min-w-0 min-h-[var(--side-row)] py-0 pr-[var(--space-6)] pl-[var(--agent-indent)] border-0 rounded-md bg-transparent text-text text-left cursor-pointer [&>.sidebar-mark]:me-[calc(-1*var(--space-2))] focus-visible:outline-offset-[var(--ring-offset)] focus-visible:scroll-my-[calc(var(--ring-offset)+var(--space-1))] disabled:cursor-default" disabled={!online} aria-current={selected ? "true" : undefined}
@@ -807,6 +819,7 @@ export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, se
     const branchTitle = branch?.branch ?? (branch?.isDetached ? t("Detached HEAD") : null);
     // the row says the workspace's name, the one its owner gave it or herdr made from the branch
     const rowTitle = workspace.label;
+    const star = favorites?.includes(workspace.workspace_id) && <SpaceStar />;
     const secondaryBranch = linked && branchTitle && workspace.label !== branchTitle && workspace.label !== worktreeLabel(branchTitle) ? branchTitle : null;
     // the compact rows (the default), as herdr-app's Spaces list: one line, the name without herdr's worktree prefix and
     // hash, and a branch other than the default one dim at its end, unless it only repeats the name
@@ -836,7 +849,7 @@ export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, se
       + (agentsAway ? allWorkers.length : 0);
     const editingWorkspace = editingWorkspaceId === workspace.workspace_id;
     // a row that cannot move still drags its pane into half of the pane area; on herdr-core only the move is off
-    const placed = fixedIds.has(workspace.workspace_id) || stillIds.has(workspace.workspace_id) || filtered !== null;
+    const placed = only || fixedIds.has(workspace.workspace_id) || stillIds.has(workspace.workspace_id) || filtered !== null;
     const fixed = grouped || placed || !arrange;
     const filterNote = context && selected ? <span className={FILTER_NOTE_CLASS}>{t("Selected")}</span> : null;
     const menuOpen = menu?.workspace.workspace_id === workspace.workspace_id;
@@ -970,13 +983,13 @@ export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, se
             }}
           /> : place !== null ? <span className="workspace-copy is-two-line flex flex-col items-stretch justify-center flex-auto gap-[var(--space-1)] min-w-0">
             <span className="workspace-line flex items-baseline gap-[var(--space-2)] min-w-0">
-              <span className={cn("workspace-name flex-[0_1_auto] min-w-0 overflow-hidden text-md leading-[var(--lh-tight)] text-ellipsis whitespace-nowrap", selected ? "text-text-strong font-[var(--fw-selected)]" : "text-text-dim font-[var(--fw-regular)]", context && FILTER_DIM_TEXT)}>{rowTitle}</span>
+              <span className={cn("workspace-name flex-[0_1_auto] min-w-0 overflow-hidden text-md leading-[var(--lh-tight)] text-ellipsis whitespace-nowrap", selected ? "text-text-strong font-[var(--fw-selected)]" : "text-text-dim font-[var(--fw-regular)]", context && FILTER_DIM_TEXT)}>{star}{rowTitle}</span>
               {foldedCount > 0 && <span className="workspace-fold-count flex-none text-text-dim text-xs tabular-nums leading-[var(--lh-tight)]" aria-hidden="true">+{foldedCount}</span>}
               {filterNote}
             </span>
             {place && <span className="workspace-place min-w-0 overflow-hidden text-text-dim text-xs leading-[var(--lh-tight)] text-ellipsis whitespace-nowrap">{place}</span>}
           </span> : <span className="workspace-copy flex items-baseline flex-auto gap-[var(--space-2)] min-w-0">
-            <span className={cn("workspace-name flex-[0_1_auto] min-w-0 overflow-hidden text-md leading-[var(--lh-tight)] text-ellipsis whitespace-nowrap", selected ? "text-text-strong font-[var(--fw-selected)]" : "text-text-dim font-[var(--fw-regular)]", context && FILTER_DIM_TEXT)}>{shownTitle}</span>
+            <span className={cn("workspace-name flex-[0_1_auto] min-w-0 overflow-hidden text-md leading-[var(--lh-tight)] text-ellipsis whitespace-nowrap", selected ? "text-text-strong font-[var(--fw-selected)]" : "text-text-dim font-[var(--fw-regular)]", context && FILTER_DIM_TEXT)}>{star}{shownTitle}</span>
             {!compact && secondaryBranch && <span className={cn("worktree-workspace-label flex-1 min-w-0 overflow-hidden text-text-dim text-xs leading-[var(--lh-tight)] text-ellipsis whitespace-nowrap", context && selected && "hidden")}>{secondaryBranch}</span>}
             {branchTail && <span className={cn("workspace-branch-tail flex-[0_99999_auto] min-w-0 overflow-hidden text-text-dim text-sm leading-[var(--lh-tight)] text-ellipsis whitespace-nowrap", !menuOpen && "[@media(hover:hover)_and_(pointer:fine)]:invisible [@media(hover:hover)_and_(pointer:fine)]:group-hover/wh:visible [@media(hover:hover)_and_(pointer:fine)]:group-focus-within/wh:visible")}>{branchTail}</span>}
             {foldedCount > 0 && <span className="workspace-fold-count flex-none text-text-dim text-xs tabular-nums leading-[var(--lh-tight)]" aria-hidden="true">+{foldedCount}</span>}
@@ -1079,6 +1092,7 @@ export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, se
             <p className={PINNED_LABEL_CLASS} aria-hidden="true"><span className={PINNED_LABEL_SPAN_CLASS}><Pin />{t("Pinned")}</span></p>
             <ul className={cn(WORKSPACE_LIST_CLASS, "workspace-list-pinned", PINNED_LIST_CLASS)} aria-label={t("Pinned")}>{visibleGroups.pinned.map(renderGroup)}</ul>
           </>}
+          {only && !entries.length && !filtering && <p className="tree-state" role="status">No favorite spaces. Open a space menu and choose Add to favorites.</p>}
           <ul className={WORKSPACE_LIST_CLASS}>{grouped
             ? renderSpaceTree(entries, (id, open) => setFolds((previous) => new Map(previous).set(id, open)), filtering, renderGroup)
             : visibleParts.people.map(renderGroup)}</ul>

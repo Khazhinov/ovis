@@ -1,4 +1,4 @@
-import { folderPath, Mods } from "./HerdrMods.tsx";
+import { SpaceStar, Mods } from "./HerdrMods.tsx";
 import { hasOngoingWork, isAgentBusy } from "../../../../packages/protocol/agent-status.ts";
 import { machineOnline, machineSessionEnded } from "../lib/relay/pcSession.ts";
 import { memo, type RefObject, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -72,6 +72,7 @@ const GROUP_INK_CLASS: Record<AgentGroup, string> = {
 };
 
 interface AgentRowBodyProps {
+  favorite?: boolean;
   mark: string | null;
   markKind: string | null;
   title: string;
@@ -126,7 +127,7 @@ export function blockedLabel(pane: Pick<HerdrPane, "agent_kind" | "agent_message
   return pane.agent_message?.trim() || null;
 }
 
-function AgentRowBody({ mark, markKind, title, name, context, tokens, backgroundTasks, plan, paneContext, status, note = null, muted, locked = false, blockedNote: blocked = null, blockedLabel: blockedShort = null, progress, helper = false, since = null, oneLine, twoLineGrid, online, selected, picked, filterContext, stateSaid, stateOwn }: AgentRowBodyProps) {
+function AgentRowBody({ favorite, mark, markKind, title, name, context, tokens, backgroundTasks, plan, paneContext, status, note = null, muted, locked = false, blockedNote: blocked = null, blockedLabel: blockedShort = null, progress, helper = false, since = null, oneLine, twoLineGrid, online, selected, picked, filterContext, stateSaid, stateOwn }: AgentRowBodyProps) {
   const t = useT();
   const showProgress = progress !== undefined && isAgentBusy(status);
   const mutedContext = online && filterContext;
@@ -138,7 +139,7 @@ function AgentRowBody({ mark, markKind, title, name, context, tokens, background
       {markKind && <span className="visually-hidden">{markKind}: </span>}
       <span className={cn("agent-main", oneLine ? "flex flex-wrap items-baseline gap-[var(--space-2)] min-w-0 h-[calc(var(--fs-md)*var(--lh-tight))] overflow-hidden" : "contents")}>
         <span className={cn("agent-title-line flex flex-wrap items-center gap-[var(--space-1)] min-w-0 h-[calc(var(--fs-md)*var(--lh-tight))] overflow-hidden", oneLine && "flex-[0_1_auto] max-w-full")}>
-          <span className={cn("agent-title max-w-full overflow-hidden leading-[var(--lh-tight)] text-ellipsis whitespace-nowrap text-md", selected ? "font-[var(--fw-selected)]" : "font-[var(--fw-regular)]", mutedContext ? "text-text-dim" : selected || picked ? "text-text-strong" : "text-text-dim")}>{title}</span>
+          <span className={cn("agent-title max-w-full overflow-hidden leading-[var(--lh-tight)] text-ellipsis whitespace-nowrap text-md", selected ? "font-[var(--fw-selected)]" : "font-[var(--fw-regular)]", mutedContext ? "text-text-dim" : selected || picked ? "text-text-strong" : "text-text-dim")}>{favorite && <SpaceStar />}{title}</span>
           {status === "blocked" && blockedShort && <span className="agent-blocked flex-none overflow-hidden text-status-blocked text-xs leading-[var(--lh-tight)] text-ellipsis whitespace-nowrap" aria-hidden={blocked !== null && blocked !== blockedShort ? "true" : undefined}>{blockedShort}</span>}
           {status === "blocked" && blocked !== null && blocked !== blockedShort && <span className="visually-hidden">{blocked}</span>}
           {/* how far the agent says it is, while it works or waits: its percent after the title, and in words for a
@@ -414,14 +415,14 @@ const AgentItem = memo(function AgentItem({ base, agent, agentLabel, count, rowT
   const row = { machine, entry };
   const { online, title, ownTitle, name, mark, context, place, markKind, tokens } = describeAgent(row, oneLine, count, rowTokens, t, autoLabels);
   const mods = useContext(Mods);
-  const path = machine.id === "local" ? folderPath(mods.groups, entry.workspace.workspace_id) : "";
-  const favorite = machine.id === "local" && mods.favorites?.includes(pane.pane_id);
+  const space = machine.id === "local" && mods.favorites && ![title, ...context.split(" · "), ...tokens].includes(entry.workspace.label) ? entry.workspace.label : "";
+  const favorite = machine.id === "local" && mods.favorites?.includes(entry.workspace.workspace_id);
   const spoken = [title, markKind, ...(depth > 0 ? [] : [name, ...context.split(" · ")])];
   const missingContext = [entry.canonicalAgent, entry.workspace.label, machine.name].filter((part) => part && !spoken.includes(part)).join(" · ");
   const blocked = online && status === "blocked" ? blockedNote(pane, t) : null;
   const blockedShort = online && status === "blocked" ? blockedLabel(pane, t) : null;
   const progress = online && pane.agent_progress !== undefined && isAgentBusy(status) ? t("Progress {percent}%", { percent: pane.agent_progress }) : null;
-  const tooltip = [...new Set([pane.pane_id, path, title, ownTitle, agent?.title?.trim(), place, count === 1 ? machine.name : null, startedBy, blocked, progress, ...tokens, markKind, name, agent?.display_agent, pane.cwd, offlineWord].filter(Boolean))].join("\n");
+  const tooltip = [...new Set([pane.pane_id, space, title, ownTitle, agent?.title?.trim(), place, count === 1 ? machine.name : null, startedBy, blocked, progress, ...tokens, markKind, name, agent?.display_agent, pane.cwd, offlineWord].filter(Boolean))].join("\n");
   const pinKey = sidebarPinKey(machine.id, pane.pane_id);
   const toggleMenu = (anchor: HTMLElement, point?: { x: number; y: number }, previousFocus?: HTMLElement | null): void =>
     setMenu(menuOpen ? null : { key: pinKey, anchor, point, previousFocus });
@@ -429,7 +430,7 @@ const AgentItem = memo(function AgentItem({ base, agent, agentLabel, count, rowT
   const stateSaid = group !== undefined && knownStatus(status) === group;
   const stateOwn = group !== undefined && !stateSaid;
   const hasTime = since !== null && !(oneLine && filterContext && selected);
-  return <li data-favorite={favorite || undefined}
+  return <li
     className={cn(
       "agent-item group/agent relative items-center rounded-md transition-[background-color] duration-[var(--dur-fast)] ease-out motion-reduce:transition-none",
       hidden ? "hidden" : "flex",
@@ -495,7 +496,7 @@ const AgentItem = memo(function AgentItem({ base, agent, agentLabel, count, rowT
       }}>
       {missingContext && <span className="visually-hidden">{missingContext} · </span>}
       {picked && <span className="visually-hidden">{t("In selection")} · </span>}
-      <AgentRowBody mark={mark} markKind={markKind} title={title} name={name} context={oneLine ? context : [path, context].filter(Boolean).join(" · ")} tokens={oneLine && path ? [path, ...tokens] : tokens} backgroundTasks={online ? pane.background_tasks : 0} plan={online ? pane.plan : undefined} paneContext={online && sidebarContext ? pane.context : undefined} status={status} note={filterContext && selected ? t("Selected") : null} muted={muted} locked={locked} blockedNote={blocked} blockedLabel={blockedShort} progress={online ? pane.agent_progress : undefined} helper={depth > 0} since={since} oneLine={oneLine} twoLineGrid={twoLineGrid} online={online} selected={selected} picked={picked} filterContext={filterContext} stateSaid={stateSaid} stateOwn={stateOwn} />
+      <AgentRowBody favorite={Boolean(favorite)} mark={mark} markKind={markKind} title={title} name={name} context={oneLine ? context : [space, context].filter(Boolean).join(" · ")} tokens={oneLine && space ? [space, ...tokens] : tokens} backgroundTasks={online ? pane.background_tasks : 0} plan={online ? pane.plan : undefined} paneContext={online && sidebarContext ? pane.context : undefined} status={status} note={filterContext && selected ? t("Selected") : null} muted={muted} locked={locked} blockedNote={blocked} blockedLabel={blockedShort} progress={online ? pane.agent_progress : undefined} helper={depth > 0} since={since} oneLine={oneLine} twoLineGrid={twoLineGrid} online={online} selected={selected} picked={picked} filterContext={filterContext} stateSaid={stateSaid} stateOwn={stateOwn} />
     </button>
     <div className={cn(
       "agent-actions flex items-center flex-none",

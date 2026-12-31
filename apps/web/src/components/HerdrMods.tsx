@@ -1,6 +1,4 @@
-import { sidebarAgents } from "../../../../packages/protocol/agent-roster.ts";
-import type { SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
-import { createContext, useContext, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Folder, FolderOpen, Gauge, Star } from "lucide-react";
 import type { HerdrMods, SpaceFolder } from "../../../../packages/protocol/herdr-mods.ts";
 import { apiFetch } from "../lib/host.ts";
@@ -8,13 +6,14 @@ import { AgentMark } from "./AgentMark.tsx";
 import "./HerdrMods.css";
 
 const empty: HerdrMods = { groups: [], limits: [], left: false };
-export const Mods = createContext<HerdrMods & { toggleFavorite?: (id: string, on: boolean) => void }>(empty);
+export const Mods = createContext<HerdrMods & { favoritesOnly?: boolean; toggleFilter?: () => void; toggleFavorite?: (id: string, on: boolean) => void }>(empty);
 
 export function useHostMods(enabled: boolean) {
+  const [favoritesOnly, setOnly] = useState(false);
   const version = useRef(0);
   const [data, setData] = useState(empty);
   useLayoutEffect(() => {
-    if (!enabled) { setData(empty); return; }
+    if (!enabled) { setOnly(false); setData(empty); return; }
     const busy = new Set<string>();
     const controller = new AbortController();
     const refresh = async (part: "groups" | "limits") => {
@@ -44,7 +43,7 @@ export function useHostMods(enabled: boolean) {
   }, [enabled]);
   const toggleFavorite = async (id: string, on: boolean) => {
     try {
-      const response = await apiFetch("/api/herdr-ui?favorite=" + encodeURIComponent(id) + "&on=" + Number(on),
+      const response = await apiFetch("/api/herdr-ui?favoriteSpace=" + encodeURIComponent(id) + "&on=" + Number(on),
         { method: "POST", headers: { "x-herdr-machine": "1" } });
       if (!response.ok) throw new Error();
       version.current++;
@@ -57,66 +56,36 @@ export function useHostMods(enabled: boolean) {
       });
     } catch { window.alert("Could not update favorites. Check the host connection."); }
   };
-  return enabled ? { ...data, toggleFavorite } : empty;
+  return enabled ? { ...data, toggleFavorite, favoritesOnly, toggleFilter: () => setOnly((active) => !active) } : empty;
 }
 
-export function folderPath(groups: SpaceFolder[], id: string) {
-  const path: string[] = [];
-  const seen = new Set<string>();
-  let group = groups.find((g) => g.spaces.includes(id));
-  while (group && !seen.has(group.id)) {
-    seen.add(group.id);
-    path.unshift(group.name);
-    const parent = group.parent;
-    group = parent ? groups.find((g) => g.id === parent) : undefined;
-  }
-  return path.join(" › ");
+export function SpaceStar() {
+  return <Star className="host-space-star" size={12} fill="currentColor" aria-label="Favorite space" />;
 }
 
-export function FavoritesButton({ snapshot, onSelect, className }: {
-  snapshot: SessionSnapshot | null; onSelect: (id: string) => void; className: string;
-}) {
-  const { favorites, groups, toggleFavorite } = useContext(Mods);
-  const panel = useId();
+export function FavoritesButton() {
+  const { favorites, favoritesOnly, toggleFilter } = useContext(Mods);
   if (!favorites) return null;
-  const rows = sidebarAgents(snapshot).filter(({ pane }) => favorites.includes(pane.pane_id));
-  return <>
-    <button type="button" className={`icon-button host-star ${className}`} popoverTarget={panel}
-      aria-label="Favorite agents" title="Favorite agents"><Star aria-hidden="true" fill={rows.length ? "currentColor" : "none"} /></button>
-    <div id={panel} className="host-favorites-panel" popover="auto" role="region" aria-label="Favorite agents">
-      <h2>Favorite agents · {rows.length}</h2>
-      {!rows.length && <p>Open the ••• menu on an agent or right-click it and choose Add to favorites.</p>}
-      {rows.map(({ pane, workspace, agent, canonicalAgent }) => {
-        const name = agent?.title?.trim() || pane.title || canonicalAgent || pane.pane_id;
-        const path = [folderPath(groups, workspace.workspace_id), workspace.label].filter(Boolean).join(" › ");
-        return <div key={pane.pane_id}>
-          <button type="button" onClick={() => { document.getElementById(panel)?.hidePopover(); onSelect(pane.pane_id); }}>
-            <AgentMark agent={canonicalAgent ?? "terminal"} size={18} />
-            <span><strong>{name}</strong><small>{path}</small></span>
-          </button>
-          <button className="host-star" type="button" aria-label={"Remove from favorites: " + name}
-            onClick={() => toggleFavorite?.(pane.pane_id, false)}><Star size={17} fill="currentColor" /></button>
-        </div>;
-      })}
-    </div>
-  </>;
+  return <button type="button" className="btn btn-ghost sidebar-footer-action host-star"
+    aria-label="Favorite spaces" aria-pressed={favoritesOnly} title={favoritesOnly ? "Show all spaces" : "Show favorite spaces"}
+    onClick={toggleFilter}><Star aria-hidden="true" fill={favoritesOnly ? "currentColor" : "none"} /></button>;
 }
 
 const names: Record<string, string> = { codex: "Codex", claude: "Claude", antigravity: "Agy", opencode: "OpenCode", gemini: "Gemini" };
 const resetDate = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short" });
 const resetTime = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
 
-export function LimitsButton({ className }: { className: string }) {
+export function LimitsButton() {
   const { limits } = useContext(Mods);
   if (!limits.length) return null;
   return <>
-    <button type="button" className={`icon-button host-limits-toggle ${className}`} popoverTarget="host-limits-panel"
+    <button type="button" className="btn btn-ghost sidebar-footer-action host-limits-toggle" popoverTarget="host-limits-panel"
       aria-label="Agent limits" title="Agent limits"><Gauge aria-hidden="true" /></button>
-    <div id="host-limits-panel" popover="auto" role="region" aria-label="Agent limits"><AgentLimits panel /></div>
+    <div id="host-limits-panel" popover="auto" role="region" aria-label="Agent limits"><AgentLimits /></div>
   </>;
 }
 
-export function AgentLimits({ panel = false }: { panel?: boolean }) {
+function AgentLimits() {
   const { limits, left } = useContext(Mods);
   if (!limits.length) return null;
   const title = "Limits · " + (left ? "remaining" : "used");
@@ -141,8 +110,7 @@ export function AgentLimits({ panel = false }: { panel?: boolean }) {
       })}
     </div>;
   });
-  return panel ? <div className="host-limits"><h2>{title}</h2>{meters}</div>
-    : <details className="host-limits" open><summary>{title}</summary>{meters}</details>;
+  return <div className="host-limits"><h2>{title}</h2>{meters}</div>;
 }
 
 type Space = { workspace_id: string; agent_status: string };

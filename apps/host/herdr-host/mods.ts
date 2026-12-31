@@ -1,6 +1,6 @@
-import { coreConnection, hcMachine, runtime } from "../herdr-core/runtime.ts";
+import { hcMachine, runtime } from "../herdr-core/runtime.ts";
 import { execFile } from "node:child_process";
-import { readFile, stat } from "node:fs/promises";
+import { readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
 import type { HerdrMods, LimitRow, SpaceFolder } from "../../../packages/protocol/herdr-mods.ts";
@@ -65,22 +65,54 @@ async function readLimits(home: string): Promise<Pick<HerdrMods, "limits" | "lef
   return { limits, left: data?.show === "left" };
 }
 
-const favorite = "kit.favorite";
+const prefix = () => process.env["OVIS_HERDR_MACHINE"] ? process.env["OVIS_HERDR_MACHINE"] + "/" : "";
 
 async function enabled(home: string) {
   return isAbsolute(home) && runtime() === "herdr-core" && !hcMachine()
-    && (await stat(join(home, "mods/agent-favorites/main.js"))).isFile();
+    && (await stat(join(home, "mods/space-groups/main.js"))).isFile()
+    && (await stat(join(home, "mods/space-groups/star.svg"))).isFile();
+}
+
+async function stored(path: string): Promise<string[]> {
+  let data: unknown;
+  try { data = await config(path); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
+  if (!Array.isArray(data) || !data.every((id) => typeof id === "string")) throw new Error("Invalid favorites");
+  return data;
 }
 
 async function readFavorites(home: string) {
   if (!await enabled(home)) return undefined;
-  const { terminals } = await coreConnection().call("terminal.list", { labels: { [favorite]: "1" } });
-  return terminals.filter((t) => t.state === "live" && t.labels[favorite] === "1").map((t) => t.address);
+  const machine = prefix();
+  const ids = await stored(join(home, "space-favorites.json"));
+  return ids.filter((id) => id.startsWith(machine)).map((id) => id.slice(machine.length)).filter((id) => id && !id.includes("/"));
 }
 
+// Serialize local driver writes. A separate file keeps the desktop's folder data untouched.
+let saving = Promise.resolve();
 export async function setFavorite(id: string, on: boolean) {
-  if (!/^t[a-z0-9]+$/.test(id) || !await enabled(process.env["OVIS_HERDR_APP_HOME"] ?? "")) return false;
-  await coreConnection().call("terminal.label", { terminal: id, labels: { [favorite]: on ? "1" : "" } });
+  const home = process.env["OVIS_HERDR_APP_HOME"] ?? "";
+  if (!/^[a-zA-Z0-9_-]+$/.test(id) || !await enabled(home)) return false;
+  const path = join(home, "space-favorites.json");
+  const key = prefix() + id;
+  const write = saving.then(async () => {
+    const before = await stored(path);
+    const ids = new Set(before);
+    if (on === ids.has(key)) return;
+    if (on) ids.add(key);
+    else ids.delete(key);
+    const tmp = path + "." + crypto.randomUUID();
+    await writeFile(tmp, JSON.stringify([...ids]), { flag: "wx", mode: 0o600 });
+    try {
+      if (JSON.stringify(before) !== JSON.stringify(await stored(path))) throw new Error("Favorites changed");
+      await rename(tmp, path);
+    } finally { await unlink(tmp).catch(() => {}); }
+  });
+  saving = write.catch(() => {});
+  await write;
   return true;
 }
 

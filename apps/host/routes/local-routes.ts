@@ -1,5 +1,4 @@
 import { sameOrigin } from "../services/access/machine-security.ts";
-import { sidebarAgents } from "../../../packages/protocol/agent-roster.ts";
 import { herdrMods, setFavorite } from "../herdr-host/mods.ts";
 import { badRequest, jsonResponse, setRequestRoute } from "../platform/http.ts";
 import { confirmedTargets, targetRefusals } from "../core/index.ts";
@@ -24,15 +23,15 @@ export function localRoutes(route: RouteRequest): RouteAnswer | Promise<RouteAns
   const { clientSnapshot, passiveSnapshot } = ctx.services.core;
   if (pathname === "/api/herdr-ui") {
     const localDriver = !route.readOnly && !bridgeAuthorized && options.profile !== "machine";
-    if (request.method === "POST" && route.url.searchParams.has("favorite")) return (async () => {
-      const id = route.url.searchParams.get("favorite");
+    if (request.method === "POST" && route.url.searchParams.has("favoriteSpace")) return (async () => {
+      const id = route.url.searchParams.get("favoriteSpace");
       const on = route.url.searchParams.get("on");
       const refused = () => jsonResponse({ error: "Favorite unavailable" }, 403);
       if (!localDriver || !sameOrigin(request) || request.headers.get("x-herdr-machine") !== "1" || !id || (on !== "0" && on !== "1")) return refused();
       try {
-        if (!sidebarAgents(await passiveSnapshot()).some(({ pane }) => pane.pane_id === id)) return refused();
+        if (!(await passiveSnapshot()).workspaces.some((w) => w.workspace_id === id)) return refused();
         if (await setFavorite(id, on === "1")) return jsonResponse({ ok: true }, 200, { "cache-control": "no-store" });
-      } catch { /* A removed terminal or missing mod is unavailable. */ }
+      } catch { /* A removed space or missing mod is unavailable. */ }
       return refused();
     })();
     if (request.method !== "GET") return badRequest("method_not_allowed", "use GET");

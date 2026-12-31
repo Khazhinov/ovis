@@ -120,9 +120,9 @@ export function useAgentOwnMenu(machines: readonly Machine[], watching: boolean)
       t,
     });
     if (!watching && machine.id === "local" && favorites && toggleFavorite) {
-      const id = entry.pane.pane_id;
+      const id = entry.workspace.workspace_id;
       const active = favorites.includes(id);
-      menu.unshift({ id: "favorite", icon: Star, label: active ? "Remove from favorites" : "Add to favorites", run: () => toggleFavorite(id, !active) });
+      menu.unshift({ id: "favorite", icon: Star, label: active ? "Remove space from favorites" : "Add space to favorites", run: () => toggleFavorite(id, !active) });
     }
     return menu;
   };
