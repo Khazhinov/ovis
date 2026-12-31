@@ -273,8 +273,8 @@ function AlertsPage({ w, own, pcs }: { w: SettingsWords; own: PcView; pcs: reado
     setMsg(await turnOnAnew().catch(() => false) ? t.alertsOn : t.alertsFailed); setBusy(false);
   };
   const lost = tried === "missing" || tried === "gone", came = tried && tried !== "tries" ? { sent: w.old.sent, missing: w.old.missing, gone: w.old.gone, watch: w.old.onlyWatches, failed: w.old.sendFailed }[tried] : null;
-  /** What the switch itself does not say. */
-  const state = denied ? refusal : msg ?? (!supported ? byPhone ? w.alerts.updateApp : w.alerts.httpsOnly : now === "page" ? t.alertsNow(now) : now === "off" && !alertsOff() ? t.alertsNow("here") : null);
+  /** What the switch itself does not say: where they are on all the same, as the open page tells of them until somebody turns them off, and what is in the way of the rest. */
+  const state = [now === "page" ? t.alertsNow(now) : now === "off" && !alertsOff() && t.alertsNow("here"), denied ? refusal : msg ?? (!supported && (byPhone ? w.alerts.updateApp : w.alerts.httpsOnly))].filter(Boolean).join(" · ");
   const pcsOff = Array.isArray(heard["pcsOff"]) ? heard["pcsOff"].filter((x): x is string => typeof x === "string") : [];
   const filter = (name: "permission" | "error" | "workers", label: string) => <SwitchRow label={label} checked={alertsOf[name]} onChange={(on) => set("alertFilters", { [name]: on }, own)} />;
   return <>

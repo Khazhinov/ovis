@@ -18246,7 +18246,8 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     const allows = (may: string): Promise<void> => page.evaluate((may) => { sessionStorage.setItem("may", may); dispatchEvent(new Event("focus")); }, may);
     await see(alerts.getByRole("status").getByText("Alerts are on"));
     await allows("denied");
-    await see(alerts.getByRole("status").getByText("Allow notifications in your browser settings, then try again."));
+    // the open page goes on telling of them, for which it needs nobody's leave
+    await see(alerts.getByRole("status").getByText("On in the app · Allow notifications in your browser settings, then try again.", { exact: true }));
     await allows("granted");
     await button("Send test").click();
     await see(alerts.getByText("Test notification sent."));
@@ -18315,13 +18316,12 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     // who said no is told where that is changed
     await page.evaluate("sessionStorage.setItem('may', 'denied'); localStorage.setItem('ovis:settings', JSON.stringify({ alertsOn: false }))");
     await open("/settings/alerts");
-    await see(alerts.getByText("Allow notifications in your browser settings, then try again."));
+    // turned off altogether, they are not on in the app either
+    await see(alerts.getByText("Allow notifications in your browser settings, then try again.", { exact: true }));
     deepEqual([await turn.isDisabled(), await button("Send test").count()], [true, 0]);
     // allowed there, and back: at once, and not only as something else is drawn anew
     const says = await alerts.evaluate(async (alerts) => { sessionStorage.setItem("may", "default"); dispatchEvent(new Event("focus")); await new Promise((drawn) => { setTimeout(drawn); }); return alerts.textContent; });
-    ok(!says!.includes("Allow notifications in your browser settings") && await turn.isEnabled(), says!);
-    // turned off altogether, they are not on in the app either
-    ok(!says!.includes("On in the app"), says!);
+    ok(!says!.includes("Allow notifications in your browser settings") && !says!.includes("On in the app") && await turn.isEnabled(), says!);
   } },
 
   "where another page looks after the alerts, what is wrong with them is not told of this one": { async walk({ page, open }) {
@@ -20067,7 +20067,9 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     pc.gone("question:q1");
     await open("/settings/chat");
     const dialog = page.getByRole("dialog", { name: "Settings" }), tip = page.getByRole("dialog", { name: "About Show thinking" }), name = dialog.getByText("Show thinking", { exact: true });
-    await until(async () => (await dialog.boundingBox())!.y < 80);
+    // the sheet that waits gives way to the one with the rows, which comes up from below
+    await see(name);
+    await rest(name);
     const { x, y, height } = (await name.boundingBox())!;
     await page.touchscreen.tap(x + 10, y + height / 2);
     await see(tip.getByText("The agent's reasoning in the chat", { exact: false }));
