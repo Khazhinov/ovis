@@ -117,12 +117,12 @@ const odd: { of: string; text: string }[] = [
 ];
 it("gives each agent there is its message, and a command as well while its list of those is open (#8910)", async () => {
   const view: View = { columns: 100, rows: 40, over: ["Fix the login"], offers: [["compact", "Summarize what was said"], ["compare", "Look at two files"], ["model", "Switch model"]] };
-  for (const { id, input } of AGENTS) {
-    const drawings = DRAWINGS.filter(({ agent }) => agent === id);
+  for (const { id, ...agent } of AGENTS) {
+    const readsLine = "input" in agent, drawings = DRAWINGS.filter(({ agent }) => agent === id);
     // whoever tells its line has a drawing: what is said here of those is said of every agent
-    expect([id, drawings.length > 0]).toEqual([id, input !== undefined]);
+    expect([id, drawings.length > 0]).toEqual([id, readsLine]);
     for (const drawing of drawings) for (const text of ["Go on", "/compact", "/com"]) expect([nameOf(drawing), text, await typedFor(id, text, drawn(drawing, view), (paste) => drawn(drawing, view, { paste }))]).toEqual([nameOf(drawing), text, ["words", "enter"]]);
-    if (!input) expect([id, await typedFor(id, "Go on", "> ", (paste) => `> ${paste}`)]).toEqual([id, ["words", "enter"]]);
+    if (!readsLine) expect([id, await typedFor(id, "Go on", "> ", (paste) => `> ${paste}`)]).toEqual([id, ["words", "enter"]]);
   }
 });
 

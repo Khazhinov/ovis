@@ -266,7 +266,7 @@ const dsh: Drawing = {
     // a `/` takes the place of the sign
     const sign = held?.paste.startsWith("/") && !held.before ? "⌘" : "❯", rows = line ? behind(line.rows, `${sign} `, "  ") : [`❯ ${grey(hint)}`];
     return [...over, "", ...list.length > 0 ? [side + grey(`╭─ commands · ${list.length} items ${"─".repeat(Math.max(0, room - 23))}╮`), ...list, side + grey(`╰${"─".repeat(room)}╯`)] : [], side + frame(`╭${"─".repeat(room)}╮`),
-      ...rows.map((row, at) => `${side}${frame("│ ")}${line ? padded(row, room - 2) : row + " ".repeat(Math.max(0, room - 4 - hint.length))} ${frame("│")}`), side + frame(`╰${"─".repeat(room)}╯`), `${side}  ${grey("claude-haiku-5-5  ·  standard  ·  Workspace read/write")}`, grey("  ~/shop      dsh-tui v0.19.0")];
+      ...rows.map((row) => `${side}${frame("│ ")}${line ? padded(row, room - 2) : row + " ".repeat(Math.max(0, room - 4 - hint.length))} ${frame("│")}`), side + frame(`╰${"─".repeat(room)}╯`), `${side}  ${grey("claude-haiku-5-5  ·  standard  ·  Workspace read/write")}`, grey("  ~/shop      dsh-tui v0.19.0")];
   },
 };
 
