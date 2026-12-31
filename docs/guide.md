@@ -550,6 +550,12 @@ An alert for an approval or a question with two short options (**Allow** / **Den
 the app, unless the question changed or was answered elsewhere meanwhile. Other questions, and
 alerts on iOS, in the relay app and on a device paired to watch only, open the pane.
 
+An alert lies on a locked phone, where others may read it. What looks like a secret in its title or
+text shows as `•••`: the keys of well-known services, `Authorization` lines, the values of `--token`,
+`password=` and the like, a password in an address, private keys and card numbers. Such an alert has
+no buttons, as it does not show all that you would allow: open the pane for that. A secret that looks
+like any other word is not found.
+
 ### Using the app
 
 On a phone:
@@ -1042,7 +1048,8 @@ workspace, sidebar, settings or picker action runs the same action here. The Set
 what it read; every other binding stays herdr's, and a key with no action behind it goes to the pane
 as typed, so the prefix pressed twice sends it.
 
-On a phone, use the header, the tab's ⋯ and the More menu for app actions. The terminal key bar is configured under
+On a phone, use the header, the tab's ⋯ and the More menu for app actions. On one with little height, a workspace's only
+tab takes no row: More has **New tab** and that tab's menu then. The terminal key bar is configured under
 **Settings → Terminal**. Plain PageUp/PageDown scroll the chat transcript, even while its message
 box is focused; in the terminal they belong to the running program. For an iPad keyboard without
 PageUp/PageDown, assign letters to **Scroll pane up** and **Scroll pane down**.
