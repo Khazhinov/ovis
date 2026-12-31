@@ -114,9 +114,8 @@ it.skipIf(process.platform === "win32")("answers a store only while the pane sti
     answers(names([agy.pid]), names([agy.pid]));
     expect(await resolveAgyStore(pane)).toMatchObject({ root, session, pid: agy.pid, path: transcript(session) });
     expect(asked()).toBe(2);
-    {
-      // Report the foreground name Antigravity's package runs under (macOS and Linux) while the stand-in holds a real lock.
-      const alias = names([agy.pid], ["agy"], "antigravity");
+    for (const [name, argv0] of [["antigravity", "agy"], ["agy.real", "agy.real"]] as const) {
+      const alias = names([agy.pid], [argv0], name);
       answers(alias, alias);
       expect(await resolveAgyStore(pane)).toMatchObject({ session, pid: agy.pid, path: transcript(session) });
       expect(asked()).toBe(2);
