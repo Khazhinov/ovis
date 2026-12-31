@@ -111,6 +111,7 @@ export function SidebarSplit({ shell, order, split, controls, onSplit, onFold }:
     const folds = typeof MutationObserver === "undefined" ? null : new MutationObserver(() => latest.current());
     observer.observe(box);
     const found = parts(box, order);
+    if (found) observer.observe(found.footer);
     for (const section of found ? [found.top, found.bottom] : []) {
       observer.observe(section);
       folds?.observe(section, { attributes: true, attributeFilter: ["class"] });

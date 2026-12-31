@@ -463,8 +463,8 @@ export function MachineSidebar(props: Props) {
     </section>
     {!hideAgentsList && !settings.agentGroups && !workspacesOnly && !agentsOnly && <SidebarSplit shell={shell} order={order} split={splits[order]} controls={listId} onSplit={changeSplit} onFold={foldSections} />}
     {!hideAgentsList && !settings.agentGroups && !workspacesOnly && !agentsOnly && agentList}
-    {props.selectedMachineId === "local" && !props.watching && <AgentLimits />}
     <footer className="sidebar-footer">
+      {props.selectedMachineId === "local" && !props.watching && <AgentLimits />}
       {props.footerStart}
       {/* no Install app here: a page knows it is installed only in the app's own window, so a row kept
           showing in every tab. */}

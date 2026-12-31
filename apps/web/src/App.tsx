@@ -166,7 +166,6 @@ function RosterActivity({ listed, shown, selectedMachineId, selectedPaneId, pres
   const activity = useSidebarActivityState(machines, selectedMachineId, presentedPaneId, panePresence, shareSeen);
   useAgentStateStamping(machines, activity);
 
-  const mods = useHostMods(machines.some((m) => m.id === "local" && m.state === "connected"));
   const machine = machines.find((m) => m.id === selectedMachineId);
   const selectedBase = machine?.snapshot?.panes.find((p) => p.pane_id === selectedPaneId) ?? null;
   const pane = useRosterOptionalPane(selectedMachineId, selectedBase);
@@ -196,10 +195,10 @@ function RosterActivity({ listed, shown, selectedMachineId, selectedPaneId, pres
     waiting: sessionTally.waiting,
     openNext: nextMachine !== undefined && nextPane !== undefined ? () => onOpen(nextMachine, nextPane) : null,
   }), [title, workspace, name, machines.length, pane?.cwd, sessionTally.waiting, nextMachine, nextPane, onOpen]);
-  return <Mods.Provider value={mods}><SidebarActivityProvider value={activity}><SessionSummaryContext.Provider value={summary}>
+  return <SidebarActivityProvider value={activity}><SessionSummaryContext.Provider value={summary}>
     <BackgroundAgentAnnouncer machines={sidebarMachines} openMachineId={selectedMachineId} openPaneId={presentedPaneId} />
     {children}
-  </SessionSummaryContext.Provider></SidebarActivityProvider></Mods.Provider>;
+  </SessionSummaryContext.Provider></SidebarActivityProvider>;
 }
 
 export function App() {
@@ -209,6 +208,7 @@ export function App() {
   const hiddenMachines = useHiddenMachines();
   const { alerts, alertsRef, alertsOn, alertsOnRef } = useAlertPrefs({ settings, resolvedLanguage });
   const { locked, setLocked, lockReason, pairCode, consumePairCode, pairingUnconfirmed, onPaired, auth, canSignOut, security, readBridgeHealth } = useAccessState({ ui: settings.uiFontFamily, chat: settings.chatFontFamily });
+  const mods = useHostMods(!locked && auth?.authenticated === true && auth.role === "drive" && auth.via !== "portal");
   const { machineSessions, machines, store, setMachines, machineRosterLoaded, setMachineRosterLoaded } = useRosterState();
   const [initialLink] = useState(() => {
     if (!linksSomewhere(pageSearch())) return null;
@@ -776,7 +776,7 @@ export function App() {
   return (
     <RosterContext.Provider value={store}>
     <PagePcs browserDrive={auth?.role === "drive" && auth.via !== "portal" && auth.via !== "open"} machines={machines} shown={pcListShown} watching={auth?.role === "watch"} carrierLost={carrierLost !== null} terminal={machineSessions.peek("local")?.socket}>
-    <RosterActivity listed={machines} shown={sidebarMachines} selectedMachineId={selectedMachineId} selectedPaneId={selectedPaneId}
+    <Mods.Provider value={mods}><RosterActivity listed={machines} shown={sidebarMachines} selectedMachineId={selectedMachineId} selectedPaneId={selectedPaneId}
       presentedPaneId={presentedPaneId} panePresence={panePresence}
       onOpen={onRosterOpen}>
     <MachineSessionsProvider sessions={machineSessions} machineIds={machineIds}><MachineContext.Provider value={selectedMachineId}><AppLayoutContext.Provider value={appLayout}><div className={cn("app [--file-panel-shown-w:min(max(320px,min(var(--file-panel-user-w,min(42vw,560px)),60vw)),calc(100vw-var(--sidebar-shown-w)-320px))] flex flex-col h-[var(--app-height,100dvh)]", sidebarCollapsed ? "sidebar-collapsed [--sidebar-shown-w:0px]" : "[--sidebar-shown-w:min(var(--sidebar-user-w,var(--sidebar-w)),50vw)]", glassHeader && "has-glass-header [@media(max-width:768px)]:[--header-over:calc(var(--header-h)+env(safe-area-inset-top,0px))] [:root[data-fold-cover][data-fold-rail]_&]:[--header-over:0px]")} style={sidebarWidth === null && filePanelWidth === null ? undefined : {
@@ -939,7 +939,7 @@ export function App() {
         onOpenGitUrl={openNewGitUrl}
         onOpenNewWorkspace={() => openNewOn(selectedMachineId)} />
     </div></AppLayoutContext.Provider></MachineContext.Provider></MachineSessionsProvider>
-    </RosterActivity>
+    </RosterActivity></Mods.Provider>
     </PagePcs>
     </RosterContext.Provider>
   );

@@ -1,7 +1,8 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { ChevronDown, ChevronRight, Folder, FolderOpen } from "lucide-react";
+import { ChevronDown, ChevronRight, Folder, FolderOpen, Gauge } from "lucide-react";
 import type { HerdrMods, SpaceFolder } from "../../../../packages/protocol/herdr-mods.ts";
 import { apiFetch } from "../lib/host.ts";
+import { AgentMark } from "./AgentMark.tsx";
 import "./HerdrMods.css";
 
 const empty: HerdrMods = { groups: [], limits: [], left: false };
@@ -18,7 +19,7 @@ export function useHostMods(enabled: boolean) {
       busy.add(part);
       let next = empty;
       try {
-        const response = await apiFetch("/api/herdr-ui?mods=" + part, { cache: "no-store", signal: controller.signal });
+        const response = await apiFetch("/api/herdr-ui?mods=" + part, { priority: "high", cache: "no-store", signal: controller.signal });
         const data = response.ok ? await response.json() : null;
         if (Array.isArray(data?.groups) && Array.isArray(data?.limits)) next = data;
       } catch { /* A missing mod only affects its own section. */ }
@@ -41,13 +42,32 @@ export function useHostMods(enabled: boolean) {
 }
 
 const names: Record<string, string> = { codex: "Codex", claude: "Claude", antigravity: "Agy", opencode: "OpenCode", gemini: "Gemini" };
-export function AgentLimits() {
+const resetDate = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short" });
+const resetTime = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
+
+export function LimitsButton({ className }: { className: string }) {
+  const { limits } = useContext(Mods);
+  if (!limits.length) return null;
+  return <>
+    <button type="button" className={`icon-button host-limits-toggle ${className}`} popoverTarget="host-limits-panel"
+      aria-label="Agent limits" title="Agent limits"><Gauge aria-hidden="true" /></button>
+    <div id="host-limits-panel" popover="auto" role="region" aria-label="Agent limits"><AgentLimits panel /></div>
+  </>;
+}
+
+export function AgentLimits({ panel = false }: { panel?: boolean }) {
   const { limits, left } = useContext(Mods);
   if (!limits.length) return null;
-  return <details className="host-limits" open>
-    <summary>Limits · {left ? "remaining" : "used"}</summary>
-    {limits.map((row, index) => <div className="host-meter" key={index} data-stale={row.stale || undefined}>
-      <strong>{Object.hasOwn(names, row.agent) ? names[row.agent] : row.agent} {row.label}{row.credits > 0 && " +" + row.credits}</strong>
+  const title = "Limits · " + (left ? "remaining" : "used");
+  const meters = limits.map((row, index) => {
+    const name = Object.hasOwn(names, row.agent) ? names[row.agent] : row.agent;
+    const first = limits[index - 1]?.agent !== row.agent;
+    const last = limits[index + 1]?.agent !== row.agent;
+    return <div className="host-meter" key={index} data-stale={row.stale || undefined}>
+      <div className="host-meter-mark" title={name} data-branch={first ? undefined : last ? "end" : "middle"}>
+        {first && <AgentMark agent={row.agent === "antigravity" ? "agy" : row.agent} size={17} />}
+      </div>
+      <strong title={name}>{row.label || "All"}{row.credits > 0 && " +" + row.credits}</strong>
       {row.text && <span>{row.text}</span>}
       {row.windows.map((w, i) => {
         const value = w.used === null ? null : Math.round(left ? 100 - w.used : w.used);
@@ -55,11 +75,13 @@ export function AgentLimits() {
         return <span key={i} title={reset?.toLocaleString()}>
           {w.name} <b>{value === null ? "?" : value + "%"}</b>
           {value !== null && <i><i style={{ width: Math.max(0, Math.min(100, value)) + "%", background: (w.used ?? 0) >= 90 ? "#ee816d" : (w.used ?? 0) >= 70 ? "#dca844" : "#56b99e" }} /></i>}
-          {reset && <small>{reset.toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</small>}
+          {reset && <small>{resetDate.format(reset)} <time dateTime={reset.toISOString()}>{resetTime.format(reset)}</time></small>}
         </span>;
       })}
-    </div>)}
-  </details>;
+    </div>;
+  });
+  return panel ? <div className="host-limits"><h2>{title}</h2>{meters}</div>
+    : <details className="host-limits" open><summary>{title}</summary>{meters}</details>;
 }
 
 type Space = { workspace_id: string; agent_status: string };
