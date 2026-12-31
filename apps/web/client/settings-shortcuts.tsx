@@ -1,15 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { HERDR_PREFIX_ACTIONS } from "./herdr-binding.ts";
+import { HOLD } from "./hold-key.ts";
 import { nameOf } from "./key-name.ts";
 import { choosing, composes, type Key, KEYS, MAC, ownKey, usualOf, whole, withChord, written } from "./keys.ts";
 import { AT_ROW, BTN, BTN_GHOST, Card, Choice, Row, SwitchRow } from "./settings-parts.tsx";
 import { set, settings } from "./settings.ts";
-import { keptAs, LISTED, riskOf } from "./shortcut-rules.ts";
+import { keptAs, LISTED, riskOf, ROWS } from "./shortcut-rules.ts";
 import { t } from "./words.ts";
 import type { SettingsWords } from "./words/settings/en.ts";
 
-/** In the order of today's settings, and then what only these screens do. */
-const ORDER: readonly Key[] = ["search", "find", "face", "write", "quote", "up", "down", "list", "begin", "newTab", "renameTab", "splitRight", "splitDown", "zoom", "closePane", "closeTab", "reopen", "paneBefore", "paneAfter", "tabBefore", "tabAfter", "workspaceBefore", "workspaceAfter", "agentBefore", "agentAfter", "settings", "waiting", "mine"];
 const NAMES: Readonly<Record<string, string>> = MAC ? { ctrl: "⌃", alt: "⌥", meta: "⌘", shift: "Shift" } : { ctrl: "Ctrl", alt: "Alt", meta: "Meta", shift: "Shift" };
 const SHORT: Readonly<Record<string, string>> = { ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→", Shift: "⇧" };
 /** The keys of a chord as they are written, ⌘ before Shift. */
@@ -23,11 +22,12 @@ const isTaken = (key: Key, chord: string): boolean => { const by = withChord(cho
 /** Settings → Shortcuts. The keys are kept on this device, for both clients. */
 export function ShortcutsPage({ w }: { w: SettingsWords }) {
   const o = w.old, s = w.shortcuts, [asks, setAsks] = useState<{ key: Key; problem?: string } | null>(null), [sure, setSure] = useState<{ key: Key; value: string } | null>(null), buttons = useRef(new Map<Key, HTMLButtonElement>());
-  /** `undefined` is the usual one again. */
-  const choose = (key: Key, value: string | null | undefined): void => {
-    const { [KEYS[key][1]!]: _, ...others } = settings.keys;
-    set("shortcutOverrides", value === undefined ? others : { ...others, [KEYS[key][1]!]: value });
+  /** Keeps it by the name that both clients have for what it does. `undefined` is the usual one again. */
+  const keep = (name: string, value: string | null | undefined): void => {
+    const { [name]: _, ...others } = settings.keys;
+    set("shortcutOverrides", value === undefined ? others : { ...others, [name]: value });
   };
+  const choose = (key: Key, value: string | null | undefined): void => keep(KEYS[key][1]!, value);
   const settle = (key: Key): void => { setSure(null); buttons.current.get(key)?.focus(); };
   /** Another window may have given it to something else since it was pressed: then it is asked for once more. */
   const sureOf = (key: Key, value: string): void => { settle(key); if (isTaken(key, whole(value))) setAsks({ key, problem: s.taken }); else choose(key, value); };
@@ -52,6 +52,12 @@ export function ShortcutsPage({ w }: { w: SettingsWords }) {
     return () => { choosing.now = false; window.removeEventListener("keydown", hear, true); document.removeEventListener("focusin", leave); };
   }, [asked]);
   const warns = (key: Key, value: string): string | undefined => { const risk = riskFor(key, value); return risk ? s[risk](short(whole(value))) : undefined; };
+  const face = (chord: string | null) => chord === null ? <span className="text-sm text-dim">{s.none}</span> : <Caps chord={chord} />;
+  /** It has no other key than its own. */
+  const hold = () => {
+    const isOff = settings.keys[HOLD.name] === null;
+    return <Row key="hold" label={s.names.hold} wide undo={isOff && (() => keep(HOLD.name, undefined))}><span data-whole="" className="flex min-w-0 justify-end"><Choice label={s.names.hold} value={isOff ? "off" : "default"} face={face(isOff ? null : HOLD.chord)} options={[{ value: "default", label: short(HOLD.chord) }, { value: "off", label: w.off }]} onChange={(value) => keep(HOLD.name, value === "off" ? null : undefined)} /></span></Row>;
+  };
   const row = (key: Key) => {
     const own = ownKey(key), usual = usualOf(key), its = written(key) === undefined ? null : own ? whole(own) : usual, lost = usual !== null && isTaken(key, usual), label = s.names[key];
     const on = asks?.key === key, waits = sure?.key === key ? sure.value : null;
@@ -68,12 +74,12 @@ export function ShortcutsPage({ w }: { w: SettingsWords }) {
       <span data-whole="" className="flex min-w-0 flex-wrap items-center justify-end gap-1">
         <button type="button" ref={(button) => { if (button) buttons.current.set(key, button); else buttons.current.delete(key); }} aria-pressed={on} aria-label={s.recordFor(label)} className={on ? `${BTN} border-accent` : `${BTN_GHOST} text-dim ${waits === null ? AT_ROW : ""}`} onClick={() => { setSure(null); setAsks(on ? null : { key }); }}>{on ? s.pressing : o.record}</button>
         {waits !== null ? <><button type="button" className={BTN} onClick={() => sureOf(key, waits)}>{s.saveAnyway}</button><button type="button" className={BTN} onClick={() => settle(key)}>{t.cancel}</button></>
-          : <Choice label={label} value={own ?? (usual === null || its !== null ? "default" : "off")} face={its === null ? <span className="text-sm text-dim">{s.none}</span> : <Caps chord={its} />} options={options} onChange={(value) => choose(key, value === "default" ? undefined : value === "off" ? null : value)} />}
+          : <Choice label={label} value={own ?? (usual === null || its !== null ? "default" : "off")} face={face(its)} options={options} onChange={(value) => choose(key, value === "default" ? undefined : value === "off" ? null : value)} />}
       </span>
     </Row>;
   };
   return <>
-    <Card>{ORDER.map(row)}</Card>
+    <Card>{ROWS.map((key) => key === "hold" ? hold() : row(key))}</Card>
     {Object.keys(settings.keys).length > 0 && <div><button type="button" className={BTN} onClick={() => { setSure(null); setAsks(null); set("shortcutOverrides", {}); }}>{o.resetShortcuts}</button></div>}
     <HerdrKeys w={w} />
   </>;
