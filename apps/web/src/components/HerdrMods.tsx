@@ -72,8 +72,9 @@ export function FavoritesButton() {
 }
 
 const names: Record<string, string> = { codex: "Codex", claude: "Claude", antigravity: "Agy", opencode: "OpenCode", gemini: "Gemini" };
-const resetDate = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short" });
-const resetTime = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
+const resetDay = new Intl.DateTimeFormat(undefined, { weekday: "short" });
+const resetDate = new Intl.DateTimeFormat(undefined, { day: "2-digit", month: "2-digit" });
+const resetTime = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
 export function LimitsButton() {
   const { limits } = useContext(Mods);
@@ -102,10 +103,13 @@ function AgentLimits() {
       {row.windows.map((w, i) => {
         const value = w.used === null ? null : Math.round(left ? 100 - w.used : w.used);
         const reset = w.reset && w.reset * 1000 > Date.now() ? new Date(w.reset * 1000) : null;
-        return <span key={i} title={reset?.toLocaleString()}>
-          {w.name} <b>{value === null ? "?" : value + "%"}</b>
+        return <span key={i} className="host-window" title={reset?.toLocaleString()}>
+          <span className="host-meter-label">
+            <b>{value === null ? "?" : value + "%"}</b>
+            <span>{w.name}</span>
+            {reset && <time dateTime={reset.toISOString()}>{resetDay.format(reset)} {resetDate.format(reset)} {resetTime.format(reset)}</time>}
+          </span>
           {value !== null && <i><i style={{ width: Math.max(0, Math.min(100, value)) + "%", background: (w.used ?? 0) >= 90 ? "#ee816d" : (w.used ?? 0) >= 70 ? "#dca844" : "#56b99e" }} /></i>}
-          {reset && <small>{resetDate.format(reset)} <time dateTime={reset.toISOString()}>{resetTime.format(reset)}</time></small>}
         </span>;
       })}
     </div>;

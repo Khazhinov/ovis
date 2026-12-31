@@ -10,7 +10,7 @@ The sidebar displays nested groups, status, counts and workspace labels. Guides 
 
 The limits panel follows the collector's used or remaining setting. It shows reset times in the browser time zone and dims stale data. The visible client refreshes every ten seconds. Groups and limits fall back independently if unavailable. Neither is shared with watch-only clients or bridged machines.
 
-In the sidebar footer, the gauge opens a separate limits panel above the controls. The provider icon groups related rows, including Antigravity model pools and Flow credits. Reset labels include the weekday, date and time. After authentication, both requests start before the workspace view finishes loading. During refresh the host can reuse its previous sample for up to a minute after cache expiry.
+In the sidebar footer, the gauge opens a separate limits panel above the controls. The provider icon groups related rows, including Antigravity model pools and Flow credits. The panel matches the sidebar width. Above each bar, the percentage sits on the left and the period and smaller reset timestamp sit on the right. On narrow screens the timestamp can wrap to a second line. It includes the weekday, numeric date and local 24-hour time. After authentication, both requests start before the workspace view finishes loading. During refresh the host can reuse its previous sample for up to a minute after cache expiry.
 
 With Agent Kit 0.1.10 or later, use the space menu to add or remove a star. The footer star filters the existing group tree, including pinned spaces in their original folders. Tap again to restore normal folds. A star on an agent identifies its space. Closing an agent leaves its space starred. Pins are independent.
 
