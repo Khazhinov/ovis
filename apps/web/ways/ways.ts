@@ -18235,6 +18235,8 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     const did = (): Promise<string | null> => page.evaluate<string | null>("sessionStorage.getItem('did')"), alerts = page.getByRole("dialog"), button = (name: string): Locator => alerts.getByRole("button", { name, exact: true }), turn = alerts.getByRole("switch", { name: "Alerts on this device" }), are = (on: boolean): Promise<void> => until(async () => await turn.isEnabled() && await turn.isChecked() === on);
     await open("/settings/alerts");
     await are(false);
+    // none reaches this device yet, and the open page tells of them all the same
+    await see(alerts.getByRole("status").getByText("On in the app", { exact: true }));
     equal(await alerts.getByText("Push alerts need HTTPS").count(), 0);
     await turn.click();
     await are(true);
@@ -18318,6 +18320,8 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     // allowed there, and back: at once, and not only as something else is drawn anew
     const says = await alerts.evaluate(async (alerts) => { sessionStorage.setItem("may", "default"); dispatchEvent(new Event("focus")); await new Promise((drawn) => { setTimeout(drawn); }); return alerts.textContent; });
     ok(!says!.includes("Allow notifications in your browser settings") && await turn.isEnabled(), says!);
+    // turned off altogether, they are not on in the app either
+    ok(!says!.includes("On in the app"), says!);
   } },
 
   "where another page looks after the alerts, what is wrong with them is not told of this one": { async walk({ page, open }) {

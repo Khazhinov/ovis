@@ -89,6 +89,22 @@ const drawn = (within: Locator): Promise<string[]> => within.locator("i, svg[rol
 }));
 const draws = async (within: Locator, wanted: string[], why = ""): Promise<void> => { let now: string[] = []; await until(async () => { now = await drawn(within); return now.join("\n") === wanted.join("\n"); }).catch(() => deepEqual(now, wanted, why)); };
 
+/** Who needs somebody, of whom one has stopped; what is done; who works, one of them with only a command left. */
+const LOOKS = {
+  herdr: { blocked: "!", failed: "icon", done: "point behind", working: "turns", background: "ring behind" }, classic: { blocked: "?", failed: "icon", done: "icon", working: "turns", background: "ring behind" }, earlier: { blocked: "?", failed: "icon", done: "icon", working: "breathes", background: "ring behind" },
+  dots: { blocked: "●", failed: "!", done: "●", working: "●", background: "●" }, symbols: { blocked: "×", failed: "!", done: "✓", working: "◐", background: "◐" },
+} as const;
+/** An agent in each of these ways, with a plain terminal beside one of them, and where their signs stand. */
+function eachWay(page: Page, pc: ScriptedPc): Record<"agents" | "tabs" | "head", Locator> {
+  pc.gone("question:q1");
+  pc.change("retry", { background: true });
+  pc.change("count", { failed: true });
+  pc.put({ kind: "pane", id: "sh", title: "sh", folder: "/home/me/shop", agent: null, status: "idle", since: 1, failed: false },
+    { kind: "workspace", id: "checkout", name: "checkout-api", panes: ["pay", "sh", "export", "retry"], tabs: ["pay-tab", "export-tab", "retry-tab"] },
+    { kind: "tab", id: "pay-tab", name: null, shape: { split: "right", share: 0.5, first: { pane: "pay" }, second: { pane: "sh" } }, alone: null });
+  return { agents: page.locator(".agents section").first().locator("xpath=.."), tabs: page.getByRole("navigation", { name: "checkout-api" }), head: page.locator("[data-pane='pay'] header") };
+}
+
 async function omoEffort({ page, pc, open }: Way): Promise<void> {
   pc.gone("question:q1");
   pc.change("pay", { status: "idle", agent: { id: "omo", name: "OmO" } });
@@ -183,39 +199,35 @@ export const AGENT_WAYS: Ways = {
     await see(news.getByText("Stopped on an error"));
   } },
 
-  "the signs of the agents are drawn as somebody chose in the list, on the tabs and in the head, at once and after a reload, and are heard as the same words": { ...DESK, async walk({ page, pc, open }) {
-    pc.gone("question:q1");
-    pc.change("retry", { background: true });
-    pc.change("count", { failed: true });
-    pc.put({ kind: "pane", id: "sh", title: "sh", folder: "/home/me/shop", agent: null, status: "idle", since: 1, failed: false },
-      { kind: "workspace", id: "checkout", name: "checkout-api", panes: ["pay", "sh", "export", "retry"], tabs: ["pay-tab", "export-tab", "retry-tab"] },
-      { kind: "tab", id: "pay-tab", name: null, shape: { split: "right", share: 0.5, first: { pane: "pay" }, second: { pane: "sh" } }, alone: null });
-    await open("/pane/pay");
-    const agents = page.locator(".agents section").first().locator("xpath=.."), tabs = page.getByRole("navigation", { name: "checkout-api" }), head = page.locator("[data-pane='pay'] header");
-    // who needs somebody, of whom one has stopped; what is done; who works, one of them with only a command left
-    const looks = {
-      classic: { blocked: "?", failed: "icon", done: "icon", working: "turns", background: "ring behind" }, earlier: { blocked: "?", failed: "icon", done: "icon", working: "breathes", background: "ring behind" }, dots: { blocked: "●", failed: "!", done: "●", working: "●", background: "●" },
-      symbols: { blocked: "×", failed: "!", done: "✓", working: "◐", background: "◐" }, herdr: { blocked: "!", failed: "icon", done: "point behind", working: "turns", background: "ring behind" },
+  // each by itself: all of them one after the other take longer than a way may on a busy runner
+  ...Object.fromEntries((Object.keys(LOOKS) as (keyof typeof LOOKS)[]).map((signs): [string, Ways[string]] => [`the signs of the agents are drawn as somebody chose in the list, on the tabs and in the head, at once and after a reload, and are heard as the same words: ${SIGNS[signs]}`, { ...DESK, async walk({ page, pc, open }) {
+    const is = LOOKS[signs], { agents, tabs, head } = eachWay(page, pc);
+    const all = async (): Promise<void> => {
+      const wanted = [`Question: ${is.blocked}`, `Stopped on an error: ${is.failed}`, `Done: ${is.done}`, `Working: ${is.working}`, `Working: ${is.working}`, `Background: ${is.background}`].sort();
+      let now: string[] = [];
+      await until(async () => { now = (await drawn(agents)).sort(); return now.join("\n") === wanted.join("\n"); }).catch(() => deepEqual(now, wanted, signs));
+      await draws(tabs, [`Question: ${is.blocked}`, `Done: ${is.done}`, `Background: ${is.background}`], signs);
     };
+    await open("/pane/pay");
     await see(tabs);
-    for (const signs of ["herdr", "classic", "dots", "earlier", "symbols"] as const) {
-      const is = looks[signs], all = async (): Promise<void> => {
-        const wanted = [`Question: ${is.blocked}`, `Stopped on an error: ${is.failed}`, `Done: ${is.done}`, `Working: ${is.working}`, `Working: ${is.working}`, `Background: ${is.background}`].sort();
-        let now: string[] = [];
-        await until(async () => { now = (await drawn(agents)).sort(); return now.join("\n") === wanted.join("\n"); }).catch(() => deepEqual(now, wanted, signs));
-        await draws(tabs, [`Question: ${is.blocked}`, `Done: ${is.done}`, `Background: ${is.background}`], signs);
-      };
-      if (signs !== "herdr") {
-        await signed(page, SIGNS[signs]);
-        // the list behind the settings has them at once
-        await until(async () => { const now = await drawn(agents); return [`Done: ${is.done}`, `Question: ${is.blocked}`, `Working: ${is.working}`].every((one) => now.includes(one)); });
-        await open("/pane/pay");
-      }
-      await all();
-      await draws(head, [`Question: ${is.blocked}`], signs);
-      await page.reload();
-      await all();
+    if (signs !== "herdr") {
+      await signed(page, SIGNS[signs]);
+      // the list behind the settings has them at once
+      await until(async () => { const now = await drawn(agents); return [`Done: ${is.done}`, `Question: ${is.blocked}`, `Working: ${is.working}`].every((one) => now.includes(one)); });
+      await open("/pane/pay");
     }
+    await all();
+    await draws(head, [`Question: ${is.blocked}`], signs);
+    await page.reload();
+    await all();
+  } }])),
+
+  "an agent at rest whose jobs go on has the sign of those, one at rest is seen and not heard, and a terminal has no sign": { ...DESK, async walk({ page, pc, open }) {
+    const { tabs } = eachWay(page, pc);
+    await open("/pane/pay");
+    await signed(page, SIGNS.symbols);
+    await open("/pane/pay");
+    await draws(tabs, ["Question: ×", "Done: ✓", "Background: ◐"]);
     // one at rest whose jobs go on has the sign of those
     pc.change("retry", { status: "idle", background: undefined, backgroundCount: 1 });
     await draws(tabs, ["Question: ×", "Done: ✓", "Background: ◐"]);

@@ -16,7 +16,7 @@ import type { PcView } from "./pc.ts";
 import { ownOf, pcOf } from "./pcs.ts";
 import { BTN, BTN_GHOST, BTN_PRIMARY, CARD, Card, Choice, Fold, folded, FontField, Found, INPUT, KEY_ICONS, Row, Segmented, Sought, Stepper, stepRadio, SwitchRow, Toggle, useSought, Words } from "./settings-parts.tsx";
 import { HerdrRow } from "./settings-herdr.tsx";
-import { alertsOf, all, chatSize, chosen, fields, fileSize, heard, notifySettings, saved, set, settings, settingsVersion, speaks, subscribeSettings, touch, uiSize } from "./settings.ts";
+import { alertsOf, alertsOff, all, chatSize, chosen, fields, fileSize, heard, notifySettings, saved, set, settings, settingsVersion, speaks, subscribeSettings, touch, uiSize } from "./settings.ts";
 import { askAgain, discardFailed, editThemes, retrySave, sharedValue, syncPc, useSaveState } from "./settings-sync.ts";
 import { ThemeFile, useBrought } from "./settings-theme-files.tsx";
 import { CountsRow, VersionRow } from "./settings-update.tsx";
@@ -274,7 +274,7 @@ function AlertsPage({ w, own, pcs }: { w: SettingsWords; own: PcView; pcs: reado
   };
   const lost = tried === "missing" || tried === "gone", came = tried && tried !== "tries" ? { sent: w.old.sent, missing: w.old.missing, gone: w.old.gone, watch: w.old.onlyWatches, failed: w.old.sendFailed }[tried] : null;
   /** What the switch itself does not say. */
-  const state = denied ? refusal : msg ?? (!supported ? byPhone ? w.alerts.updateApp : w.alerts.httpsOnly : now === "page" ? t.alertsNow(now) : null);
+  const state = denied ? refusal : msg ?? (!supported ? byPhone ? w.alerts.updateApp : w.alerts.httpsOnly : now === "page" ? t.alertsNow(now) : now === "off" && !alertsOff() ? t.alertsNow("here") : null);
   const pcsOff = Array.isArray(heard["pcsOff"]) ? heard["pcsOff"].filter((x): x is string => typeof x === "string") : [];
   const filter = (name: "permission" | "error" | "workers", label: string) => <SwitchRow label={label} checked={alertsOf[name]} onChange={(on) => set("alertFilters", { [name]: on }, own)} />;
   return <>
