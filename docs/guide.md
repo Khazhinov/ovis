@@ -898,6 +898,7 @@ The `HERDR_WEB_*` names these settings had before Ovis took its name (`HERDR_WEB
 | `OVIS_CODEX_APP_SERVER` | unset (off) | Set to `1` on the Ovis host to use a private app server for supported new Codex launches on local herdr-core on Linux and macOS. This lets Chat send turns and answer approvals directly, and finish `$skill`, `/review`, `/rename`, `/goal`, `/status`, `/usage`, `/mcp` and `/skills` without the terminal. Codex's own remote control (`/rc`) is unavailable in these panes. |
 | `OVIS_CODEX_THREAD_ID` | unset (on) | Set to `0` before the first local Codex launch to skip [automatic thread ID setup](sdk-sessions.md#identify-a-local-codex-conversation). It leaves an ID already on the status line in place. |
 | `OVIS_CODEX_SHELL` | unset (off) | Set to `1` to enable the [Codex integration in new Bash and zsh terminals](sdk-sessions.md#follow-codex-in-an-interactive-shell). This also uses a private server for supported commands. |
+| `OVIS_CODEX_SEND_NOW_INTERRUPT` | unset (on) | Set to `0` on the host to let Codex take **Send now** at its next tool boundary. Ovis leaves the current turn running and can still show **Not confirmed** while delivery is uncertain. This affects terminal input only. |
 | `OVIS_TELEMETRY` | unset (on) | `0` sends no [anonymous usage counts](#anonymous-usage-counts), whatever the switch in Settings says. `DO_NOT_TRACK=1` does the same |
 | `OVIS_PUSH_SUBJECT` | this repository's URL | VAPID contact URL or `mailto:` address |
 | `OVIS_HERDR_BIN` | `herdr` | herdr executable used for terminal attach |

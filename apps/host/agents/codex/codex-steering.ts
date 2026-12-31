@@ -162,6 +162,9 @@ export async function interruptCodexSteering(explicit: boolean, text: string, su
           }
         }
       }
+      // Enter already put the message in Codex's buffer. Leave it there for the next tool
+      // boundary if requested. Seeing the buffer still does not prove delivery.
+      if (agent === "codex" && process.env["OVIS_CODEX_SEND_NOW_INTERRUPT"] === "0") return "unconfirmed";
       if (steer.restart) io.restarting();
       // the RPC's connect is awaited: by the time herdr is written to, the deadline may have passed
       await io.press(steer.key, () => now() < deadline);
