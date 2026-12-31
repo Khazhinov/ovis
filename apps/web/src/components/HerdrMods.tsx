@@ -76,19 +76,23 @@ const resetDay = new Intl.DateTimeFormat(undefined, { weekday: "short" });
 const resetDate = new Intl.DateTimeFormat(undefined, { day: "2-digit", month: "2-digit" });
 const resetTime = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 
-export function LimitsButton() {
-  const { limits } = useContext(Mods);
-  if (!limits.length) return null;
-  return <>
-    <button type="button" className="btn btn-ghost sidebar-footer-action host-limits-toggle" popoverTarget="host-limits-panel"
-      aria-label="Agent limits" title="Agent limits"><Gauge aria-hidden="true" /></button>
-    <div id="host-limits-panel" popover="auto" role="region" aria-label="Agent limits"><AgentLimits /></div>
-  </>;
-}
+const drawerLimitsKey = "ovis.herdr.drawerLimits";
 
-function AgentLimits() {
+export function useSidebarLimits(drawer: boolean) {
   const { limits, left } = useContext(Mods);
-  if (!limits.length) return null;
+  const [open, setOpen] = useState(() => {
+    try { return window.localStorage.getItem(drawerLimitsKey) !== "hidden"; }
+    catch { return true; }
+  });
+  function toggle() {
+    setOpen(!open);
+    try { window.localStorage.setItem(drawerLimitsKey, open ? "hidden" : "shown"); }
+    catch { /* Keep the choice for this view when storage is unavailable. */ }
+  }
+  if (!limits.length) return { panel: null, button: null };
+  const button = drawer && <button type="button" className="btn btn-ghost sidebar-footer-action host-limits-toggle"
+    aria-label="Agent limits" title={open ? "Hide agent limits" : "Show agent limits"}
+    aria-controls="host-limits-panel" aria-expanded={open} onClick={toggle}><Gauge aria-hidden="true" /></button>;
   const title = "Limits · " + (left ? "remaining" : "used");
   const meters = limits.map((row, index) => {
     const name = Object.hasOwn(names, row.agent) ? names[row.agent] : row.agent;
@@ -116,7 +120,10 @@ function AgentLimits() {
       })}
     </div>;
   });
-  return <div className="host-limits"><h2>{title}</h2>{meters}</div>;
+  const panel = <section id="host-limits-panel" className="host-limits" aria-label="Agent limits" hidden={drawer && !open}>
+    <h2>{title}</h2>{meters}
+  </section>;
+  return { panel, button };
 }
 
 type Space = { workspace_id: string; agent_status: string };

@@ -1,4 +1,4 @@
-import { LimitsButton, FavoritesButton } from "./HerdrMods.tsx";
+import { FavoritesButton, useSidebarLimits } from "./HerdrMods.tsx";
 import { tally } from "../lib/usageCounters.ts";
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
 import { ArrowDownAZ, ChevronDown, ChevronRight, Download, EyeOff, Pencil, Plug, Plus, RefreshCw, Search, Settings, Trash2, Unplug, X } from "lucide-react";
@@ -282,6 +282,8 @@ export function MachineSidebar(props: Props) {
     cancelAnimationFrame(settleFrame.current);
     settleFrame.current = requestAnimationFrame(() => { if (emptyField.current && !insideSidebar(document.activeElement)) closeFilter(); });
   };
+  const localMods = props.selectedMachineId === "local" && !props.watching;
+  const limits = useSidebarLimits(useMediaQuery(DRAWER_QUERY));
   const drawerOpen = props.drawerOpen === true;
   const stepRows = (event: KeyboardEvent<HTMLDivElement>) => {
     if ((event.key !== "ArrowUp" && event.key !== "ArrowDown") || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -464,11 +466,13 @@ export function MachineSidebar(props: Props) {
     {!hideAgentsList && !settings.agentGroups && !workspacesOnly && !agentsOnly && <SidebarSplit shell={shell} order={order} split={splits[order]} controls={listId} onSplit={changeSplit} onFold={foldSections} />}
     {!hideAgentsList && !settings.agentGroups && !workspacesOnly && !agentsOnly && agentList}
     <footer className="sidebar-footer">
+      {localMods && limits.panel}
       {props.footerStart}
       {/* no Install app here: a page knows it is installed only in the app's own window, so a row kept
           showing in every tab. */}
       <div className="sidebar-footer-row">
-        {props.selectedMachineId === "local" && !props.watching && <>{!agentsOnly && <FavoritesButton />}<LimitsButton /></>}
+        {localMods && !agentsOnly && <FavoritesButton />}
+        {localMods && limits.button}
         <button className="btn btn-ghost sidebar-footer-action sidebar-footer-settings" aria-label={t("Settings")} title={t("Settings (⌘⇧,)")} onClick={() => { tally(() => props.actions.counted?.("settings", "button")); props.actions.openSettings(); }}><Settings aria-hidden="true" /></button>
         <UsageMeters watching={props.watching} onLocalLogin={props.watching ? undefined : props.onUsageLogin} />
       </div>

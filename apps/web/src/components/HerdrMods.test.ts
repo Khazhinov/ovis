@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
-import { groupSpaces, visibleWorkspaceRows } from "./HerdrMods.tsx";
+import { act, createElement } from "react";
+import { openPage } from "../lib/page.fixture.ts";
+import { groupSpaces, Mods, useSidebarLimits, visibleWorkspaceRows } from "./HerdrMods.tsx";
 
 import { filterWorkspaceGroups } from "../lib/sidebarFilter.ts";
 
@@ -32,4 +34,36 @@ test("a favorite keeps its folder trail, excludes siblings and leaves normal fol
   expect(tree).toEqual([expect.objectContaining({ count: 1, entries: [expect.objectContaining({ entries: [rows[1]!] })] })]);
   expect(visibleWorkspaceRows(tree)).toEqual([rows[1]!]);
   expect(visibleWorkspaceRows(groupSpaces(groups, rows, new Map(), false))).toEqual([rows[2]!]);
+});
+
+test("drawer limits remember both choices without hiding desktop limits", async () => {
+  const page = openPage();
+  const row = { agent: "codex", label: "All", credits: 0, stale: false, text: "", windows: [] };
+  function Footer({ drawer }: { drawer: boolean }) {
+    const { panel, button } = useSidebarLimits(drawer);
+    return createElement("footer", null, panel, button);
+  }
+  const render = (drawer: boolean) => page.render(createElement(Mods.Provider,
+    { value: { groups: [], limits: [row], left: false } }, createElement(Footer, { drawer })));
+  const panel = () => page.one<HTMLElement>("#host-limits-panel");
+  const toggle = () => act(async () => { page.one<HTMLButtonElement>("button").click(); });
+  try {
+    await render(true);
+    expect(panel().hasAttribute("popover")).toBe(false);
+    expect(panel().hidden).toBe(false);
+    await toggle();
+    await page.render(null);
+    await render(true);
+    expect(panel().hidden).toBe(true);
+    expect(page.one("button").getAttribute("aria-expanded")).toBe("false");
+    await render(false);
+    expect(panel().hidden).toBe(false);
+    expect(page.container.querySelector("button")).toBeNull();
+    await render(true);
+    expect(panel().hidden).toBe(true);
+    await toggle();
+    await page.render(null);
+    await render(true);
+    expect(panel().hidden).toBe(false);
+  } finally { await page.close(); }
 });
