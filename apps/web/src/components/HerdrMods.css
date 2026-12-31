@@ -21,7 +21,8 @@
 .host-meter-usage b { white-space: nowrap; }
 .host-meter-usage > span { color: var(--text-dim); font-size: 10px; }
 .host-meter-label time { color: var(--text-dim); font-size: 9px; }
-.host-meter i { display: block; border-radius: 2px; height: 3px; background: color-mix(in srgb, currentColor 12%, transparent); margin-block: 2px; }
+.host-meter i { display: block; border-radius: 2px; height: 3px; background: color-mix(in srgb, currentColor 12%, transparent); }
+.host-window > i { margin-block: 5px 2px; }
 
 .host-meter-mark { display: grid; place-items: center; width: 19px; align-self: stretch; position: relative; }
 .host-meter-mark[data-branch]::before, .host-meter-mark[data-branch]::after {
