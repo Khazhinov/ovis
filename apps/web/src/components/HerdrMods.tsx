@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useLayoutEffect, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Folder, FolderOpen, Gauge } from "lucide-react";
 import type { HerdrMods, SpaceFolder } from "../../../../packages/protocol/herdr-mods.ts";
 import { apiFetch } from "../lib/host.ts";
@@ -10,7 +10,7 @@ export const Mods = createContext(empty);
 
 export function useHostMods(enabled: boolean) {
   const [data, setData] = useState(empty);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!enabled) { setData(empty); return; }
     const busy = new Set<string>();
     const controller = new AbortController();
