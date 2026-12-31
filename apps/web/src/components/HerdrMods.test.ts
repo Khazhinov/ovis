@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { groupSpaces } from "./HerdrMods.tsx";
+import { groupSpaces, visibleWorkspaceRows } from "./HerdrMods.tsx";
 
 const rows = ["a", "b", "c"].map((workspace_id) => ({
   workspace: { workspace_id, agent_status: workspace_id === "b" ? "blocked" : "idle" }, children: [],
@@ -10,10 +10,14 @@ const groups = [
 ];
 test("groups preserve unassigned workspaces, count descendants and expose matching rows on search", () => {
   const closed = groupSpaces(groups, rows, new Map(), false);
-  expect(closed).toEqual([expect.objectContaining({ count: 2, status: "blocked", open: false }), rows[2]]);
+  expect(closed).toEqual([expect.objectContaining({ count: 2, status: "blocked", open: false }), rows[2]!]);
   const opened = groupSpaces(groups, rows, new Map([["root", false]]), false);
   expect(opened).toEqual(groupSpaces(groups, rows, new Map(), true));
-  expect(opened.flatMap((entry) => "workspace" in entry ? [entry.workspace.workspace_id] : [])).toEqual(["b", "a", "c"]);
+  expect(opened).toEqual([expect.objectContaining({
+    entries: [expect.objectContaining({ entries: [rows[1]!] }), rows[0]!],
+  }), rows[2]!]);
+  expect(visibleWorkspaceRows(opened)).toEqual([rows[1]!, rows[0]!, rows[2]!]);
+  expect(visibleWorkspaceRows(closed)).toEqual([rows[2]!]);
 });
 test("no host folders or broken references cannot hide workspaces", () => {
   expect(groupSpaces([], rows, new Map(), false)).toEqual(rows);

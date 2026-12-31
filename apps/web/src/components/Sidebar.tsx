@@ -1,4 +1,4 @@
-import { Mods, groupSpaces, folderButton } from "./HerdrMods.tsx";
+import { Mods, groupSpaces, renderSpaceTree, visibleWorkspaceRows } from "./HerdrMods.tsx";
 import { tally, usageCounters } from "../lib/usageCounters.ts";
 import { Fragment, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent } from "react";
 import { Bot, ChevronDown, ChevronRight, Ellipsis, Folder, FolderOpen, GitBranch, History, Pencil, Pin, PinOff, Plus, Terminal, Trash2, X } from "lucide-react";
@@ -310,7 +310,7 @@ export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, se
   const grouped = machineId === "local" && online && !watching && mods.groups.length > 0;
   const [folds, setFolds] = useState(new Map<string, boolean>());
   const entries = grouped ? groupSpaces(mods.groups, visibleGroups.rest.filter(drawnGroup), folds, filtering) : [];
-  const visibleParts = grouped ? { people: entries.filter((item) => "workspace" in item), background: [], shown: [] } : parts(visibleGroups.rest);
+  const visibleParts = grouped ? { people: visibleWorkspaceRows(entries), background: [], shown: [] } : parts(visibleGroups.rest);
   const movableParts = parts(shownGroups.rest);
   const drawnRows = workspaceRows([...visibleGroups.pinned, ...visibleParts.people, ...visibleParts.shown], (group) => worktreesFolded(group.workspace.worktree?.repo_key ?? "", group.children), viewedWorkspaceId ?? null).join("\n");
   useEffect(() => publishWorkspaceRows(machineId, drawnRows === "" ? [] : drawnRows.split("\n")), [machineId, drawnRows]);
@@ -1079,9 +1079,9 @@ export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, se
             <p className={PINNED_LABEL_CLASS} aria-hidden="true"><span className={PINNED_LABEL_SPAN_CLASS}><Pin />{t("Pinned")}</span></p>
             <ul className={cn(WORKSPACE_LIST_CLASS, "workspace-list-pinned", PINNED_LIST_CLASS)} aria-label={t("Pinned")}>{visibleGroups.pinned.map(renderGroup)}</ul>
           </>}
-          <ul className={WORKSPACE_LIST_CLASS}>{grouped ? entries.map((entry) => "folder" in entry
-            ? folderButton(entry, (id, open) => setFolds((previous) => new Map(previous).set(id, open)), filtering)
-            : renderGroup(entry)) : visibleParts.people.map(renderGroup)}</ul>
+          <ul className={WORKSPACE_LIST_CLASS}>{grouped
+            ? renderSpaceTree(entries, (id, open) => setFolds((previous) => new Map(previous).set(id, open)), filtering, renderGroup)
+            : visibleParts.people.map(renderGroup)}</ul>
           {visibleParts.background.length > 0 && <>
             <button type="button" className="workspace-background-toggle flex items-center w-full min-h-[var(--side-row)] mt-[var(--space-2)] mx-0 mb-0 p-0 border-0 rounded-md bg-transparent text-text-dim text-meta font-[var(--fw-semibold)] leading-[var(--lh-tight)] cursor-pointer hover-fine:hover:text-text" aria-expanded={!backgroundFolded} aria-controls={`${rosterId}-background`} onClick={toggleBackground}>
               {backgroundFolded ? <ChevronRight className="workspace-background-caret flex-none w-[var(--space-4)] h-[var(--space-4)] mx-[calc((var(--side-box)-var(--space-4))/2)]" aria-hidden="true" /> : <ChevronDown className="workspace-background-caret flex-none w-[var(--space-4)] h-[var(--space-4)] mx-[calc((var(--side-box)-var(--space-4))/2)]" aria-hidden="true" />}

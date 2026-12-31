@@ -64,13 +64,13 @@ export function AgentLimits() {
 
 type Space = { workspace_id: string; agent_status: string };
 type Group = { workspace: Space; children: readonly Space[] };
-type Heading = { folder: SpaceFolder; depth: number; count: number; status: string; open: boolean };
+type Heading<T> = { entries: (Heading<T> | T)[]; folder: SpaceFolder; depth: number; count: number; status: string; open: boolean };
 const priority = ["blocked", "done", "working", "idle"];
 
 export function groupSpaces<T extends Group>(groups: SpaceFolder[], rows: T[], folded: Map<string, boolean>, filtering: boolean) {
   const remaining = new Map(rows.map((row) => [row.workspace.workspace_id, row]));
   const visited = new Set<string>();
-  function visit(folder: SpaceFolder, depth: number): { entries: (Heading | T)[]; spaces: Space[] } {
+  function visit(folder: SpaceFolder, depth: number): { entries: (Heading<T> | T)[]; spaces: Space[] } {
     if (visited.has(folder.id) || depth > 32) return { entries: [], spaces: [] };
     visited.add(folder.id);
     const own: T[] = [];
@@ -83,22 +83,32 @@ export function groupSpaces<T extends Group>(groups: SpaceFolder[], rows: T[], f
     if (!spaces.length) return { entries: [], spaces };
     const open = filtering || !(folded.get(folder.id) ?? folder.folded);
     const status = priority.find((state) => spaces.some((s) => s.agent_status === state)) ?? "unknown";
-    const heading = { folder, depth, count: spaces.length, status, open };
-    return { entries: open ? [heading, ...nested.flatMap((child) => child.entries), ...own] : [heading], spaces };
+    const entries = open ? [...nested.flatMap((child) => child.entries), ...own] : [];
+    return { entries: [{ folder, depth, count: spaces.length, status, open, entries }], spaces };
   }
   const entries = groups.filter((g) => !g.parent).flatMap((g) => visit(g, 0).entries);
   return [...entries, ...remaining.values()];
 }
 
-export function folderButton(entry: Heading, toggle: (id: string, open: boolean) => void, filtering: boolean): ReactNode {
-  const { folder, depth, count, status, open } = entry;
-  const Caret = open ? ChevronDown : ChevronRight;
-  const Icon = open ? FolderOpen : Folder;
-  return <li key={"folder-" + folder.id}>
-    <button className="host-folder" type="button" style={{ paddingInlineStart: Math.min(depth, 4) * 12 + 4 }}
-      aria-expanded={open} disabled={filtering} onClick={() => toggle(folder.id, open)}>
-      <Caret size={15} /><Icon size={16} /><strong>{folder.name}</strong>
-      <span data-status={status} aria-label={status} title={status} role="img" />{count}
-    </button>
-  </li>;
+export function visibleWorkspaceRows<T extends Group>(entries: (Heading<T> | T)[]): T[] {
+  return entries.flatMap((entry) => "workspace" in entry ? [entry] : visibleWorkspaceRows(entry.entries));
+}
+
+export function renderSpaceTree<T extends Group>(entries: (Heading<T> | T)[], toggle: (id: string, open: boolean) => void,
+  filtering: boolean, renderGroup: (row: T) => ReactNode): ReactNode {
+  return entries.map((entry) => {
+    if ("workspace" in entry) return renderGroup(entry);
+    const { folder, depth, count, status, open } = entry;
+    const Caret = open ? ChevronDown : ChevronRight;
+    const Icon = open ? FolderOpen : Folder;
+    return <li key={"folder-" + folder.id}>
+      <button className="host-folder" type="button" aria-expanded={open} disabled={filtering} onClick={() => toggle(folder.id, open)}>
+        <Caret size={15} /><Icon size={16} /><strong>{folder.name}</strong>
+        <span data-status={status} aria-label={status} title={status} role="img" />{count}
+      </button>
+      {open && <ul className="host-children" aria-label={folder.name} data-deep={depth >= 4 || undefined}>
+        {renderSpaceTree(entry.entries, toggle, filtering, renderGroup)}
+      </ul>}
+    </li>;
+  });
 }
