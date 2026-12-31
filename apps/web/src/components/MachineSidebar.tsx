@@ -468,7 +468,7 @@ export function MachineSidebar(props: Props) {
       {/* no Install app here: a page knows it is installed only in the app's own window, so a row kept
           showing in every tab. */}
       <div className="sidebar-footer-row">
-        {props.selectedMachineId === "local" && !props.watching && <><FavoritesButton /><LimitsButton /></>}
+        {props.selectedMachineId === "local" && !props.watching && <>{!agentsOnly && <FavoritesButton />}<LimitsButton /></>}
         <button className="btn btn-ghost sidebar-footer-action sidebar-footer-settings" aria-label={t("Settings")} title={t("Settings (⌘⇧,)")} onClick={() => { tally(() => props.actions.counted?.("settings", "button")); props.actions.openSettings(); }}><Settings aria-hidden="true" /></button>
         <UsageMeters watching={props.watching} onLocalLogin={props.watching ? undefined : props.onUsageLogin} />
       </div>

@@ -415,7 +415,8 @@ const AgentItem = memo(function AgentItem({ base, agent, agentLabel, count, rowT
   const row = { machine, entry };
   const { online, title, ownTitle, name, mark, context, place, markKind, tokens } = describeAgent(row, oneLine, count, rowTokens, t, autoLabels);
   const mods = useContext(Mods);
-  const space = machine.id === "local" && mods.favorites && ![title, ...context.split(" · "), ...tokens].includes(entry.workspace.label) ? entry.workspace.label : "";
+  const space = machine.id === "local" && mods.favorites && title !== entry.workspace.label ? entry.workspace.label : "";
+  const details = space ? context.split(" · ").filter((part) => part !== space) : [];
   const favorite = machine.id === "local" && mods.favorites?.includes(entry.workspace.workspace_id);
   const spoken = [title, markKind, ...(depth > 0 ? [] : [name, ...context.split(" · ")])];
   const missingContext = [entry.canonicalAgent, entry.workspace.label, machine.name].filter((part) => part && !spoken.includes(part)).join(" · ");
@@ -496,7 +497,7 @@ const AgentItem = memo(function AgentItem({ base, agent, agentLabel, count, rowT
       }}>
       {missingContext && <span className="visually-hidden">{missingContext} · </span>}
       {picked && <span className="visually-hidden">{t("In selection")} · </span>}
-      <AgentRowBody favorite={Boolean(favorite)} mark={mark} markKind={markKind} title={title} name={name} context={oneLine ? context : [space, context].filter(Boolean).join(" · ")} tokens={oneLine && space ? [space, ...tokens] : tokens} backgroundTasks={online ? pane.background_tasks : 0} plan={online ? pane.plan : undefined} paneContext={online && sidebarContext ? pane.context : undefined} status={status} note={filterContext && selected ? t("Selected") : null} muted={muted} locked={locked} blockedNote={blocked} blockedLabel={blockedShort} progress={online ? pane.agent_progress : undefined} helper={depth > 0} since={since} oneLine={oneLine} twoLineGrid={twoLineGrid} online={online} selected={selected} picked={picked} filterContext={filterContext} stateSaid={stateSaid} stateOwn={stateOwn} />
+      <AgentRowBody favorite={Boolean(favorite)} mark={mark} markKind={markKind} title={title} name={name} context={space ? (oneLine ? details : [space, ...details]).filter(Boolean).join(" · ") : context} tokens={oneLine && space ? [space, ...tokens] : tokens} backgroundTasks={online ? pane.background_tasks : 0} plan={online ? pane.plan : undefined} paneContext={online && sidebarContext ? pane.context : undefined} status={status} note={filterContext && selected ? t("Selected") : null} muted={muted} locked={locked} blockedNote={blocked} blockedLabel={blockedShort} progress={online ? pane.agent_progress : undefined} helper={depth > 0} since={since} oneLine={oneLine} twoLineGrid={twoLineGrid} online={online} selected={selected} picked={picked} filterContext={filterContext} stateSaid={stateSaid} stateOwn={stateOwn} />
     </button>
     <div className={cn(
       "agent-actions flex items-center flex-none",
