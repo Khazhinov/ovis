@@ -271,7 +271,7 @@ describe("a picture in another scale than the page's own", () => {
       return {};
     };
     const takes = async (sharpness: number): Promise<void> => { await page.view({ width: 800, height: 600, sharpness }); await page.screenshot(); is.given = true; };
-    return { page, tells, drawn, draws: draws.promise, is, takes };
+    return { browser, page, tells, drawn, draws: draws.promise, is, takes };
   }
 
   it("is given only once the page has drawn itself anew: a press in a frame would be lost before", async () => {
@@ -285,6 +285,20 @@ describe("a picture in another scale than the page's own", () => {
     drawn.resolve();
     await picture;
     expect(is.given).toBe(true);
+    page.close();
+  });
+
+  it("is given to nobody where its window has closed meanwhile, and that is said at once", async () => {
+    const { browser, page, tells, drawn, draws } = await drawsLate(), from = performance.now();
+    comes(browser, { targetId: "window", sessionId: "on window", openerId: "page" });
+    const window = page.front();
+    await page.view({ width: 800, height: 600, sharpness: 2 });
+    const ends = window.screenshot().then(() => null, (error: unknown) => error);
+    await draws;
+    tells("Target.targetDestroyed", { targetId: "window" });
+    // as whatever Chrome is asked of one that has closed
+    drawn.reject(new Error("it has closed"));
+    expect([window === page, await ends instanceof Error, performance.now() - from < 900]).toEqual([false, true, true]);
     page.close();
   });
 

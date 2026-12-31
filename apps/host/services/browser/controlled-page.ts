@@ -703,8 +703,9 @@ function drive(cdp: Cdp, came: Came, { screen, dialogs, mac, far, isLooked }: Co
       return { ...params, clip: { ...clip, scale: (typeof clip["scale"] === "number" ? clip["scale"] : 1) / sharpness } };
     }, waits);
     // whoever has it presses by it, and that is not to be lost
-    const draws = (): Promise<unknown> => Promise.race([call("Runtime.evaluate", { expression: drawsScript, awaitPromise: true }).catch(() => new Promise(() => undefined)), Bun.sleep(REDRAWS_MS)]);
+    const draws = (): Promise<unknown> => Promise.race([call("Runtime.evaluate", { expression: drawsScript, awaitPromise: true }).catch(() => gone.signal.aborted ? undefined : new Promise(() => undefined)), Bun.sleep(REDRAWS_MS)]);
     if (scaled) await (waits ? draws() : said(draws));
+    if (gone.signal.aborted) throw new Error("the window closed");
     if (document !== its) throw new Error("another page came");
     return picture;
   };
