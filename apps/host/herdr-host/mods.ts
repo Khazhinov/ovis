@@ -57,8 +57,13 @@ async function readLimits(home: string): Promise<Pick<HerdrMods, "limits" | "lef
         name: label(w["name"]), used: number(w["used"]), reset: number(w["resets_at"]),
       }));
       const text = label(row["text"]);
-      if (!windows.length && !text) continue;
-      limits.push({ agent, label: label(row["label"]), text, windows, stale: !seen || Date.now() / 1000 - seen > 10800,
+      const counts = records(row["counts"]).slice(0, 2).map((item) => ({
+        name: label(item["name"]), value: label(item["value"]),
+      })).filter((item) => item.name && item.value);
+      const detail = typeof row["detail"] === "string" ? row["detail"].trim().slice(0, 1024) : "";
+      if (!windows.length && !text && !counts.length) continue;
+      limits.push({ agent, label: label(row["label"]), text, windows,
+        ...(counts.length ? { counts, detail } : {}), stale: !seen || Date.now() / 1000 - seen > 10800,
         credits: index === 0 ? number(records([a["resets"]])[0]?.["available"]) ?? 0 : 0 });
     }
   }

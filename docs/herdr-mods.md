@@ -15,3 +15,5 @@ Limits sit in the sidebar footer above the controls. On desktop they stay visibl
 With Agent Kit 0.1.10 or later, use the space menu to add or remove a star. The footer star filters the existing group tree, including pinned spaces in their original folders. Tap again to restore normal folds. A star on an agent identifies its space. Closing an agent leaves its space starred. Pins are independent.
 
 Only the local driver can change a live space. Ovis and Herdr App share machine-qualified space IDs in `space-favorites.json` in the configured Herdr App directory. Grant the service write access there only if trusted. Old terminal labels are ignored. When upgrading, star the corresponding spaces before closing the old terminals.
+
+Agent rows show the full folder path even in compact mode. A Kit worker also shows the caller's path when its tool and owner labels identify a visible pane in another space. With Agent Kit 0.2.4 and the image usage source configured, the Flow row separates remaining video credits from local image use in active 24-hour windows. Tap it for model details. Local counts can miss activity on other clients.

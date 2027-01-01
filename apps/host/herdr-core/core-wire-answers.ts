@@ -274,6 +274,7 @@ export function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurn
       const record = await terminal(paneId, missing);
       const shownRecord = options.codexSession && needsJob(record) ? withJob(record) : record;
       const shownIds = placed.parent_pane_id ? new Set([placed.parent_pane_id]) : new Set<string>();
+      if (placed.kit_owner_pane_id) shownIds.add(placed.kit_owner_pane_id);
       const built = buildPane(shownRecord, placed.workspace_id, placed.tab_id, shownIds, host, firstTurn, sessionOf);
       if (placed.own_tab && !built.own_tab) return { ...built, own_tab: true };
       if (!placed.own_tab && built.own_tab) {

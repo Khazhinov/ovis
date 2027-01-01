@@ -3,3 +3,4 @@
   sidebar when the matching mods are installed and configured.
   The footer star filters the group tree by favorite space. Limits stay in the footer on desktop.
   On phones the gauge toggles the section and the browser remembers the choice. Quotas show the period and percentage on the left and a localized reset time on the right.
+  Agent rows show folder paths and cross-space Kit callers. Tap the Flow counts for image usage details.

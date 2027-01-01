@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { act, createElement } from "react";
 import { openPage } from "../lib/page.fixture.ts";
-import { groupSpaces, Mods, useSidebarLimits, visibleWorkspaceRows } from "./HerdrMods.tsx";
+import { groupSpaces, spacePath, Mods, useSidebarLimits, visibleWorkspaceRows } from "./HerdrMods.tsx";
 
 import { filterWorkspaceGroups } from "../lib/sidebarFilter.ts";
 
@@ -12,6 +12,13 @@ const groups = [
   { id: "root", name: "Projects", parent: null, folded: true, spaces: ["a", "a", "gone"] },
   { id: "child", name: "Nested", parent: "root", folded: false, spaces: ["b"] },
 ];
+test("space paths distinguish duplicate names through folded parents and stop at cycles", () => {
+  expect(spacePath(groups, "a", "common")).toBe("Projects / common");
+  expect(spacePath(groups, "b", "common")).toBe("Projects / Nested / common");
+  expect(spacePath(groups, "c", "common")).toBe("common");
+  expect(spacePath(groups.map((g) => ({ ...g, parent: "child" })), "b", "common")).toBe("Nested / common");
+});
+
 test("groups preserve unassigned workspaces, count descendants and expose matching rows on search", () => {
   const closed = groupSpaces(groups, rows, new Map(), false);
   expect(closed).toEqual([expect.objectContaining({ count: 2, status: "blocked", open: false }), rows[2]!]);
@@ -38,7 +45,8 @@ test("a favorite keeps its folder trail, excludes siblings and leaves normal fol
 
 test("drawer limits remember both choices without hiding desktop limits", async () => {
   const page = openPage();
-  const row = { agent: "codex", label: "All", credits: 0, stale: false, text: "", windows: [] };
+  const row = { agent: "antigravity", label: "Flow", credits: 0, stale: false, text: "fallback", windows: [],
+    counts: [{ name: "video", value: "200 left" }, { name: "images 24h", value: "9 used" }], detail: "Daily usage" };
   function Footer({ drawer }: { drawer: boolean }) {
     const { panel, button } = useSidebarLimits(drawer);
     return createElement("footer", null, panel, button);
@@ -49,6 +57,8 @@ test("drawer limits remember both choices without hiding desktop limits", async 
   const toggle = () => act(async () => { page.one<HTMLButtonElement>("button").click(); });
   try {
     await render(true);
+    expect(page.one("summary").textContent).toContain("video200 leftimages 24h9 used");
+    expect(page.one("details").textContent).toContain("Daily usage");
     expect(panel().hasAttribute("popover")).toBe(false);
     expect(panel().hidden).toBe(false);
     await toggle();

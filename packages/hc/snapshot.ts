@@ -411,10 +411,12 @@ export function paneOf(terminal: HcTerminal, workspaceId: string, tabId: string,
   const cwd = terminal.foreground?.cwd ?? terminal.cwd;
   const session = sessionOf?.(terminal) ?? null;
   const status = effectiveStatus(terminal.status, terminal.records);
+  const owner = terminal.labels?.["orch.tool"] && terminal.labels["orch.owner"];
   const time = terminal.status ? coreStatusTime(status, terminal.status_ms) : undefined;
   return {
     ...(time ? { core_status_time: time } : {}),
     ...(session ? { agent_session: session } : {}),
+    ...(owner && owner !== terminal.address && shown.has(owner) ? { kit_owner_pane_id: owner } : {}),
     ...(terminal.parent && terminal.parent !== terminal.address && shown.has(terminal.parent) ? { parent_pane_id: terminal.parent } : {}),
     ...(terminal.labels?.[SPACE_LABEL] === workspaceId && terminal.labels?.[TAB_LABEL] === tabId ? {} : { own_tab: true as const }),
     ...reportedFacts(status),

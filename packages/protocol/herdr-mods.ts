@@ -12,6 +12,8 @@ export interface LimitRow {
   stale: boolean;
   credits: number;
   text: string;
+  counts?: { name: string; value: string }[];
+  detail?: string;
   windows: { name: string; used: number | null; reset: number | null }[];
 }
 

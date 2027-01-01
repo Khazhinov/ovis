@@ -15,6 +15,14 @@
 .host-meter[data-stale] { opacity: .58; }
 .host-meter strong { width: 28px; text-align: center; overflow-wrap: anywhere; }
 .host-meter > span { flex: 1; min-width: 0; padding-block: 4px; text-align: center; overflow-wrap: anywhere; }
+.host-agent-path { display: block; white-space: normal; overflow-wrap: anywhere; }
+.host-counts { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.host-counts summary { display: flex; align-items: center; cursor: pointer; min-height: 44px; gap: 6px; }
+.host-counts summary::-webkit-details-marker { display: none; }
+.host-counts summary span { flex: 1; font-size: 11px; color: var(--text-dim); }
+.host-counts b { display: block; color: var(--text); font-size: 12px; }
+.host-counts[open] svg { transform: rotate(180deg); }
+.host-counts > span { display: block; padding-block: 4px; white-space: pre-line; }
 .host-meter > .host-window { align-self: flex-end; }
 .host-meter-label { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; text-align: right; column-gap: 3px; font-size: 11px; line-height: 1.3; }
 .host-meter-usage { display: inline-flex; align-items: baseline; gap: 3px; margin-inline-end: auto; min-width: 0; text-align: left; }

@@ -105,6 +105,7 @@ export type HerdrPane = PaneInfo & {
   copilot_processing?: boolean;
   background_tasks?: number; background_wait?: true | undefined; turn_failed?: true; plan?: PlanSummary; context?: PaneContext;
   parent_pane_id?: string;
+  kit_owner_pane_id?: string;
   own_tab?: true;
   agent_kind?: string;
   agent_message?: string;

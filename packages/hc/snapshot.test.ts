@@ -489,6 +489,16 @@ describe("buildSnapshot, what herdr-core reports beyond placement", () => {
     ]);
   });
 
+  it("reports only visible Kit callers without changing terminal nesting", () => {
+    const snapshot = buildSnapshot([terminal("t1"),
+      terminal("t2", { labels: { "orch.tool": "demo", "orch.owner": "t1" } }),
+      terminal("t3", { labels: { "orch.tool": "demo", "orch.owner": "gone" } }),
+      terminal("t4", { labels: { "orch.owner": "t1" } }),
+    ], null, "0.1.17");
+    expect(snapshot.panes.map((p) => (p as HerdrPane).kit_owner_pane_id)).toEqual([undefined, "t1", undefined, undefined]);
+    expect((snapshot.panes[1] as HerdrPane).parent_pane_id).toBeUndefined();
+  });
+
   it("keeps a helper of a terminal under Other terminals right after it there", () => {
     const snapshot = buildSnapshot([terminal("t1"), terminal("t2"), terminal("t3", { parent: "t1" })], null, "0.1.17");
     expect(snapshot.tabs.map((t) => t.tab_id)).toEqual([`${OTHER_WORKSPACE_ID}:t1`, `${OTHER_WORKSPACE_ID}:t3`, `${OTHER_WORKSPACE_ID}:t2`]);

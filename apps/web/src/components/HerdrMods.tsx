@@ -59,6 +59,19 @@ export function useHostMods(enabled: boolean) {
   return enabled ? { ...data, toggleFavorite, favoritesOnly, toggleFilter: () => setOnly((active) => !active) } : empty;
 }
 
+export function spacePath(groups: SpaceFolder[], id: string, label: string) {
+  const parts = [label || id];
+  const seen = new Set<string>();
+  let group = groups.find((item) => item.spaces.includes(id));
+  while (group && !seen.has(group.id)) {
+    seen.add(group.id);
+    parts.unshift(group.name);
+    const parent = group.parent;
+    group = parent ? groups.find((item) => item.id === parent) : undefined;
+  }
+  return parts.join(" / ");
+}
+
 export function SpaceStar() {
   return <Star className="host-space-star" size={12} fill="currentColor" aria-label="Favorite space" />;
 }
@@ -103,7 +116,11 @@ export function useSidebarLimits(drawer: boolean) {
         {first && <AgentMark agent={row.agent === "antigravity" ? "agy" : row.agent} size={17} />}
       </div>
       <strong title={name}>{row.label || "All"}{row.credits > 0 && " +" + row.credits}</strong>
-      {row.text && <span>{row.text}</span>}
+      {row.counts?.length && row.detail ? <details className="host-counts">
+        <summary>{row.counts.map((count) => <span key={count.name}>{count.name}<b>{count.value}</b></span>)}
+          <ChevronDown aria-hidden="true" size={14} /></summary>
+        <span>{row.detail}</span>
+      </details> : row.text && <span>{row.text}</span>}
       {row.windows.map((w, i) => {
         const value = w.used === null ? null : Math.round(left ? 100 - w.used : w.used);
         const reset = w.reset && w.reset * 1000 > Date.now() ? new Date(w.reset * 1000) : null;
