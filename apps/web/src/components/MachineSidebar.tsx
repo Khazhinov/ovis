@@ -283,7 +283,7 @@ export function MachineSidebar(props: Props) {
     settleFrame.current = requestAnimationFrame(() => { if (emptyField.current && !insideSidebar(document.activeElement)) closeFilter(); });
   };
   const localMods = props.selectedMachineId === "local" && !props.watching;
-  const limits = useSidebarLimits(useMediaQuery(DRAWER_QUERY));
+  const limits = useSidebarLimits(useMediaQuery("(pointer: coarse), " + DRAWER_QUERY));
   const drawerOpen = props.drawerOpen === true;
   const stepRows = (event: KeyboardEvent<HTMLDivElement>) => {
     if ((event.key !== "ArrowUp" && event.key !== "ArrowDown") || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;

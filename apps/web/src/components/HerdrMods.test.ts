@@ -54,18 +54,19 @@ test("drawer limits remember both choices without hiding desktop limits", async 
   const render = (drawer: boolean) => page.render(createElement(Mods.Provider,
     { value: { groups: [], limits: [row], left: false } }, createElement(Footer, { drawer })));
   const panel = () => page.one<HTMLElement>("#host-limits-panel");
-  const toggle = () => act(async () => { page.one<HTMLButtonElement>("button").click(); });
+  const toggle = () => act(async () => { page.one<HTMLButtonElement>(".host-limits-toggle").click(); });
   try {
     await render(true);
     expect(page.one("summary").textContent).toContain("video200 leftimages 24h9 used");
     expect(page.one("details").textContent).toContain("Daily usage");
     expect(panel().hasAttribute("popover")).toBe(false);
     expect(panel().hidden).toBe(false);
-    await toggle();
+    await act(async () => { page.one<HTMLButtonElement>(".host-limits-hide").click(); });
+    expect(panel().hidden).toBe(true);
     await page.render(null);
     await render(true);
     expect(panel().hidden).toBe(true);
-    expect(page.one("button").getAttribute("aria-expanded")).toBe("false");
+    expect(page.one(".host-limits-toggle").getAttribute("aria-expanded")).toBe("false");
     await render(false);
     expect(panel().hidden).toBe(false);
     expect(page.container.querySelector("button")).toBeNull();

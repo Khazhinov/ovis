@@ -91,7 +91,7 @@ const resetTime = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: 
 
 const drawerLimitsKey = "ovis.herdr.drawerLimits";
 
-export function useSidebarLimits(drawer: boolean) {
+export function useSidebarLimits(collapsible: boolean) {
   const { limits, left } = useContext(Mods);
   const [open, setOpen] = useState(() => {
     try { return window.localStorage.getItem(drawerLimitsKey) !== "hidden"; }
@@ -103,7 +103,7 @@ export function useSidebarLimits(drawer: boolean) {
     catch { /* Keep the choice for this view when storage is unavailable. */ }
   }
   if (!limits.length) return { panel: null, button: null };
-  const button = drawer && <button type="button" className="btn btn-ghost sidebar-footer-action host-limits-toggle"
+  const button = collapsible && <button type="button" className="btn btn-ghost sidebar-footer-action host-limits-toggle"
     aria-label="Agent limits" title={open ? "Hide agent limits" : "Show agent limits"}
     aria-controls="host-limits-panel" aria-expanded={open} onClick={toggle}><Gauge aria-hidden="true" /></button>;
   const title = "Limits · " + (left ? "remaining" : "used");
@@ -137,8 +137,10 @@ export function useSidebarLimits(drawer: boolean) {
       })}
     </div>;
   });
-  const panel = <section id="host-limits-panel" className="host-limits" aria-label="Agent limits" hidden={drawer && !open}>
-    <h2>{title}</h2>{meters}
+  const panel = <section id="host-limits-panel" className="host-limits" aria-label="Agent limits" hidden={collapsible && !open}>
+    <h2>{collapsible ? <button type="button" className="host-limits-hide" onClick={toggle} aria-controls="host-limits-panel">
+      {title}<span>Hide <ChevronDown aria-hidden="true" size={14} /></span>
+    </button> : title}</h2>{meters}
   </section>;
   return { panel, button };
 }
